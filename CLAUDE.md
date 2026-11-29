@@ -25,6 +25,7 @@ From packhouse's rules. They hold here too.
 dotnet build BlazorRenderTracker.sln                         # warnings are errors everywhere
 dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0    # quick local run
 dotnet test tests/Blazor.WhyDidYouRender.Tests               # net8.0, net9.0 and net10.0, like CI
+dotnet test tests/Blazor.WhyDidYouRender.E2E                 # Playwright, every render mode (about a minute)
 dotnet tool restore && dotnet csharpier format .             # format; CI runs `dotnet csharpier check .`
 dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library (only src/ is packable)
 ```
@@ -36,6 +37,10 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
 - `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
+- **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
+  - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
+  - Every test waits for `data-interactive="true"` before clicking, and ends with `AssertNoErrorsAsync`.
+  - New scenarios go in that app, never in the samples.
 - `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.
 - **Shared settings:**
   - `Directory.Build.props` sets nullable, implicit usings, warnings as errors, `AnalysisLevel` latest, and `IsPackable=false` unless a project opts in.

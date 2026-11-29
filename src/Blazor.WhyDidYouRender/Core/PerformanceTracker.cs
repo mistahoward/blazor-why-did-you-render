@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Records;
 using Microsoft.AspNetCore.Components;
@@ -15,13 +16,15 @@ public class PerformanceTracker
 {
 	/// <summary>
 	/// Cache to store render timing information for each component.
+	/// Weakly keyed so tracking never extends a component's lifetime.
 	/// </summary>
-	private readonly ConcurrentDictionary<ComponentBase, Stopwatch> _renderTimers = new();
+	private readonly ConditionalWeakTable<ComponentBase, Stopwatch> _renderTimers = new();
 
 	/// <summary>
 	/// Cache to store performance metrics for each component.
+	/// Weakly keyed so tracking never extends a component's lifetime.
 	/// </summary>
-	private readonly ConcurrentDictionary<ComponentBase, PerformanceMetrics> _performanceMetrics = new();
+	private readonly ConditionalWeakTable<ComponentBase, PerformanceMetrics> _performanceMetrics = new();
 
 	/// <summary>
 	/// Configuration for performance tracking.
@@ -43,10 +46,10 @@ public class PerformanceTracker
 	/// <param name="component">The component to start timing.</param>
 	public void StartRenderTiming(ComponentBase component)
 	{
-		if (!_config.TrackPerformance)
+		if (!_config.Enabled || !_config.TrackPerformance)
 			return;
 
-		var stopwatch = _renderTimers.GetOrAdd(component, _ => new Stopwatch());
+		var stopwatch = _renderTimers.GetValue(component, static _ => new Stopwatch());
 		stopwatch.Restart();
 	}
 
@@ -58,7 +61,7 @@ public class PerformanceTracker
 	/// <returns>The render duration in milliseconds, or null if not tracked.</returns>
 	public double? GetAndResetRenderDuration(ComponentBase component, string method)
 	{
-		if (!_config.TrackPerformance)
+		if (!_config.Enabled || !_config.TrackPerformance)
 			return null;
 
 		if (!_renderTimers.TryGetValue(component, out var stopwatch))
@@ -82,7 +85,7 @@ public class PerformanceTracker
 	/// <param name="durationMs">The duration in milliseconds.</param>
 	private void UpdatePerformanceMetrics(ComponentBase component, string method, double durationMs)
 	{
-		var metrics = _performanceMetrics.GetOrAdd(component, _ => new PerformanceMetrics { ComponentName = component.GetType().Name });
+		var metrics = _performanceMetrics.GetValue(component, static c => new PerformanceMetrics { ComponentName = c.GetType().Name });
 
 		lock (metrics)
 		{
@@ -124,7 +127,7 @@ public class PerformanceTracker
 	/// <returns>Collection of performance metrics for all components.</returns>
 	public IEnumerable<PerformanceMetrics> GetAllPerformanceMetrics()
 	{
-		return _performanceMetrics.Values.ToList();
+		return _performanceMetrics.Select(kvp => kvp.Value).ToList();
 	}
 
 	/// <summary>
@@ -134,7 +137,7 @@ public class PerformanceTracker
 	/// <returns>Collection of components with slow renders.</returns>
 	public IEnumerable<PerformanceMetrics> GetSlowComponents(double thresholdMs = 100.0)
 	{
-		return _performanceMetrics.Values.Where(m => m.MaxDurationMs > thresholdMs || m.AverageDurationMs > thresholdMs / 2);
+		return _performanceMetrics.Select(kvp => kvp.Value).Where(m => m.MaxDurationMs > thresholdMs || m.AverageDurationMs > thresholdMs / 2);
 	}
 
 	/// <summary>
@@ -145,16 +148,16 @@ public class PerformanceTracker
 	{
 		var activeSet = activeComponents.ToHashSet();
 
-		var timersToRemove = _renderTimers.Keys.Where(key => !activeSet.Contains(key)).ToList();
+		var timersToRemove = _renderTimers.Select(kvp => kvp.Key).Where(key => !activeSet.Contains(key)).ToList();
 		foreach (var key in timersToRemove)
 		{
-			_renderTimers.TryRemove(key, out _);
+			_renderTimers.Remove(key);
 		}
 
-		var metricsToRemove = _performanceMetrics.Keys.Where(key => !activeSet.Contains(key)).ToList();
+		var metricsToRemove = _performanceMetrics.Select(kvp => kvp.Key).Where(key => !activeSet.Contains(key)).ToList();
 		foreach (var key in metricsToRemove)
 		{
-			_performanceMetrics.TryRemove(key, out _);
+			_performanceMetrics.Remove(key);
 		}
 	}
 
@@ -162,7 +165,7 @@ public class PerformanceTracker
 	/// Gets the number of components currently being tracked.
 	/// </summary>
 	/// <returns>The number of tracked components.</returns>
-	public int GetTrackedComponentCount() => _performanceMetrics.Count;
+	public int GetTrackedComponentCount() => _performanceMetrics.Count();
 
 	/// <summary>
 	/// Clears all performance data.
@@ -179,7 +182,7 @@ public class PerformanceTracker
 	/// <returns>Overall performance statistics.</returns>
 	public OverallPerformanceStatistics GetOverallStatistics()
 	{
-		var allMetrics = _performanceMetrics.Values.ToList();
+		var allMetrics = _performanceMetrics.Select(kvp => kvp.Value).ToList();
 
 		if (allMetrics.Count == 0)
 		{

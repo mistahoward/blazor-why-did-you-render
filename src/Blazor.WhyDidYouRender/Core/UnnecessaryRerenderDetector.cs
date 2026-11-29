@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Core.StateTracking;
 using Blazor.WhyDidYouRender.Records;
@@ -17,8 +18,10 @@ public class UnnecessaryRerenderDetector
 {
 	/// <summary>
 	/// Cache to store component state snapshots for comparison.
+	/// Weakly keyed so tracking never extends a component's lifetime, even though
+	/// the snapshots hold the component's field values.
 	/// </summary>
-	private readonly ConcurrentDictionary<ComponentBase, object?> _componentStates = new();
+	private readonly ConditionalWeakTable<ComponentBase, object?> _componentStates = new();
 
 	/// <summary>
 	/// Configuration for unnecessary re-render detection.
@@ -159,12 +162,16 @@ public class UnnecessaryRerenderDetector
 		if (method == "StateHasChanged")
 		{
 			var currentState = CreateComponentStateSnapshot(component);
-			var previousState = _componentStates.GetOrAdd(component, currentState);
+			if (!_componentStates.TryGetValue(component, out var previousState))
+			{
+				_componentStates.AddOrUpdate(component, currentState);
+				previousState = currentState;
+			}
 
 			if (AreStatesEquivalent(previousState, currentState))
 				return (true, "StateHasChanged called but component state hasn't changed");
 
-			_componentStates[component] = currentState;
+			_componentStates.AddOrUpdate(component, currentState);
 		}
 
 		return (false, null);
@@ -317,17 +324,17 @@ public class UnnecessaryRerenderDetector
 	public void CleanupInactiveComponents(IEnumerable<ComponentBase> activeComponents)
 	{
 		var activeSet = activeComponents.ToHashSet();
-		var keysToRemove = _componentStates.Keys.Where(key => !activeSet.Contains(key)).ToList();
+		var keysToRemove = _componentStates.Select(kvp => kvp.Key).Where(key => !activeSet.Contains(key)).ToList();
 
 		foreach (var key in keysToRemove)
-			_componentStates.TryRemove(key, out _);
+			_componentStates.Remove(key);
 	}
 
 	/// <summary>
 	/// Gets the current state snapshot count for diagnostics.
 	/// </summary>
 	/// <returns>The number of components being tracked for state changes.</returns>
-	public int GetTrackedComponentCount() => _componentStates.Count;
+	public int GetTrackedComponentCount() => _componentStates.Count();
 
 	/// <summary>
 	/// Clears all state snapshots.
@@ -339,7 +346,7 @@ public class UnnecessaryRerenderDetector
 	/// </summary>
 	/// <returns>Statistics about the detection process.</returns>
 	public UnnecessaryRerenderStatistics GetStatistics() =>
-		new() { TrackedComponents = _componentStates.Count, IsEnabled = _config.DetectUnnecessaryRerenders };
+		new() { TrackedComponents = _componentStates.Count(), IsEnabled = _config.DetectUnnecessaryRerenders };
 
 	/// <summary>
 	/// Initializes state tracking components asynchronously for improved startup performance.

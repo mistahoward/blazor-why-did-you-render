@@ -10,7 +10,7 @@
 
     <!-- NuGet Package Metadata -->
     <PackageId>Blazor.WhyDidYouRender</PackageId>
-    <Version>3.3.0</Version>
+    <Version>3.3.1</Version>
     <PackageReleaseNotes>v3.3.0: Fixed critical session timing bug in Interactive Server mode. Session IDs now use TraceIdentifier fallback when response has started or session is unavailable, preventing "The session cannot be established after the response has started" errors during prerendering. See CHANGELOG.md for full details.</PackageReleaseNotes>
     <Authors>Alex Howard</Authors>
     <Company>mistahoward</Company>

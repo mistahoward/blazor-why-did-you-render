@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Core.StateTracking;
 using Microsoft.AspNetCore.Components;
@@ -16,8 +17,9 @@ public class ParameterChangeDetector
 {
 	/// <summary>
 	/// Cache to store previous parameter values for comparison.
+	/// Weakly keyed so tracking never extends a component's lifetime.
 	/// </summary>
-	private readonly ConcurrentDictionary<ComponentBase, Dictionary<string, object?>> _previousParameters = new();
+	private readonly ConditionalWeakTable<ComponentBase, Dictionary<string, object?>> _previousParameters = new();
 
 	/// <summary>
 	/// State comparer used for opt-in deep parameter comparison.
@@ -95,7 +97,7 @@ public class ParameterChangeDetector
 			if (parameterMetadata.Count == 0)
 				return null;
 
-			var previousParameters = _previousParameters.GetOrAdd(component, _ => new Dictionary<string, object?>());
+			var previousParameters = _previousParameters.GetValue(component, static _ => new Dictionary<string, object?>());
 			var changes = new Dictionary<string, object?>();
 			foreach (var metadata in parameterMetadata)
 			{
@@ -258,11 +260,11 @@ public class ParameterChangeDetector
 	public void CleanupInactiveComponents(IEnumerable<ComponentBase> activeComponents)
 	{
 		var activeSet = activeComponents.ToHashSet();
-		var keysToRemove = _previousParameters.Keys.Where(key => !activeSet.Contains(key)).ToList();
+		var keysToRemove = _previousParameters.Select(kvp => kvp.Key).Where(key => !activeSet.Contains(key)).ToList();
 
 		foreach (var key in keysToRemove)
 		{
-			_previousParameters.TryRemove(key, out _);
+			_previousParameters.Remove(key);
 		}
 	}
 
@@ -270,7 +272,7 @@ public class ParameterChangeDetector
 	/// Gets the current parameter count for diagnostics.
 	/// </summary>
 	/// <returns>The number of components being tracked for parameter changes.</returns>
-	public int GetTrackedComponentCount() => _previousParameters.Count;
+	public int GetTrackedComponentCount() => _previousParameters.Count();
 
 	/// <summary>
 	/// Clears all parameter history.

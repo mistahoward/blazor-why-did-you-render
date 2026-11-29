@@ -58,6 +58,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.Http.Extensions" Version="2.2.0" />
 
     <!-- Tests -->
+    <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="coverlet.collector" Version="6.0.2" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageVersion Include="Moq" Version="4.20.72" />

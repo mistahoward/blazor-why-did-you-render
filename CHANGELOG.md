@@ -27,6 +27,14 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 -   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
 
+### Repository
+
+-   CI builds, tests (net8.0, net9.0, net10.0), checks formatting and packs every pull request. Publishing reuses it, so only packages CI built and tested are pushed, with the version taken from the release tag.
+-   Build settings and package versions live in one place each (`Directory.Build.props`, `Directory.Packages.props`), warnings are errors, and only the two library projects can be packed.
+-   The Aspire dev host moved to Aspire 13.6.5 and OpenTelemetry 1.21.0 for security advisories in the versions it used. It isn't part of either package.
+-   Tests use bUnit, and tests that share process-wide state no longer run in parallel.
+-   `CLAUDE.md` describes how to work in the repo.
+
 ## [3.3.1] - 2026-11-29
 
 ### 🐛 Fixed - Memory Leak ([#14](https://github.com/mistahoward/blazor-why-did-you-render/issues/14))

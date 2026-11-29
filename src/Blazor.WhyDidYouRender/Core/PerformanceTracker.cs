@@ -137,7 +137,9 @@ public class PerformanceTracker
 	/// <returns>Collection of components with slow renders.</returns>
 	public IEnumerable<PerformanceMetrics> GetSlowComponents(double thresholdMs = 100.0)
 	{
-		return _performanceMetrics.Select(kvp => kvp.Value).Where(m => m.MaxDurationMs > thresholdMs || m.AverageDurationMs > thresholdMs / 2);
+		return _performanceMetrics
+			.Select(kvp => kvp.Value)
+			.Where(m => m.MaxDurationMs > thresholdMs || m.AverageDurationMs > thresholdMs / 2);
 	}
 
 	/// <summary>

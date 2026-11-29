@@ -1,0 +1,74 @@
+# blazor-why-did-you-render
+
+`Blazor.WhyDidYouRender`, a NuGet package that tells Blazor developers why a component re-rendered and whether it needed to, like React's why-did-you-render. It ships two packages: `Blazor.WhyDidYouRender` and `Blazor.WhyDidYouRender.Aspire`. Read this before changing anything.
+
+## Where things stand (Jay, 2026-11-29)
+
+- **4.0.0 is a rebuild, one PR per step.** The approved plan is `C:\Users\Alex\.claude\plans\so-this-tool-was-zany-wind-of-e914f3fc-c59b-4e2c-b39a-1eafcf0c365c.md`, outside the repo. Read the step you're on before starting it.
+- **Don't extend the v3 pipeline.** `RenderTrackerService`, `UnnecessaryRerenderDetector`, `Core/StateTracking/**`, `Logging/**`, `Services/**` and `Abstractions/**` are all deleted at the cutover (step 7). Until then, fix them only to keep `main` green. New code goes in `Blazor.WhyDidYouRender.Tracking`, side by side, and the cutover switches over to it in one PR.
+- **The top-level docs describe v3, and much of what they say is wrong.** Don't trust them for behavior: read the code. They're rewritten in step 11.
+
+## Working the way Jay wants
+
+From packhouse's rules. They hold here too.
+
+- **The checks are the review.** Write tests that would catch a real mistake, not ones that just pass. Never weaken a check, skip a test, or add a suppression just to get green. Fix the cause, or stop and say why you can't. A suppression that stays gets the specific code and the reason next to it, like `BL0005` in the test csproj.
+- **Verify, then report what you verified.** Say what you ran and saw, what you didn't check, and anything that only passed locally or only on net10.
+- **Raise judgment calls.** When you choose between real options, change the plan, or take on a risk (security, privacy, data, a breaking change), say so plainly in your message and in the PR description. Don't bury it in a diff.
+- **Plain words for ids.** Never name a PR, issue or step by its number alone. The first time one comes up, say what it is: "#10 (the session errors in Interactive Server)", "step 7 (the cutover)".
+
+## Commands
+
+`dotnet` commands work the same in any shell. When you give Jay a command to run, use `cmd` and `sudo` (see his global rules).
+
+```bash
+dotnet build BlazorRenderTracker.sln                         # warnings are errors everywhere
+dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0    # quick local run
+dotnet test tests/Blazor.WhyDidYouRender.Tests               # net8.0, net9.0 and net10.0, like CI
+dotnet tool restore && dotnet csharpier format .             # format; CI runs `dotnet csharpier check .`
+dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library (only src/ is packable)
+```
+
+- **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
+- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, and packs the two libraries. It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`.
+
+## Layout
+
+- `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
+- `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
+- `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.
+- **Shared settings:**
+  - `Directory.Build.props` sets nullable, implicit usings, warnings as errors, `AnalysisLevel` latest, and `IsPackable=false` unless a project opts in.
+  - `Directory.Packages.props` holds every package version, with one framework set per target framework band. Add versions there, never in a csproj.
+
+## Code conventions
+
+- **Tabs, file-scoped namespaces, `_camelCase` private fields.** CSharpier 1.2.6 (pinned in `dotnet-tools.json`) decides formatting. Don't hand-format against it.
+- **Few comments.** Name the condition instead: `var isFirstRender = ...; if (isFirstRender)`. Comments say why, not what.
+- **Return new objects instead of mutating inputs.**
+- **Public API has XML docs.** `GenerateDocumentationFile` is on in `src/` and missing docs fail the build.
+- **Anything the library talks to** (JS interop, `ILogger`, OpenTelemetry) sits behind something a test can fake.
+- **v4 invariants**, checked in review:
+  - No static mutable state.
+  - No global cache keyed by component: per-component state lives on the component's own tracker.
+  - Tracking never throws into user code.
+  - Off the renderer's thread, touch only `Interlocked` counters and flags.
+  - Every option has a test that shows its effect.
+  - No `Console.*` in `src/`.
+- **Tests that touch process-wide state** (the static `RenderTrackerService.Instance`, `ActivityListener`, `MeterListener`) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
+
+## Commits and PRs
+
+- **Atomic commits.** One logical change per commit, with its tests, and every check above passes at that commit. Formatting, refactors and dependency bumps get their own commits.
+- **[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):** `type(scope): summary`, imperative, lowercase after the colon, no trailing period, 72 characters at most.
+  - **Types:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `style`, `revert`.
+  - **Scopes:** `core`, `tracking`, `output`, `aspire`, `samples`, `e2e`, `devhost`, `deps`. Leave the scope out when nothing fits.
+  - **Body:** says why. A breaking change gets `!` and a `BREAKING CHANGE:` footer.
+- **Author:** commit as Claude, not as Jay, because this PC's git identity is Jay's: `git commit --author="Claude (PC) <claude@pc>"`. End every message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **This repo is on GitHub (`mistahoward/blazor-why-did-you-render`), not Jay's Forgejo.** Link PRs and issues with full github.com URLs. Use `gh`, not `fj`. Turn on Auto-fix right after opening a PR.
+- **Write "Refs #N", never "Closes #N" or "Fixes #N",** in PRs and commits during the rebuild. The issues stay open until 4.0.0 ships and Jay has approved the reply.
+- **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). Releases are Jay's call.
+
+## Changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every PR that changes what a package user sees adds a line under `## [Unreleased]`, in `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`. Write it for someone using the package, not as a commit log.

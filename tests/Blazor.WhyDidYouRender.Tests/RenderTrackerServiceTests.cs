@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Components;
 
 namespace Blazor.WhyDidYouRender.Tests;
 
+[Collection(SharedGlobalStateCollection.Name)]
 public class RenderTrackerServiceTests
 {
 	private sealed class DummyComponent : ComponentBase { }

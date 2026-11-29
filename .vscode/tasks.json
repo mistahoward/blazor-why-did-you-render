@@ -5,37 +5,17 @@
 			"label": "build",
 			"command": "dotnet",
 			"type": "process",
-			"args": [
-				"build",
-				"${workspaceFolder}/BlazorRenderTracker.sln",
-				"/property:GenerateFullPaths=true",
-				"/consoleloggerparameters:NoSummary;ForceNoAlign"
-			],
-			"problemMatcher": "$msCompile"
+			"args": ["build", "${workspaceFolder}/BlazorRenderTracker.sln", "/property:GenerateFullPaths=true", "/consoleloggerparameters:NoSummary;ForceNoAlign"],
+			"problemMatcher": "$msCompile",
+			"group": { "kind": "build", "isDefault": true }
 		},
 		{
-			"label": "publish",
+			"label": "test",
 			"command": "dotnet",
 			"type": "process",
-			"args": [
-				"publish",
-				"${workspaceFolder}/BlazorRenderTracker.sln",
-				"/property:GenerateFullPaths=true",
-				"/consoleloggerparameters:NoSummary;ForceNoAlign"
-			],
-			"problemMatcher": "$msCompile"
-		},
-		{
-			"label": "watch",
-			"command": "dotnet",
-			"type": "process",
-			"args": [
-				"watch",
-				"run",
-				"--project",
-				"${workspaceFolder}/BlazorRenderTracker.sln"
-			],
-			"problemMatcher": "$msCompile"
+			"args": ["test", "${workspaceFolder}/tests/Blazor.WhyDidYouRender.Tests/Blazor.WhyDidYouRender.Tests.csproj", "-f", "net10.0"],
+			"problemMatcher": "$msCompile",
+			"group": { "kind": "test", "isDefault": true }
 		}
 	]
 }

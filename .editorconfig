@@ -53,3 +53,9 @@ indent_size = tab
 max_line_length = 140
 insert_final_newline = true
 charset = utf-8 
+# MSBuild, JSON and YAML: spaces (YAML can't use tabs; CSharpier formats the XML files with 2 spaces)
+[*.{csproj,props,targets,xml,json,yml,yaml}]
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+charset = utf-8

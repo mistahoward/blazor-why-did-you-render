@@ -167,10 +167,13 @@ public class RenderFrequencyTracker
 	/// <returns>Collection of components that exceed the frequent render threshold.</returns>
 	public IEnumerable<ComponentBase> GetFrequentRenderers()
 	{
-		return _renderHistory.Select(kvp => kvp.Key).ToList().Where(component =>
-		{
-			var stats = GetRenderStatistics(component);
-			return stats.IsFrequentRenderer;
-		});
+		return _renderHistory
+			.Select(kvp => kvp.Key)
+			.ToList()
+			.Where(component =>
+			{
+				var stats = GetRenderStatistics(component);
+				return stats.IsFrequentRenderer;
+			});
 	}
 }

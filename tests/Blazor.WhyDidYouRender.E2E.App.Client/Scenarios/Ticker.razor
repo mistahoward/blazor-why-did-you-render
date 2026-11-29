@@ -1,0 +1,33 @@
+@*
+	The issue #10 repro: a timer callback re-renders the component from a background thread, through
+	InvokeAsync. In v3, every tick in Interactive Server logged "The session cannot be established after
+	the response has started".
+*@
+@inherits TrackedComponentBase
+@implements IDisposable
+
+<ScenarioFrame Name="timer">
+	<p>Ticks: <output data-testid="ticks">@_ticks</output></p>
+</ScenarioFrame>
+
+@code {
+	private Timer? _timer;
+	private int _ticks;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		base.OnAfterRender(firstRender);
+
+		var isFirstInteractiveRender = firstRender && RendererInfo.IsInteractive;
+		if (isFirstInteractiveRender)
+			_timer = new Timer(_ => _ = InvokeAsync(Tick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+	}
+
+	private void Tick()
+	{
+		_ticks++;
+		StateHasChanged();
+	}
+
+	public void Dispose() => _timer?.Dispose();
+}

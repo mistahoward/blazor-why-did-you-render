@@ -1,0 +1,12 @@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="counter">
+	<p>Count: <output data-testid="count">@_currentCount</output></p>
+	<button data-testid="increment" @onclick="IncrementCount">Increment</button>
+</ScenarioFrame>
+
+@code {
+	private int _currentCount;
+
+	private void IncrementCount() => _currentCount++;
+}

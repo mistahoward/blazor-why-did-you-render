@@ -1,0 +1,18 @@
+@*
+	A parent that re-renders without changing what it passes down. The child takes an object parameter,
+	so Blazor re-renders it every time: the classic avoidable render.
+*@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="avoidable">
+	<p>Parent renders caused: <output data-testid="parent-clicks">@_parentClicks</output></p>
+	<button data-testid="rerender-parent" @onclick="RerenderParent">Re-render parent</button>
+	<AvoidableChild Settings="_settings" />
+</ScenarioFrame>
+
+@code {
+	private readonly ChildSettings _settings = new("unchanged");
+	private int _parentClicks;
+
+	private void RerenderParent() => _parentClicks++;
+}

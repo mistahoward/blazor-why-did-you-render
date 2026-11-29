@@ -85,11 +85,48 @@ jobs:
           path: nupkgs/
           retention-days: 7
 
+  # Playwright against the E2E test app in every render mode. See tests/Blazor.WhyDidYouRender.E2E/README.md.
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Release, so the WebAssembly runtime the browser downloads is the small, fast one.
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.E2E -c Release
+
+      # The test fixture installs Chromium too, but only CI needs --with-deps for the Linux libraries.
+      - name: Install Chromium
+        run: pwsh tests/Blazor.WhyDidYouRender.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.E2E -c Release --no-build
+
+      # Failing tests save a Playwright trace. Open it at https://trace.playwright.dev.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: tests/Blazor.WhyDidYouRender.E2E/bin/Release/net10.0/playwright-traces/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The one required status check for main. Add new jobs to `needs` so they gate merges too.
   ci:
     name: ci
     if: always()
-    needs: [build-test]
+    needs: [build-test, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

@@ -1,0 +1,32 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- NuGet package metadata shared by Blazor.WhyDidYouRender and Blazor.WhyDidYouRender.Aspire. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <!-- publish.yml overrides this with the release tag (v4.0.0 -> 4.0.0). -->
+    <Version>4.0.0-dev</Version>
+    <Authors>Alex Howard</Authors>
+    <Company>mistahoward</Company>
+    <Copyright>Copyright (c) 2024-2026 Alex Howard</Copyright>
+    <PackageProjectUrl>https://github.com/mistahoward/blazor-why-did-you-render</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mistahoward/blazor-why-did-you-render</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageReleaseNotes>https://github.com/mistahoward/blazor-why-did-you-render/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None
+      Include="$(MSBuildThisFileDirectory)../README.md"
+      Pack="true"
+      PackagePath="/"
+      Visible="false"
+    />
+  </ItemGroup>
+</Project>

@@ -3,10 +3,15 @@ name: Publish to NuGet.org
 on:
   release:
     types: [published]
+  # manual run from main, e.g. to retry a failed release publish
+  workflow_dispatch:
 
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets NuGet Trusted Publishing verify this workflow via OIDC
     steps:
     - uses: actions/checkout@v4
 
@@ -27,5 +32,14 @@ jobs:
     - name: Pack
       run: dotnet pack --configuration Release --no-build --output nupkgs
 
+    # Trusted Publishing: swaps the GitHub OIDC token for a short-lived NuGet API key,
+    # so there is no long-lived key to store or rotate. The policy on nuget.org is
+    # bound to mistahoward/blazor-why-did-you-render and this workflow file.
+    - name: NuGet login
+      id: login
+      uses: NuGet/login@v1
+      with:
+        user: mistahoward
+
     - name: Push to NuGet
-      run: dotnet nuget push nupkgs/*.nupkg -k ${{ secrets.NUGET_API_KEY }} -s https://api.nuget.org/v3/index.json --skip-duplicate
+      run: dotnet nuget push nupkgs/*.nupkg -k ${{ steps.login.outputs.NUGET_API_KEY }} -s https://api.nuget.org/v3/index.json --skip-duplicate

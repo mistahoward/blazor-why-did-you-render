@@ -3,43 +3,83 @@ name: Publish to NuGet.org
 on:
   release:
     types: [published]
-  # manual run from main, e.g. to retry a failed release publish
+  # Manual retry of a release that failed to publish. Runs against the given tag, not main.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, for example v4.0.0 or v4.0.0-rc.1
+        required: true
+        type: string
+
+# One publish at a time, so a release and a manual retry can't push at once.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-publish:
+  version:
+    name: Work out the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      ref: ${{ steps.version.outputs.ref }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          PRERELEASE: ${{ github.event_name == 'release' && github.event.release.prerelease || 'manual' }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$TAG' isn't a version tag like v4.0.0 or v4.0.0-rc.1."
+            exit 1
+          fi
+          if [ "$PRERELEASE" = "true" ] && [[ "$version" != *-* ]]; then
+            echo "::error::'$TAG' is marked as a GitHub pre-release but has a stable version. Use a tag like v4.0.0-rc.1."
+            exit 1
+          fi
+          if [ "$PRERELEASE" = "false" ] && [[ "$version" == *-* ]]; then
+            echo "::error::'$TAG' has a pre-release version but the GitHub release isn't marked as a pre-release."
+            exit 1
+          fi
+          echo "Publishing $version from refs/tags/$TAG"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      ref: ${{ needs.version.outputs.ref }}
+
+  publish:
+    name: Push to NuGet.org
+    needs: [version, ci]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # lets NuGet Trusted Publishing verify this workflow via OIDC
     steps:
-    - uses: actions/checkout@v4
+      # The exact packages CI built, tested and counted.
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: nupkgs
 
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: |
-          8.0.x
-          9.0.x
-          10.0.x
+      # Trusted Publishing: swaps the GitHub OIDC token for a short-lived NuGet API key,
+      # so there is no long-lived key to store or rotate. The policy on nuget.org is
+      # bound to mistahoward/blazor-why-did-you-render and this workflow file.
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: mistahoward
 
-    - name: Restore dependencies
-      run: dotnet restore
-
-    - name: Build
-      run: dotnet build --configuration Release --no-restore
-
-    - name: Pack
-      run: dotnet pack --configuration Release --no-build --output nupkgs
-
-    # Trusted Publishing: swaps the GitHub OIDC token for a short-lived NuGet API key,
-    # so there is no long-lived key to store or rotate. The policy on nuget.org is
-    # bound to mistahoward/blazor-why-did-you-render and this workflow file.
-    - name: NuGet login
-      id: login
-      uses: NuGet/login@v1
-      with:
-        user: mistahoward
-
-    - name: Push to NuGet
-      run: dotnet nuget push nupkgs/*.nupkg -k ${{ steps.login.outputs.NUGET_API_KEY }} -s https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Push to NuGet
+        run: dotnet nuget push "nupkgs/*.nupkg" -k ${{ steps.login.outputs.NUGET_API_KEY }} -s https://api.nuget.org/v3/index.json --skip-duplicate

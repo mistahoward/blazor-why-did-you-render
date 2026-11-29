@@ -1,302 +1,254 @@
-using System.Text;
+using System.Diagnostics.CodeAnalysis;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Logging;
 using Blazor.WhyDidYouRender.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Moq;
 
 namespace Blazor.WhyDidYouRender.Tests;
 
+// These cover the v3 HttpContext session code, which is deleted at the v4 cutover (step 7 of the rebuild).
 public class ServerSessionContextServiceTests
 {
-	private readonly WhyDidYouRenderConfig _config;
+	private const string SessionIdKey = "WhyDidYouRender_SessionId";
 
-	public ServerSessionContextServiceTests()
-	{
-		_config = new WhyDidYouRenderConfig { Enabled = true };
-	}
+	private readonly WhyDidYouRenderConfig _config = new() { Enabled = true };
 
 	[Fact]
 	public void GetSessionId_WhenHttpContextIsNull_ReturnsGuidBasedSessionId()
 	{
-		// Arrange
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns((HttpContext)null!);
+		var service = CreateService(httpContext: null);
 
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
-		Assert.NotNull(sessionId);
-		Assert.StartsWith("server-", sessionId);
-		Assert.Matches(@"^server-[a-f0-9]{32}$", sessionId); // GUID format
+		Assert.Matches(@"^server-[a-f0-9]{32}$", sessionId);
 	}
 
 	[Fact]
-	public void GetSessionId_WhenSessionIsNull_ReturnsTraceIdentifierBasedSessionId()
+	public void GetSessionId_WhenSessionMiddlewareIsNotConfigured_ReturnsTraceIdentifierBasedSessionId()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		httpContext.TraceIdentifier = "test-trace-id-123";
-		// Don't set up session - it will be null
+		// No ISessionFeature: HttpContext.Session throws here, which is what most apps look like.
+		var httpContext = new DefaultHttpContext { TraceIdentifier = "test-trace-id-123" };
+		var service = CreateService(httpContext);
 
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
 		Assert.Equal("server-test-trace-id-123", sessionId);
 	}
 
 	[Fact]
-	public void GetSessionId_WhenResponseHasStarted_ReturnsTraceIdentifierFallback()
+	public void GetSessionId_WhenResponseHasStarted_ReturnsTraceIdentifierWithoutTouchingTheSession()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		httpContext.TraceIdentifier = "test-trace-id-456";
+		var session = new FakeSession();
+		var httpContext = CreateHttpContext(session, traceIdentifier: "test-trace-id-456", responseHasStarted: true);
+		var service = CreateService(httpContext);
 
-		var sessionMock = new Mock<ISession>();
-		httpContext.Features.Set(sessionMock.Object);
-
-		// Make Response.HasStarted return true
-		httpContext.Response.Body = new MemoryStream();
-		httpContext.Response.Body.Write(Encoding.UTF8.GetBytes("x")); // Start the response
-		httpContext.Response.Body.Flush();
-
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
 		Assert.Equal("server-test-trace-id-456", sessionId);
-		sessionMock.Verify(s => s.GetString(It.IsAny<string>()), Times.Never);
+		Assert.Equal(0, session.ReadCount);
+		Assert.Equal(0, session.WriteCount);
 	}
 
 	[Fact]
 	public void GetSessionId_WhenResponseHasStartedWithLogger_LogsDebugMessage()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		httpContext.TraceIdentifier = "test-trace-id-789";
+		var httpContext = CreateHttpContext(new FakeSession(), traceIdentifier: "test-trace-id-789", responseHasStarted: true);
+		var logger = new Mock<IWhyDidYouRenderLogger>();
+		var service = CreateService(httpContext, logger.Object);
 
-		var sessionMock = new Mock<ISession>();
-		httpContext.Features.Set(sessionMock.Object);
-
-		// Make Response.HasStarted return true
-		httpContext.Response.Body = new MemoryStream();
-		httpContext.Response.Body.Write(Encoding.UTF8.GetBytes("x"));
-		httpContext.Response.Body.Flush();
-
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var loggerMock = new Mock<IWhyDidYouRenderLogger>();
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config, loggerMock.Object);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
 		Assert.Equal("server-test-trace-id-789", sessionId);
-		loggerMock.Verify(
-			l => l.LogDebug(It.Is<string>(msg => msg.Contains("Response has started")), It.IsAny<Dictionary<string, object>>()),
+		logger.Verify(
+			l => l.LogDebug(It.Is<string>(message => message.Contains("Response has started")), It.IsAny<Dictionary<string, object?>>()),
 			Times.Once
 		);
 	}
 
 	[Fact]
-	public void GetSessionId_WhenSessionAccessThrowsException_ReturnsFallbackSessionId()
+	public void GetSessionId_WhenSessionAccessThrows_ReturnsTraceIdentifierFallback()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		httpContext.TraceIdentifier = "test-trace-id-error";
+		var session = new FakeSession { ThrowOnAccess = new InvalidOperationException("Session cannot be established") };
+		var httpContext = CreateHttpContext(session, traceIdentifier: "test-trace-id-error");
+		var service = CreateService(httpContext);
 
-		var sessionMock = new Mock<ISession>();
-		sessionMock.Setup(s => s.GetString(It.IsAny<string>())).Throws(new InvalidOperationException("Session cannot be established"));
-
-		httpContext.Features.Set(sessionMock.Object);
-
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
 		Assert.Equal("server-test-trace-id-error", sessionId);
 	}
 
 	[Fact]
-	public void GetSessionId_WhenSessionAccessThrowsExceptionWithLogger_LogsError()
+	public void GetSessionId_WhenSessionAccessThrowsWithLogger_LogsError()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		httpContext.TraceIdentifier = "test-trace-id-error-log";
+		var failure = new InvalidOperationException("Session cannot be established");
+		var httpContext = CreateHttpContext(new FakeSession { ThrowOnAccess = failure }, traceIdentifier: "test-trace-id-error-log");
+		var logger = new Mock<IWhyDidYouRenderLogger>();
+		var service = CreateService(httpContext, logger.Object);
 
-		var sessionMock = new Mock<ISession>();
-		var expectedException = new InvalidOperationException("Session cannot be established");
-		sessionMock.Setup(s => s.GetString(It.IsAny<string>())).Throws(expectedException);
-
-		httpContext.Features.Set(sessionMock.Object);
-
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var loggerMock = new Mock<IWhyDidYouRenderLogger>();
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config, loggerMock.Object);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
 		Assert.Equal("server-test-trace-id-error-log", sessionId);
-		loggerMock.Verify(
+		logger.Verify(
 			l =>
 				l.LogError(
-					It.Is<string>(msg => msg.Contains("Failed to access session")),
-					It.IsAny<Exception>(),
-					It.IsAny<Dictionary<string, object>>()
+					It.Is<string>(message => message.Contains("Failed to access session")),
+					failure,
+					It.IsAny<Dictionary<string, object?>>()
 				),
 			Times.Once
 		);
 	}
 
 	[Fact]
-	public void GetSessionId_WhenSessionExistsAndResponseNotStarted_ReturnsExistingSessionId()
+	public void GetSessionId_WhenSessionHasAnId_ReturnsIt()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		var existingSessionId = "server-existing-session-12345";
+		var session = new FakeSession();
+		session.SetString(SessionIdKey, "server-existing-session-12345");
+		var service = CreateService(CreateHttpContext(session));
 
-		var sessionMock = new Mock<ISession>();
-		sessionMock.Setup(s => s.GetString("WhyDidYouRender_SessionId")).Returns(existingSessionId);
-
-		httpContext.Features.Set(sessionMock.Object);
-
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
-		Assert.Equal(existingSessionId, sessionId);
-		sessionMock.Verify(s => s.GetString("WhyDidYouRender_SessionId"), Times.Once);
+		Assert.Equal("server-existing-session-12345", sessionId);
+		Assert.Equal(1, session.WriteCount); // only the arrange step wrote
 	}
 
 	[Fact]
-	public void GetSessionId_WhenSessionDoesNotExistAndResponseNotStarted_CreatesNewSessionId()
+	public void GetSessionId_WhenSessionHasNoId_CreatesAndStoresOne()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
+		var session = new FakeSession();
+		var service = CreateService(CreateHttpContext(session));
 
-		var sessionMock = new Mock<ISession>();
-		sessionMock.Setup(s => s.GetString("WhyDidYouRender_SessionId")).Returns((string?)null);
-
-		httpContext.Features.Set(sessionMock.Object);
-
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
-
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
-
-		// Act
 		var sessionId = service.GetSessionId();
 
-		// Assert
-		Assert.NotNull(sessionId);
-		Assert.StartsWith("server-", sessionId);
-		Assert.Matches(@"^server-[a-f0-9]{32}$", sessionId); // GUID format
-		sessionMock.Verify(s => s.GetString("WhyDidYouRender_SessionId"), Times.Once);
-		sessionMock.Verify(s => s.SetString("WhyDidYouRender_SessionId", It.IsAny<string>()), Times.Once);
+		Assert.Matches(@"^server-[a-f0-9]{32}$", sessionId);
+		Assert.Equal(sessionId, session.GetString(SessionIdKey));
 	}
 
 	[Fact]
-	public void GetSessionId_WhenCalledMultipleTimes_ReturnsSameSessionId()
+	public void GetSessionId_WhenCalledMultipleTimes_ReturnsTheSameIdAndStoresItOnce()
 	{
-		// Arrange
-		var httpContext = new DefaultHttpContext();
-		string? storedSessionId = null;
+		var session = new FakeSession();
+		var service = CreateService(CreateHttpContext(session));
 
-		var sessionMock = new Mock<ISession>();
-		sessionMock.Setup(s => s.GetString("WhyDidYouRender_SessionId")).Returns(() => storedSessionId);
-		sessionMock
-			.Setup(s => s.SetString("WhyDidYouRender_SessionId", It.IsAny<string>()))
-			.Callback<string, string>((key, value) => storedSessionId = value);
+		var first = service.GetSessionId();
+		var second = service.GetSessionId();
+		var third = service.GetSessionId();
 
-		httpContext.Features.Set(sessionMock.Object);
+		Assert.Equal(first, second);
+		Assert.Equal(second, third);
+		Assert.Equal(1, session.WriteCount);
+	}
 
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		httpContextAccessor.Setup(x => x.HttpContext).Returns(httpContext);
+	[Fact]
+	public async Task SessionInfo_WhenSessionMiddlewareIsNotConfigured_DoesNothingAndDoesNotThrow()
+	{
+		var service = CreateService(new DefaultHttpContext());
 
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
+		await service.SetSessionInfoAsync("key", "value");
+		var value = await service.GetSessionInfoAsync<string>("key");
+		await service.RemoveSessionInfoAsync("key");
+		await service.ClearSessionAsync();
 
-		// Act
-		var sessionId1 = service.GetSessionId();
-		var sessionId2 = service.GetSessionId();
-		var sessionId3 = service.GetSessionId();
-
-		// Assert
-		Assert.Equal(sessionId1, sessionId2);
-		Assert.Equal(sessionId2, sessionId3);
-		sessionMock.Verify(s => s.SetString("WhyDidYouRender_SessionId", It.IsAny<string>()), Times.Once);
+		Assert.Null(value);
 	}
 
 	[Fact]
 	public void StorageDescription_ReturnsCorrectDescription()
 	{
-		// Arrange
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
+		var service = CreateService(httpContext: null);
 
-		// Act
-		var description = service.StorageDescription;
-
-		// Assert
-		Assert.Equal("Server-side session storage (HttpContext.Session)", description);
+		Assert.Equal("Server-side session storage (HttpContext.Session)", service.StorageDescription);
 	}
 
 	[Fact]
 	public void SupportsPersistentStorage_ReturnsTrue()
 	{
-		// Arrange
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
+		var service = CreateService(httpContext: null);
 
-		// Act
-		var supports = service.SupportsPersistentStorage;
-
-		// Assert
-		Assert.True(supports);
+		Assert.True(service.SupportsPersistentStorage);
 	}
 
 	[Fact]
 	public void SupportsCrossRequestPersistence_ReturnsTrue()
 	{
-		// Arrange
-		var httpContextAccessor = new Mock<IHttpContextAccessor>();
-		var service = new ServerSessionContextService(httpContextAccessor.Object, _config);
+		var service = CreateService(httpContext: null);
 
-		// Act
-		var supports = service.SupportsCrossRequestPersistence;
+		Assert.True(service.SupportsCrossRequestPersistence);
+	}
 
-		// Assert
-		Assert.True(supports);
+	private ServerSessionContextService CreateService(HttpContext? httpContext, IWhyDidYouRenderLogger? logger = null)
+	{
+		var accessor = new HttpContextAccessor { HttpContext = httpContext };
+		return new ServerSessionContextService(accessor, _config, logger);
+	}
+
+	private static DefaultHttpContext CreateHttpContext(ISession session, string traceIdentifier = "trace", bool responseHasStarted = false)
+	{
+		var httpContext = new DefaultHttpContext { TraceIdentifier = traceIdentifier };
+		httpContext.Features.Set<ISessionFeature>(new TestSessionFeature { Session = session });
+		if (responseHasStarted)
+			httpContext.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+		return httpContext;
+	}
+
+	private sealed class TestSessionFeature : ISessionFeature
+	{
+		public required ISession Session { get; set; }
+	}
+
+	private sealed class StartedResponseFeature : HttpResponseFeature
+	{
+		public override bool HasStarted => true;
+	}
+
+	/// <summary>
+	/// In-memory <see cref="ISession"/>. <c>GetString</c>/<c>SetString</c> are extension methods over
+	/// <see cref="TryGetValue"/> and <see cref="Set"/>, so a Moq setup on them can't work.
+	/// </summary>
+	private sealed class FakeSession : ISession
+	{
+		private readonly Dictionary<string, byte[]> _values = [];
+
+		public Exception? ThrowOnAccess { get; init; }
+
+		public int ReadCount { get; private set; }
+
+		public int WriteCount { get; private set; }
+
+		public bool IsAvailable => true;
+
+		public string Id { get; } = Guid.NewGuid().ToString("N");
+
+		public IEnumerable<string> Keys => _values.Keys;
+
+		public void Clear() => _values.Clear();
+
+		public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+		public Task LoadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+		public void Remove(string key) => _values.Remove(key);
+
+		public void Set(string key, byte[] value)
+		{
+			ThrowIfConfigured();
+			WriteCount++;
+			_values[key] = value;
+		}
+
+		public bool TryGetValue(string key, [NotNullWhen(true)] out byte[]? value)
+		{
+			ThrowIfConfigured();
+			ReadCount++;
+			return _values.TryGetValue(key, out value);
+		}
+
+		private void ThrowIfConfigured()
+		{
+			if (ThrowOnAccess is not null)
+				throw ThrowOnAccess;
+		}
 	}
 }

@@ -2,6 +2,7 @@ using Blazor.WhyDidYouRender.Abstractions;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Logging;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Blazor.WhyDidYouRender.Services;
 
@@ -27,7 +28,8 @@ public class ServerSessionContextService(
 	public string GetSessionId()
 	{
 		var httpContext = _httpContextAccessor.HttpContext;
-		if (httpContext?.Session == null)
+		var session = GetSessionOrNull(httpContext);
+		if (session == null)
 			return $"server-{httpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N")}";
 
 		// ! check if the response has already started. In Interactive Server mode during prerendering,
@@ -44,11 +46,11 @@ public class ServerSessionContextService(
 
 		try
 		{
-			var sessionId = httpContext.Session.GetString($"{_sessionKeyPrefix}SessionId");
+			var sessionId = session.GetString($"{_sessionKeyPrefix}SessionId");
 			if (string.IsNullOrEmpty(sessionId))
 			{
 				sessionId = $"server-{Guid.NewGuid():N}";
-				httpContext.Session.SetString($"{_sessionKeyPrefix}SessionId", sessionId);
+				session.SetString($"{_sessionKeyPrefix}SessionId", sessionId);
 			}
 
 			return sessionId;
@@ -76,14 +78,15 @@ public class ServerSessionContextService(
 			throw new ArgumentException("Key cannot be null or empty", nameof(key));
 
 		var httpContext = _httpContextAccessor.HttpContext;
-		if (httpContext?.Session == null)
+		var session = GetSessionOrNull(httpContext);
+		if (session == null)
 			return Task.CompletedTask;
 
 		try
 		{
 			var sessionKey = GetSessionKey(key);
 			var jsonValue = System.Text.Json.JsonSerializer.Serialize(value);
-			httpContext.Session.SetString(sessionKey, jsonValue);
+			session.SetString(sessionKey, jsonValue);
 		}
 		catch (Exception ex)
 		{
@@ -103,13 +106,14 @@ public class ServerSessionContextService(
 			return Task.FromResult(default(T?));
 
 		var httpContext = _httpContextAccessor.HttpContext;
-		if (httpContext?.Session == null)
+		var session = GetSessionOrNull(httpContext);
+		if (session == null)
 			return Task.FromResult(default(T?));
 
 		try
 		{
 			var sessionKey = GetSessionKey(key);
-			var jsonValue = httpContext.Session.GetString(sessionKey);
+			var jsonValue = session.GetString(sessionKey);
 
 			if (string.IsNullOrEmpty(jsonValue))
 				return Task.FromResult(default(T?));
@@ -134,13 +138,14 @@ public class ServerSessionContextService(
 			return Task.CompletedTask;
 
 		var httpContext = _httpContextAccessor.HttpContext;
-		if (httpContext?.Session == null)
+		var session = GetSessionOrNull(httpContext);
+		if (session == null)
 			return Task.CompletedTask;
 
 		try
 		{
 			var sessionKey = GetSessionKey(key);
-			httpContext.Session.Remove(sessionKey);
+			session.Remove(sessionKey);
 		}
 		catch (Exception ex)
 		{
@@ -157,7 +162,8 @@ public class ServerSessionContextService(
 	public Task<IEnumerable<string>> GetSessionKeysAsync()
 	{
 		var httpContext = _httpContextAccessor.HttpContext;
-		if (httpContext?.Session == null)
+		var session = GetSessionOrNull(httpContext);
+		if (session == null)
 			return Task.FromResult<IEnumerable<string>>(Array.Empty<string>());
 
 		try
@@ -183,12 +189,13 @@ public class ServerSessionContextService(
 	public Task ClearSessionAsync()
 	{
 		var httpContext = _httpContextAccessor.HttpContext;
-		if (httpContext?.Session == null)
+		var session = GetSessionOrNull(httpContext);
+		if (session == null)
 			return Task.CompletedTask;
 
 		try
 		{
-			httpContext.Session.Clear();
+			session.Clear();
 		}
 		catch (Exception ex)
 		{
@@ -209,6 +216,12 @@ public class ServerSessionContextService(
 
 	/// <inheritdoc />
 	public string StorageDescription => "Server-side session storage (HttpContext.Session)";
+
+	/// <summary>
+	/// Gets the request's session, or null when session middleware isn't set up.
+	/// <see cref="HttpContext.Session"/> throws in that case instead of returning null.
+	/// </summary>
+	private static ISession? GetSessionOrNull(HttpContext? httpContext) => httpContext?.Features.Get<ISessionFeature>()?.Session;
 
 	/// <summary>
 	/// Gets the full session key with prefix.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Records;
 using Microsoft.AspNetCore.Components;
@@ -28,8 +29,9 @@ public class RenderFrequencyTracker
 {
 	/// <summary>
 	/// Cache to store render history entries for each component.
+	/// Weakly keyed so tracking never extends a component's lifetime.
 	/// </summary>
-	private readonly ConcurrentDictionary<ComponentBase, RenderHistoryEntry> _renderHistory = new();
+	private readonly ConditionalWeakTable<ComponentBase, RenderHistoryEntry> _renderHistory = new();
 
 	/// <summary>
 	/// Configuration for frequency tracking.
@@ -53,7 +55,7 @@ public class RenderFrequencyTracker
 	public bool TrackRenderFrequency(ComponentBase component)
 	{
 		var now = DateTime.UtcNow;
-		var entry = _renderHistory.GetOrAdd(component, static _ => new RenderHistoryEntry());
+		var entry = _renderHistory.GetValue(component, static _ => new RenderHistoryEntry());
 
 		lock (entry.Lock)
 		{
@@ -116,7 +118,7 @@ public class RenderFrequencyTracker
 	/// <returns>Collection of render statistics for all components.</returns>
 	public IEnumerable<RenderStatistics> GetAllRenderStatistics()
 	{
-		return _renderHistory.Keys.Select(GetRenderStatistics);
+		return _renderHistory.Select(kvp => kvp.Key).ToList().Select(GetRenderStatistics);
 	}
 
 	/// <summary>
@@ -142,7 +144,7 @@ public class RenderFrequencyTracker
 
 				if (entry.History.Count == 0)
 				{
-					_renderHistory.TryRemove(kvp.Key, out _);
+					_renderHistory.Remove(kvp.Key);
 				}
 			}
 		}
@@ -152,7 +154,7 @@ public class RenderFrequencyTracker
 	/// Gets the number of components currently being tracked.
 	/// </summary>
 	/// <returns>The number of tracked components.</returns>
-	public int GetTrackedComponentCount() => _renderHistory.Count;
+	public int GetTrackedComponentCount() => _renderHistory.Count();
 
 	/// <summary>
 	/// Clears all render history.
@@ -165,7 +167,7 @@ public class RenderFrequencyTracker
 	/// <returns>Collection of components that exceed the frequent render threshold.</returns>
 	public IEnumerable<ComponentBase> GetFrequentRenderers()
 	{
-		return _renderHistory.Keys.Where(component =>
+		return _renderHistory.Select(kvp => kvp.Key).ToList().Where(component =>
 		{
 			var stats = GetRenderStatistics(component);
 			return stats.IsFrequentRenderer;

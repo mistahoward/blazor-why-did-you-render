@@ -9,7 +9,7 @@
   <!-- NuGet Package Metadata -->
   <PropertyGroup>
     <PackageId>Blazor.WhyDidYouRender.Aspire</PackageId>
-    <Version>3.3.0</Version>
+    <Version>3.3.1</Version>
     <PackageReleaseNotes>v3.3.0: Fixed critical Interactive Server session timing bug. Session IDs now use TraceIdentifier fallback when response has started, preventing crashes during prerendering. Aspire/OpenTelemetry integration extensions for Blazor.WhyDidYouRender. See CHANGELOG.md for details.</PackageReleaseNotes>
     <Authors>Alex Howard</Authors>
     <Company>mistahoward</Company>

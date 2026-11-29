@@ -26,8 +26,12 @@ public abstract class TrackedComponentBase : ComponentBase
 	/// </summary>
 	protected override void OnInitialized()
 	{
-		_tracker.StartRenderTiming(this);
-		_tracker.Track(this, "OnInitialized");
+		if (_tracker.IsEnabled)
+		{
+			_tracker.StartRenderTiming(this);
+			_tracker.Track(this, "OnInitialized");
+		}
+
 		base.OnInitialized();
 	}
 
@@ -37,7 +41,9 @@ public abstract class TrackedComponentBase : ComponentBase
 	/// </summary>
 	protected override void OnParametersSet()
 	{
-		_tracker.Track(this, "OnParametersSet");
+		if (_tracker.IsEnabled)
+			_tracker.Track(this, "OnParametersSet");
+
 		base.OnParametersSet();
 	}
 
@@ -49,10 +55,14 @@ public abstract class TrackedComponentBase : ComponentBase
 	/// <param name="firstRender">True if this is the first time the component has rendered; otherwise, false.</param>
 	protected override void OnAfterRender(bool firstRender)
 	{
-		var stateHasChangedCalls = _stateHasChangedCallCount;
-		_stateHasChangedCallCount = 0;
+		if (_tracker.IsEnabled)
+		{
+			var stateHasChangedCalls = _stateHasChangedCallCount;
+			_stateHasChangedCallCount = 0;
 
-		_tracker.Track(this, "OnAfterRender", firstRender, stateHasChangedCalls);
+			_tracker.Track(this, "OnAfterRender", firstRender, stateHasChangedCalls);
+		}
+
 		base.OnAfterRender(firstRender);
 	}
 
@@ -62,9 +72,13 @@ public abstract class TrackedComponentBase : ComponentBase
 	/// </summary>
 	protected new void StateHasChanged()
 	{
-		_stateHasChangedCallCount++;
-		_tracker.StartRenderTiming(this);
-		_tracker.Track(this, "StateHasChanged");
+		if (_tracker.IsEnabled)
+		{
+			_stateHasChangedCallCount++;
+			_tracker.StartRenderTiming(this);
+			_tracker.Track(this, "StateHasChanged");
+		}
+
 		base.StateHasChanged();
 	}
 }

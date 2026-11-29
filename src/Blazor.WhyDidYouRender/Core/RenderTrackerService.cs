@@ -190,7 +190,19 @@ public class RenderTrackerService
 	/// Starts timing a render operation for a component.
 	/// </summary>
 	/// <param name="component">The component being rendered.</param>
-	public void StartRenderTiming(ComponentBase component) => _performanceTracker.StartRenderTiming(component);
+	public void StartRenderTiming(ComponentBase component)
+	{
+		if (!_config.Enabled)
+			return;
+
+		_performanceTracker.StartRenderTiming(component);
+	}
+
+	/// <summary>
+	/// Gets whether tracking is enabled. When false, no tracking subsystem is touched,
+	/// regardless of the other Track* settings.
+	/// </summary>
+	public bool IsEnabled => _config.Enabled;
 
 	/// <summary>
 	/// Tracks a render event for the specified component.

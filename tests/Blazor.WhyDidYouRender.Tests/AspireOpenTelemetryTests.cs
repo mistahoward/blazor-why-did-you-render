@@ -18,12 +18,13 @@ public sealed record MetricMeasurement<T>(T Value, KeyValuePair<string, object?>
 /// Tests for OpenTelemetry/Aspire integration via AspireWhyDidYouRenderLogger.
 /// Validates that ActivitySource spans and Meter metrics are emitted correctly.
 /// </summary>
+[Collection(SharedGlobalStateCollection.Name)]
 public sealed class AspireOpenTelemetryTests : IDisposable
 {
 	private sealed class DummyComponent : ComponentBase { }
 
 	private readonly ActivityListener _activityListener;
-	private readonly List<Activity> _capturedActivities = new();
+	private readonly ConcurrentQueue<Activity> _capturedActivities = new();
 	private readonly MeterListener _meterListener;
 	private readonly ConcurrentDictionary<string, List<MetricMeasurement<long>>> _capturedCounters = new();
 	private readonly ConcurrentDictionary<string, List<MetricMeasurement<double>>> _capturedHistograms = new();
@@ -35,7 +36,7 @@ public sealed class AspireOpenTelemetryTests : IDisposable
 		{
 			ShouldListenTo = source => source.Name == "Blazor.WhyDidYouRender",
 			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-			ActivityStarted = activity => _capturedActivities.Add(activity),
+			ActivityStarted = activity => _capturedActivities.Enqueue(activity),
 		};
 		ActivitySource.AddActivityListener(_activityListener);
 

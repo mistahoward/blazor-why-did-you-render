@@ -18,6 +18,7 @@ using Xunit;
 
 namespace Blazor.WhyDidYouRender.Tests;
 
+[Collection(SharedGlobalStateCollection.Name)]
 public sealed class LoggerParityTests
 {
 	private sealed class DummyComponent : ComponentBase { }
@@ -333,12 +334,12 @@ public sealed class LoggerParityTests
 		await browserLogger.LogRenderEventAsync(renderEvent);
 
 		// --- OpenTelemetry logger ---
-		var capturedActivities = new List<Activity>();
+		var capturedActivities = new ConcurrentQueue<Activity>();
 		using var activityListener = new ActivityListener
 		{
 			ShouldListenTo = source => source.Name == "Blazor.WhyDidYouRender",
 			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-			ActivityStarted = activity => capturedActivities.Add(activity),
+			ActivityStarted = activity => capturedActivities.Enqueue(activity),
 		};
 		ActivitySource.AddActivityListener(activityListener);
 
@@ -440,12 +441,12 @@ public sealed class LoggerParityTests
 		await browserLogger.LogRenderEventAsync(renderEvent);
 
 		// --- OpenTelemetry logger ---
-		var capturedActivities = new List<Activity>();
+		var capturedActivities = new ConcurrentQueue<Activity>();
 		using var activityListener = new ActivityListener
 		{
 			ShouldListenTo = source => source.Name == "Blazor.WhyDidYouRender",
 			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-			ActivityStarted = activity => capturedActivities.Add(activity),
+			ActivityStarted = activity => capturedActivities.Enqueue(activity),
 		};
 		ActivitySource.AddActivityListener(activityListener);
 
@@ -505,12 +506,12 @@ public sealed class LoggerParityTests
 		serverLogger.SetCorrelationId(correlationId);
 
 		// --- OpenTelemetry logger with correlation ---
-		var capturedActivities = new List<Activity>();
+		var capturedActivities = new ConcurrentQueue<Activity>();
 		using var activityListener = new ActivityListener
 		{
 			ShouldListenTo = source => source.Name == "Blazor.WhyDidYouRender",
 			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-			ActivityStarted = activity => capturedActivities.Add(activity),
+			ActivityStarted = activity => capturedActivities.Enqueue(activity),
 		};
 		ActivitySource.AddActivityListener(activityListener);
 

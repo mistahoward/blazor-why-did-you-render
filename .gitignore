@@ -477,3 +477,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# VS Code Terminal Keeper sessions are per machine
+.vscode/sessions.json

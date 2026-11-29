@@ -49,18 +49,6 @@ public static class TypeHelper
 	}
 
 	/// <summary>
-	/// Determines if the specified type is a collection type.
-	/// </summary>
-	/// <param name="type">The type to check.</param>
-	/// <returns>True if the type implements IEnumerable but is not a string; otherwise, false.</returns>
-	/// <remarks>
-	/// String is excluded because while it implements IEnumerable&lt;char&gt;,
-	/// it's treated as a simple value type for state tracking purposes.
-	/// </remarks>
-	public static bool IsCollectionType(Type type) =>
-		typeof(System.Collections.IEnumerable).IsAssignableFrom(type) && type != typeof(string);
-
-	/// <summary>
 	/// Determines if a value is a complex object worth detailed inspection.
 	/// This is useful for logging and debugging scenarios.
 	/// </summary>

@@ -1,9 +1,6 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
-// builder.AddProject<Projects.Blazor_WhyDidYouRender_DevHost_AppHost>("webfrontend")
-// 	.WithExternalHttpEndpoints();
-
-builder.AddProject<Projects.RenderTracker_WasmSampleApp>("wasm-sample");
-builder.AddProject<Projects.RenderTracker_SampleApp>("server-sample");
+// The v3 samples were removed during the v4 rebuild. The new samples/BlazorWebApp
+// is added back here as a resource in step 10 of the rebuild plan.
 
 builder.Build().Run();

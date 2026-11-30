@@ -15,6 +15,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />
+    <!-- The E2E app registers the v4 services before the cutover makes that public. Removed at the cutover. -->
+    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.E2E.App" />
+    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.E2E.App.Client" />
   </ItemGroup>
 
   <!-- Versions live in Directory.Packages.props, one set per target framework. -->

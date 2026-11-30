@@ -55,7 +55,11 @@ internal sealed class TrackingOptions
 	public static TrackingOptions From(WhyDidYouRenderConfig config, bool isBrowser)
 	{
 		var writesToBrowserConsole = config.Output.HasFlag(TrackingOutput.BrowserConsole);
-		var writesTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.EnableOpenTelemetry;
+		var writesTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.AsksForOpenTelemetryTheOldWay;
+		var spans =
+			config.OpenTelemetrySpans != TelemetrySpans.None ? config.OpenTelemetrySpans
+			: config.AsksForAllSpansTheOldWay ? TelemetrySpans.All
+			: TelemetrySpans.None;
 
 		// In WebAssembly, ILogger output lands in the browser console too, so with both on every render would
 		// show twice. In MAUI, ILogger goes to the IDE's output window instead, so both stay on there.
@@ -85,10 +89,11 @@ internal sealed class TrackingOptions
 			),
 			Verbosity = config.Verbosity,
 			MaxChangesListed = config.MaxParameterChangesToLog,
-			WritesToLogger = config.Output.HasFlag(TrackingOutput.Console) && !isLoggerDuplicateOfBrowserConsole,
+			WritesToLogger =
+				(config.Output.HasFlag(TrackingOutput.Console) || config.AsksForLoggerTheOldWay) && !isLoggerDuplicateOfBrowserConsole,
 			WritesToBrowserConsole = writesToBrowserConsole,
 			WritesTelemetryMetrics = writesTelemetry && config.EnableOtelMetrics,
-			TelemetrySpans = writesTelemetry ? config.OpenTelemetrySpans : TelemetrySpans.None,
+			TelemetrySpans = writesTelemetry ? spans : TelemetrySpans.None,
 		};
 	}
 }

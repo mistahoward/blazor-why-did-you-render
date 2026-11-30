@@ -27,27 +27,13 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// </code>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
-public sealed class IgnoreStateTrackingAttribute : Attribute
+public sealed partial class IgnoreStateTrackingAttribute : Attribute
 {
 	/// <summary>
 	/// Gets the reason why state tracking is disabled for this component.
 	/// This is used for documentation and diagnostic purposes.
 	/// </summary>
 	public string? Reason { get; }
-
-	/// <summary>
-	/// Gets or sets whether this exclusion should be logged for diagnostic purposes.
-	/// When true, the state tracking system will log that this component was explicitly excluded.
-	/// Default is false to avoid log noise.
-	/// </summary>
-	public bool LogExclusion { get; set; } = false;
-
-	/// <summary>
-	/// Gets or sets whether this exclusion should apply to derived classes.
-	/// When true (default), classes that inherit from this component will also have state tracking disabled.
-	/// When false, derived classes can re-enable state tracking.
-	/// </summary>
-	public bool ApplyToInheritedClasses { get; set; } = true;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="IgnoreStateTrackingAttribute"/> class.

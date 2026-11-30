@@ -1,8 +1,10 @@
 namespace Blazor.WhyDidYouRender.Logging;
 
 /// <summary>
-/// Logging severity levels used by WhyDidYouRender.
+/// 3.x's own log levels. Only used by <see cref="Configuration.WhyDidYouRenderConfig.MinimumLogLevel"/>, which does
+/// nothing in 4.0: set the level of the <c>Blazor.WhyDidYouRender.Renders</c> log category instead. Removed in 5.0.
 /// </summary>
+[Obsolete(ObsoleteMessages.TypeOfRemovedSetting)]
 public enum LogLevel
 {
 	/// <summary>Detailed diagnostic messages for troubleshooting.</summary>

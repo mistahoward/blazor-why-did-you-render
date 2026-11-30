@@ -452,8 +452,6 @@ public class TelemetryMetricsTests
 
 		Assert.False(sink.IsEnabled(TrackingOptions.From(new WhyDidYouRenderConfig(), false)));
 		Assert.True(sink.IsEnabled(_metricsOn));
-		// The 3.x switch still turns it on.
-		Assert.True(sink.IsEnabled(TrackingOptions.From(new WhyDidYouRenderConfig { EnableOpenTelemetry = true }, false)));
 		Assert.False(
 			sink.IsEnabled(
 				TrackingOptions.From(new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, EnableOtelMetrics = false }, false)

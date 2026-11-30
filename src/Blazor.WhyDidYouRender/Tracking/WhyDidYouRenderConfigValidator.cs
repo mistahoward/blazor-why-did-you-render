@@ -42,6 +42,19 @@ internal static class WhyDidYouRenderConfigValidator
 				$"{nameof(config.EnableStateTracking)} is off, so renders a component asks for itself (events, StateHasChanged) are never judged avoidable."
 			);
 
+		var settingsThatDoNothing = config.SettingsThatDoNothingInUse();
+		if (settingsThatDoNothing.Count > 0)
+			warnings.Add(
+				$"These 3.x settings do nothing in 4.0, and are removed in 5.0: {string.Join(", ", settingsThatDoNothing)}. "
+					+ $"See {ObsoleteMessages.MigrationGuide}#settings-that-do-nothing"
+			);
+		var movedSettings = config.MovedSettingsInUse();
+		if (movedSettings.Count > 0)
+			warnings.Add(
+				$"These 3.x settings still work in 4.0, but have replacements and are removed in 5.0: {string.Join(", ", movedSettings)}. "
+					+ $"See {ObsoleteMessages.MigrationGuide}#settings-that-moved"
+			);
+
 		return new(errors, warnings);
 	}
 }

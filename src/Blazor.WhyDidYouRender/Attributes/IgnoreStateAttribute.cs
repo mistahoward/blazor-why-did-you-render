@@ -24,27 +24,13 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// </code>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public sealed class IgnoreStateAttribute : Attribute
+public sealed partial class IgnoreStateAttribute : Attribute
 {
 	/// <summary>
 	/// Gets the reason why this field is excluded from state tracking.
 	/// This is used for documentation and diagnostic purposes.
 	/// </summary>
 	public string? Reason { get; }
-
-	/// <summary>
-	/// Gets or sets whether this exclusion should be logged for diagnostic purposes.
-	/// When true, the state tracking system will log that this field was explicitly ignored.
-	/// Default is false to avoid log noise.
-	/// </summary>
-	public bool LogExclusion { get; set; } = false;
-
-	/// <summary>
-	/// Gets or sets whether this exclusion should apply to inherited classes.
-	/// When true (default), derived classes will also ignore this field.
-	/// When false, derived classes can override this exclusion.
-	/// </summary>
-	public bool ApplyToInheritedClasses { get; set; } = true;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="IgnoreStateAttribute"/> class.

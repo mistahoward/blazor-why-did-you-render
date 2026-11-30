@@ -28,7 +28,7 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// </code>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
-public sealed class StateTrackingOptionsAttribute : Attribute
+public sealed partial class StateTrackingOptionsAttribute : Attribute
 {
 	/// <summary>
 	/// Gets or sets whether state tracking is enabled for this component.
@@ -50,20 +50,6 @@ public sealed class StateTrackingOptionsAttribute : Attribute
 	/// Default is -1 (use global configuration).
 	/// </summary>
 	public int MaxFields { get; set; } = -1;
-
-	/// <summary>
-	/// Gets or sets whether state changes should be logged for this component.
-	/// When false, state changes won't appear in diagnostic output.
-	/// Default is true.
-	/// </summary>
-	public bool LogStateChanges { get; set; } = true;
-
-	/// <summary>
-	/// Gets or sets the maximum depth for complex object comparison.
-	/// Only applies to fields with [TrackState(UseCustomComparer = true)].
-	/// Default is -1 (use global configuration).
-	/// </summary>
-	public int MaxComparisonDepth { get; set; } = -1;
 
 	/// <summary>
 	/// Gets or sets whether to track inherited fields from base classes.

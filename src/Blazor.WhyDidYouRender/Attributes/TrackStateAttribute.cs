@@ -21,32 +21,17 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// [TrackState]
 /// private List&lt;string&gt; _items = new();
 ///
-/// [TrackState(UseCustomComparer = true)]
+/// [TrackState(TrackCollectionContents = true)]
 /// private Dictionary&lt;string, object&gt; _data = new();
 /// </code>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public sealed class TrackStateAttribute : Attribute
+public sealed partial class TrackStateAttribute : Attribute
 {
 	/// <summary>
-	/// Gets or sets whether to use a custom equality comparer for this field.
-	/// When true, the system will attempt to use IEquatable&lt;T&gt; or override Equals() method.
-	/// When false (default), reference equality is used for complex types.
+	/// <c>0</c> compares the field by reference only. Any other value (the default is <c>1</c>) compares it by value,
+	/// with the type's own <c>Equals</c>, one level deep.
 	/// </summary>
-	/// <remarks>
-	/// Setting this to true can improve accuracy of change detection but may impact performance
-	/// for complex objects. Use with caution for large collections or deeply nested objects.
-	/// </remarks>
-	public bool UseCustomComparer { get; set; } = false;
-
-	/// <summary>
-	/// Gets or sets the maximum depth to traverse when comparing complex objects.
-	/// Only applies when UseCustomComparer is true. Default is 1 (shallow comparison).
-	/// </summary>
-	/// <remarks>
-	/// Higher values provide more accurate change detection but significantly impact performance.
-	/// Use the minimum depth necessary for your use case.
-	/// </remarks>
 	public int MaxComparisonDepth { get; set; } = 1;
 
 	/// <summary>

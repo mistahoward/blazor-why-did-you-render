@@ -34,6 +34,72 @@ Code that used `RenderTrackerService` no longer compiles. A component that can't
 v3's `AddWhyDidYouRender` called `AddHttpContextAccessor()`. 4.0 doesn't use `HttpContext` at all. If your app
 relied on the library registering it, add `builder.Services.AddHttpContextAccessor()` yourself.
 
+## Settings that do nothing
+
+These 3.x settings still load from code and configuration files, but 4.0 doesn't read them. If any of them is
+set to something other than its default, the app logs one warning at startup that names them. They're removed in
+5.0.
+
+| Setting | What to do instead |
+| --- | --- |
+| `EnableOtelLogs` | Nothing. Render logs go through `ILogger` whenever `Output` includes `Console`. |
+| `IncludeSessionInfo` | Nothing. Every render shows its session id. |
+| `LogOnlyWhenParametersChange` | Nothing. Every render is reported once, with its verdict. |
+| `HighlightUnnecessaryRerenders` | Nothing. The browser console always colors each render by its verdict. |
+| `LogStateChanges`, `LogDetailedStateChanges` | Use `Verbosity`. |
+| `MaxStateComparisonDepth` | Nothing. Values are compared one level deep. |
+| `EnableCollectionContentTracking` | Put `[TrackState(TrackCollectionContents = true)]` on each collection field. |
+| `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents` | Nothing. Each component keeps its own state, which goes when the component does. |
+| `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. |
+| `EnableStructuredLogging`, `EnableCorrelationIds` | Nothing. Logs are structured, and the session id ties a user's renders together. |
+| `ComponentWhitelist` | Use `IncludeComponents`. |
+| `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode` | Nothing. 4.0 never collects user or client information. |
+| `TrackDuringPrerendering`, `TrackDuringHydration` | Nothing. Prerendered renders are logged on the server and never sent to the browser. |
+| `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes` | Nothing. Sessions keep no data after they end. |
+| `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes` | Nothing. The library's own problems are logged once each, under the `Blazor.WhyDidYouRender` category. |
+| `AutoDetectEnvironment`, `ForceHostingModel` | Nothing. Tracking works the same on every hosting model. |
+
+`BlazorHostingModel` and `Blazor.WhyDidYouRender.Logging.LogLevel` were only used by these settings, so they're
+obsolete too.
+
+## Settings that moved
+
+These still work in 4.0, but each has a replacement. If any of them is in use, the app logs one warning at
+startup that names them. They're removed in 5.0.
+
+| 3.x | 4.0 |
+| --- | --- |
+| `EnableOpenTelemetry = true` | `Output \|= TrackingOutput.OpenTelemetry`, or `"Output": "Console, OpenTelemetry"` in configuration. |
+| `EnableOtelTraces = true` | `OpenTelemetrySpans = TelemetrySpans.All`, or `Avoidable` for fewer spans. |
+| `Output = TrackingOutput.Logger` | `TrackingOutput.Console`, which writes through `ILogger`. |
+
+Spans are opt-in in 4.0, so `EnableOtelTraces` now defaults to `false`. When both are set, `OpenTelemetrySpans`
+wins.
+
+## Validate and AdaptForEnvironment
+
+4.0 checks the settings itself when the app starts, on every hosting model. A Server app with settings that can't
+mean anything (a negative count, a threshold that isn't a number) fails to start and says which setting is wrong.
+In WebAssembly and MAUI, tracking switches off and the reason is logged. So these `WhyDidYouRenderConfig` methods
+are obsolete, and removed in 5.0:
+
+- `Validate` and `ValidateAndThrow` return or throw 4.0's errors. The hosting model you pass doesn't matter.
+- `AdaptForEnvironment` does nothing and returns `false`. 4.0 avoids printing renders twice in WebAssembly by
+  itself.
+- `GetConfigurationSummary` returns the main settings by name.
+
+## Attribute properties that do nothing
+
+These attribute properties still compile, but 4.0 doesn't read them. They're removed in 5.0.
+
+| Property | What happens in 4.0 |
+| --- | --- |
+| `[TrackState(UseCustomComparer = ...)]` | A value with `[TrackState]` is compared with its own `Equals`. |
+| `[IgnoreState(LogExclusion = ...)]`, `[IgnoreStateTracking(LogExclusion = ...)]` | Ignored fields and components are never logged. |
+| `[IgnoreState(ApplyToInheritedClasses = ...)]`, `[IgnoreStateTracking(ApplyToInheritedClasses = ...)]` | The attribute applies in every derived class. |
+| `[StateTrackingOptions(LogStateChanges = ...)]` | Use the `Verbosity` setting. |
+| `[StateTrackingOptions(MaxComparisonDepth = ...)]` | Values are compared one level deep. |
+
 ## Removed types
 
 These public types were internal plumbing. 4.0 removes them without an obsolete step.

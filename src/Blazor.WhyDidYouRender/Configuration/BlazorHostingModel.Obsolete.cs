@@ -1,8 +1,10 @@
 namespace Blazor.WhyDidYouRender.Configuration;
 
 /// <summary>
-/// Represents the different Blazor hosting models supported by WhyDidYouRender.
+/// The Blazor hosting models. Only used by 3.x settings that do nothing in 4.0, because tracking works the same on
+/// every hosting model. Removed in 5.0.
 /// </summary>
+[Obsolete(ObsoleteMessages.TypeOfRemovedSetting)]
 public enum BlazorHostingModel
 {
 	/// <summary>

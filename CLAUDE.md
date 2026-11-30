@@ -25,6 +25,7 @@ From packhouse's rules. They hold here too.
 dotnet build BlazorRenderTracker.sln                         # warnings are errors everywhere
 dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0    # quick local run
 dotnet test tests/Blazor.WhyDidYouRender.Tests               # net8.0, net9.0 and net10.0, like CI
+dotnet test tests/Blazor.WhyDidYouRender.E2E                 # Playwright, every render mode (about a minute)
 dotnet tool restore && dotnet csharpier format .             # format; CI runs `dotnet csharpier check .`
 dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library (only src/ is packable)
 ```
@@ -36,6 +37,10 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
 - `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
+- **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
+  - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
+  - Every test waits for `data-interactive="true"` before clicking, and ends with `AssertNoErrorsAsync`.
+  - New scenarios go in that app, never in the samples.
 - `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.
 - **Shared settings:**
   - `Directory.Build.props` sets nullable, implicit usings, warnings as errors, `AnalysisLevel` latest, and `IsPackable=false` unless a project opts in.
@@ -66,9 +71,15 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - **Body:** says why. A breaking change gets `!` and a `BREAKING CHANGE:` footer.
 - **Author:** commit as Claude, not as Jay, because this PC's git identity is Jay's: `git commit --author="Claude (PC) <claude@pc>"`. End every message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - **This repo is on GitHub (`mistahoward/blazor-why-did-you-render`), not Jay's Forgejo.** Link PRs and issues with full github.com URLs. Use `gh`, not `fj`. Turn on Auto-fix right after opening a PR.
+- **Before opening a PR,** check that the changelog's Unreleased section covers it (see Changelog below). Its description says what changed, the judgment calls, and what was and wasn't verified.
 - **Write "Refs #N", never "Closes #N" or "Fixes #N",** in PRs and commits during the rebuild. The issues stay open until 4.0.0 ships and Jay has approved the reply.
 - **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). Releases are Jay's call.
 
-## Changelog
+## Changelog (Jay, 2026-11-29)
 
-`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every PR that changes what a package user sees adds a line under `## [Unreleased]`, in `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`. Write it for someone using the package, not as a commit log.
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Keep it current as you go, never as a catch-up at release time.
+
+- **Every PR updates `## [Unreleased]` in the same PR,** before it's opened. Use `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`.
+- **Write each line for someone using the package,** not as a commit log: what they can now do, what broke, what to change.
+- **Changes that touch only tests, CI, samples or the dev host** go under a `### Repository` heading at the end of the Unreleased section, so the package lines stay clean. Even these get a line.
+- **Ending a step means updating the changelog too.** If a PR's changelog lines are missing, the PR isn't done.

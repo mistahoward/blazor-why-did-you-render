@@ -1,0 +1,21 @@
+@*
+	Three StateHasChanged calls inside one event handler. Blazor renders once, after the handler.
+*@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="batched">
+	<p>Clicks: <output data-testid="clicks">@_clicks</output></p>
+	<button data-testid="click" @onclick="ClickThreeTimesOver">Click</button>
+</ScenarioFrame>
+
+@code {
+	private int _clicks;
+
+	private void ClickThreeTimesOver()
+	{
+		_clicks++;
+		StateHasChanged();
+		StateHasChanged();
+		StateHasChanged();
+	}
+}

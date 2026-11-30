@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Playwright end-to-end tests. They host tests/Blazor.WhyDidYouRender.E2E.App on real Kestrel in this
+    process and drive it with Chromium. See README.md in this folder.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+    <!--
+      xUnit v3 defaults to Microsoft.Testing.Platform, which .NET 10's `dotnet test` won't run through
+      VSTest. The unit tests use VSTest, so this project does too, and `dotnet test` covers the whole repo.
+    -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="xunit.v3" />
+    <!-- The unit tests stay on xUnit v2 and runner 2.8.2; xUnit v3 needs a 3.x or later runner. -->
+    <PackageReference Include="xunit.runner.visualstudio" VersionOverride="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blazor.WhyDidYouRender.E2E.App\Blazor.WhyDidYouRender.E2E.App.csproj" />
+  </ItemGroup>
+</Project>

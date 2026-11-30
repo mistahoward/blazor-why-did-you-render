@@ -1,0 +1,8 @@
+@inherits TrackedComponentBase
+
+<p>Child label: <output data-testid="child-label">@Settings.Label</output></p>
+
+@code {
+	[Parameter, EditorRequired]
+	public ChildSettings Settings { get; set; } = default!;
+}

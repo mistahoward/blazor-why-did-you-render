@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # VS Code Terminal Keeper sessions are per machine
 .vscode/sessions.json
+
+# The template above ignores *.e2e and *.app, which (case-insensitively, as on Windows) also match
+# these two test project folders. Keep them.
+!tests/Blazor.WhyDidYouRender.E2E/
+!tests/Blazor.WhyDidYouRender.E2E.App/

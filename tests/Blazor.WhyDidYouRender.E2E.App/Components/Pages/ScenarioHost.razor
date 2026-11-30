@@ -1,0 +1,44 @@
+@page "/e2e/{Mode}/{Scenario}"
+@*
+	Static page that renders one scenario component in the requested render mode. Scenarios live in the
+	.Client project so each one runs statically, on Server, in WebAssembly or in Auto without a copy per mode.
+*@
+
+@switch (Scenario)
+{
+	case "counter":
+		<Counter @rendermode="_renderMode" />
+		break;
+	case "timer":
+		<Ticker @rendermode="_renderMode" />
+		break;
+	case "batched":
+		<Batched @rendermode="_renderMode" />
+		break;
+	case "avoidable":
+		<AvoidableParent @rendermode="_renderMode" />
+		break;
+	default:
+		<h1>Unknown scenario "@Scenario"</h1>
+		break;
+}
+
+@code {
+	private IComponentRenderMode? _renderMode;
+
+	[Parameter]
+	public string Mode { get; set; } = "";
+
+	[Parameter]
+	public string Scenario { get; set; } = "";
+
+	protected override void OnParametersSet() =>
+		_renderMode = Mode switch
+		{
+			"static" => null,
+			"server" => InteractiveServer,
+			"wasm" => InteractiveWebAssembly,
+			"auto" => InteractiveAuto,
+			_ => throw new ArgumentOutOfRangeException(nameof(Mode), Mode, "Use static, server, wasm or auto."),
+		};
+}

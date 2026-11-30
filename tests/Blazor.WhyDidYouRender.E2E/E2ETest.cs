@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Microsoft.Playwright;
+
+namespace Blazor.WhyDidYouRender.E2E;
+
+/// <summary>
+/// Base for every E2E test: a fresh browser context and page per test, with the page's errors and
+/// console messages collected, and a Playwright trace saved when the test fails.
+/// </summary>
+public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
+{
+	protected const string WhyDidYouRenderLogCategoryPrefix = "Blazor.WhyDidYouRender";
+
+	private readonly ConcurrentQueue<string> _pageErrors = new();
+	private readonly ConcurrentQueue<ConsoleEntry> _consoleMessages = new();
+
+	private IBrowserContext _context = default!;
+
+	protected E2EAppFixture App { get; } = app;
+
+	protected IPage Page { get; private set; } = default!;
+
+	protected IReadOnlyCollection<ConsoleEntry> ConsoleMessages => _consoleMessages;
+
+	public async ValueTask InitializeAsync()
+	{
+		App.ServerLogs.Clear();
+
+		_context = await App.Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+		_context.SetDefaultTimeout(15_000);
+		await _context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
+
+		Page = await _context.NewPageAsync();
+		Page.PageError += (_, error) => _pageErrors.Enqueue(error);
+		// Read everything synchronously: a message's arguments can't be read after the page navigates away.
+		Page.Console += (_, message) => _consoleMessages.Enqueue(new(message.Type, message.Text, message.Location));
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		// xUnit sets the test's result once the test method has finished, before this runs.
+		var hasFailed = TestContext.Current.TestState?.Result is TestResult.Failed;
+		await _context.Tracing.StopAsync(new() { Path = hasFailed ? TracePath() : null });
+		await _context.DisposeAsync();
+	}
+
+	/// <summary>
+	/// Opens a scenario page, waits until Blazor has made it interactive (or rendered it statically),
+	/// and checks the renderer that drew it is the one the mode asked for.
+	/// </summary>
+	protected async Task<ILocator> OpenScenarioAsync(string mode, string scenario)
+	{
+		await Page.GotoAsync($"/e2e/{mode}/{scenario}");
+		var isStatic = mode == "static";
+		var frame = Page.Locator($"[data-scenario='{scenario}'][data-interactive='{(isStatic ? "false" : "true")}']");
+		await Assertions.Expect(frame).ToBeVisibleAsync();
+
+		var renderer = await frame.GetAttributeAsync("data-renderer");
+		Assert.Contains(renderer, ExpectedRenderers(mode));
+		return frame;
+	}
+
+	/// <summary>Auto starts on Server and moves to WebAssembly once the runtime is cached, so it can be either.</summary>
+	private static string[] ExpectedRenderers(string mode) =>
+		mode switch
+		{
+			"static" => ["Static"],
+			"server" => ["Server"],
+			"wasm" => ["WebAssembly"],
+			"auto" => ["Server", "WebAssembly"],
+			_ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Use static, server, wasm or auto."),
+		};
+
+	/// <summary>
+	/// Every test ends here: no uncaught page errors, no console errors, Blazor's error UI never shown,
+	/// and nothing at Warning or above from the library in the server log.
+	/// </summary>
+	protected async Task AssertNoErrorsAsync()
+	{
+		await Assertions.Expect(Page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+		Assert.Empty(_pageErrors);
+
+		// Materialized so a failure prints what went wrong, not just that something did.
+		var consoleErrors = _consoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
+		Assert.Empty(consoleErrors);
+
+		var libraryProblems = App
+			.ServerLogs.GetSnapshot()
+			.Where(r =>
+				r.Level >= LogLevel.Warning && r.Category?.StartsWith(WhyDidYouRenderLogCategoryPrefix, StringComparison.Ordinal) == true
+			)
+			.Select(r => $"{r.Level} {r.Category}: {r.Message}")
+			.ToList();
+		Assert.Empty(libraryProblems);
+	}
+
+	private static string TracePath()
+	{
+		var testName = TestContext.Current.Test?.TestDisplayName ?? "unknown-test";
+		var safeName = string.Concat(testName.Select(c => char.IsLetterOrDigit(c) ? c : '-'));
+		return Path.Combine(AppContext.BaseDirectory, "playwright-traces", $"{safeName}.zip");
+	}
+
+	protected sealed record ConsoleEntry(string Type, string Text, string Location);
+}

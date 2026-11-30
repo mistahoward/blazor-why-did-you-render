@@ -1,0 +1,16 @@
+@*
+	Wraps every scenario with the attributes the E2E tests wait on: which renderer drew it, and whether
+	it's interactive yet. Tests never click before data-interactive is "true".
+*@
+<section data-scenario="@Name" data-renderer="@RendererInfo.Name" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")">
+	<h1>@Name</h1>
+	@ChildContent
+</section>
+
+@code {
+	[Parameter, EditorRequired]
+	public string Name { get; set; } = "";
+
+	[Parameter]
+	public RenderFragment? ChildContent { get; set; }
+}

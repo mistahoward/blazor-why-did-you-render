@@ -21,6 +21,12 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!-- BannedSymbols.txt lists APIs the libraries must never use. Using one is RS0030, an error like every warning. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <None
       Include="$(MSBuildThisFileDirectory)../README.md"

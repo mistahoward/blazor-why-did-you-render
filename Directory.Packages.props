@@ -83,6 +83,9 @@
     <!-- Compiles the browser console script from TypeScript during the build. Build-time only. -->
     <PackageVersion Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" />
 
+    <!-- Fails the build when src/ uses an API listed in src/BannedSymbols.txt. Build-time only. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+
     <!-- Tests -->
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="coverlet.collector" Version="6.0.2" />

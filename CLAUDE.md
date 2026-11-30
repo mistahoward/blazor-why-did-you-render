@@ -73,7 +73,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - Tracking never throws into user code.
   - Off the renderer's thread, touch only `Interlocked` counters and flags.
   - Every option has a test that shows its effect.
-  - No `Console.*` in `src/`.
+  - No `Console.*` in `src/`. `src/BannedSymbols.txt` makes it a build error (RS0030); add other APIs the libraries must never call there.
 - **Tests that touch process-wide state** (the static `RenderTrackerService.Instance`, `ActivityListener`, `MeterListener`) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
 
 ## Commits and PRs

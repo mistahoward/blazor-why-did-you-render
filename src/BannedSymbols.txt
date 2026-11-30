@@ -1,0 +1,1 @@
+T:System.Console; The libraries never write to the console. Report through ILogger, which reaches the console, the IDE or the browser as the app has set it up.

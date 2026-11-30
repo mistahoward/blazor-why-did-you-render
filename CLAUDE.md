@@ -48,7 +48,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 - `Extensions/ServiceCollectionExtensions.AddWhyDidYouRender` registers all of it, and is the whole setup: no `Initialize...` calls on any hosting model.
 - **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
-- `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
+- `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit and bUnit (`BunitContext`, `Render<T>()`). Fakes are small hand-written classes, such as `RecordingTrackingContext` and `TestOptionsMonitor`.
 - **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
   - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
   - Every test waits for `data-interactive="true"` before clicking, and ends with `AssertNoErrorsAsync`.

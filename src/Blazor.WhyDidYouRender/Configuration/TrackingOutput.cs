@@ -32,4 +32,10 @@ public enum TrackingOutput
 	/// Output to a custom logger - typically used for .net aspire
 	/// </summary>
 	Logger = 4,
+
+	/// <summary>
+	/// OpenTelemetry metrics (and spans, when <see cref="WhyDidYouRenderConfig.OpenTelemetrySpans"/> asks for them),
+	/// under the names in <see cref="WhyDidYouRenderTelemetry"/>.
+	/// </summary>
+	OpenTelemetry = 8,
 }

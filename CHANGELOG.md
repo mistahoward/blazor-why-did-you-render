@@ -17,6 +17,13 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 ### Added
 
 -   `ComponentRenderTracker`, for components that can't inherit `TrackedComponentBase` because they already inherit a component library's base class. Create one in the constructor and call `OnSetParameters` from `SetParametersAsync`. It does nothing until the 4.0.0 setup that registers WhyDidYouRender's services lands.
+-   New output, switched on with the tracking engine at the 4.0.0 cutover:
+    -   **One log line per render** through `ILogger`, saying whether the render was needed, why, and what asked for it: `Counter render #2: necessary — _count changed [event: Increment] (0.4 ms) [session 1a2b3c4d]`. Avoidable and frequent renders log as warnings, the rest as information.
+    -   **Two log categories,** so you can set their levels separately: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own problems. Event ids are stable.
+    -   **One session per user.** Each circuit, SSR request, WebAssembly app or MAUI WebView gets its own short session id, and `IRenderTrackingSession` lets you show it.
+    -   **OpenTelemetry metrics**, turned on with the new `TrackingOutput.OpenTelemetry`: a render counter and a render-time histogram, tagged by component, trigger and verdict. Spans are now opt-in through `OpenTelemetrySpans` (`None`, `Avoidable` or `All`), and each span is its own trace instead of a child of whatever trace was running. `WhyDidYouRenderTelemetry` has every name to register.
+    -   **Settings are checked.** Values that can't mean anything (a negative count, a threshold that isn't a number) stop a Server app from starting, with a message saying which. In WebAssembly and MAUI they switch tracking off and log why. A reload with bad values keeps the previous settings.
+    -   **No duplicates in WebAssembly.** There, `ILogger` already writes to the browser console, so `Output = Both` writes only to the browser console instead of printing every render twice.
 -   A new tracking engine, built alongside 3.x's and switched on at the 4.0.0 cutover:
     -   **Every render, with nothing to remember.** It judges every render exactly when it happens, including renders after `await`s and from timers, and in components that override `OnAfterRender` without calling `base`.
     -   **It sees base-class state.** It tracks private fields in intermediate base classes, and `[TrackState]` on computed properties.

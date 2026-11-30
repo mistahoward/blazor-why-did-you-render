@@ -1,0 +1,230 @@
+using System.Globalization;
+using Blazor.WhyDidYouRender.Configuration;
+
+namespace Blazor.WhyDidYouRender.Tracking;
+
+internal enum RenderSeverity
+{
+	Info,
+
+	/// <summary>An avoidable or frequent render: worth looking at.</summary>
+	Warning,
+}
+
+/// <summary>One change shown under a render: a parameter or a tracked field, with before and after as text.</summary>
+internal sealed record ChangeView(string Kind, string Name, string Previous, string Current, string? Note);
+
+/// <summary>
+/// A render as people read it. Every output draws from this, so the wording lives in one place:
+/// <see cref="Headline"/> and <see cref="Details"/> make the log line, and the browser console lays out
+/// the same pieces as a group.
+/// </summary>
+internal sealed record RenderEventView(
+	string Title,
+	RenderSeverity Severity,
+	string Verdict,
+	string Headline,
+	IReadOnlyList<string> Triggers,
+	IReadOnlyList<ChangeView> Changes,
+	int ChangesNotListed,
+	string? Tip,
+	string? Duration,
+	string? Frequency,
+	string Details
+);
+
+/// <summary>Turns a <see cref="RenderEvent"/> into a <see cref="RenderEventView"/>.</summary>
+internal static class RenderEventFormatter
+{
+	private const int MaxValueLength = 80;
+
+	public static RenderEventView Format(RenderEvent render, TrackingOptions options)
+	{
+		var verdict = render.Verdict switch
+		{
+			RenderVerdict.FirstRender => "first render",
+			RenderVerdict.Necessary => "necessary",
+			RenderVerdict.Avoidable => "avoidable",
+			_ => "can't tell",
+		};
+		var headline = Explain(render);
+		var triggers = DescribeTriggers(render);
+		var allChanges = DescribeChanges(render);
+		var changes = allChanges.Take(options.MaxChangesListed).ToList();
+		var severity = render.Verdict == RenderVerdict.Avoidable || render.IsFrequent ? RenderSeverity.Warning : RenderSeverity.Info;
+		var duration = render.Duration is { } elapsed
+			? string.Create(CultureInfo.InvariantCulture, $"{elapsed.TotalMilliseconds:0.##} ms")
+			: null;
+		var frequency = render.IsFrequent ? $"frequent: {render.RendersInLastSecond} renders in the last second" : null;
+
+		var view = new RenderEventView(
+			$"{render.ComponentName} render #{render.RenderNumber}",
+			severity,
+			verdict,
+			headline,
+			triggers,
+			changes,
+			allChanges.Count - changes.Count,
+			Tip(render),
+			duration,
+			frequency,
+			""
+		);
+		return view with { Details = BuildDetails(view, options.Verbosity) };
+	}
+
+	/// <summary>Formats a captured value for output: short, never calls into user code beyond a record's own ToString.</summary>
+	public static string FormatValue(object? value)
+	{
+		var text = value switch
+		{
+			null => "null",
+			string s => $"\"{s}\"",
+			CollectionSnapshot snapshot => $"[{snapshot.Count} item{(snapshot.Count == 1 ? "" : "s")}]",
+			Delegate handler => handler.Method.Name.StartsWith('<') ? "(lambda)" : handler.Method.Name,
+			IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+			bool b => b ? "true" : "false",
+			_ when ValueComparer.IsImmutable(value.GetType()) => SafeToString(value),
+			_ => $"({TrackedFieldCatalog.For(value.GetType()).FriendlyName})",
+		};
+
+		return text.Length <= MaxValueLength ? text : string.Concat(text.AsSpan(0, MaxValueLength - 1), "…");
+	}
+
+	private static string Explain(RenderEvent render) =>
+		render.Verdict switch
+		{
+			RenderVerdict.FirstRender => "the baseline later renders are compared with",
+			RenderVerdict.Necessary => $"{JoinNames(ChangedNames(render))} changed",
+			RenderVerdict.Avoidable when render.Reason == RenderReason.ParametersUnchanged =>
+				"the parent re-rendered and passed the same values",
+			RenderVerdict.Avoidable => "nothing it tracks changed since the last render",
+			_ => render.Reason switch
+			{
+				RenderReason.NoObservedTrigger =>
+					"nothing WhyDidYouRender can see asked for it (Blazor itself, Hot Reload, or an event on a hosted tracker)",
+				RenderReason.LifecycleContinuation => "it continues an async lifecycle method after an await",
+				RenderReason.ParameterCannotBeCompared => $"{JoinNames(UncomparableParameters(render))} can't be compared",
+				RenderReason.UnobservedState => $"it can't see inside {JoinNames(render.UnobservedFields)}",
+				RenderReason.DetectionDisabled => "avoidable-render detection is off",
+				_ => "no reason recorded",
+			},
+		};
+
+	private static string? Tip(RenderEvent render) =>
+		(render.Verdict, render.Reason) switch
+		{
+			(RenderVerdict.Avoidable, RenderReason.ParametersUnchanged) =>
+				"Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.",
+			(RenderVerdict.Avoidable, _) when render.Triggers.StateHasChangedCalls > 0 =>
+				"Only call StateHasChanged when something changed. Event handlers re-render on their own, so they don't need it.",
+			(RenderVerdict.Avoidable, _) =>
+				"The event handler didn't change anything this component shows. Blazor re-renders after every event a component handles; override ShouldRender if that's expensive.",
+			(RenderVerdict.Undetermined, RenderReason.UnobservedState) =>
+				"Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.",
+			(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared) =>
+				"Pass immutable values (records) so WhyDidYouRender can compare them. A RenderFragment or a new lambda can't be compared.",
+			_ => null,
+		};
+
+	private static List<string> DescribeTriggers(RenderEvent render)
+	{
+		var triggers = new List<string>();
+		var triggerSet = render.Triggers;
+		if (triggerSet.ParametersSet)
+			triggers.Add(triggerSet.Parameters.Count == 0 ? "parameters set" : $"parameters set ({triggerSet.Parameters.Count})");
+		triggers.AddRange(triggerSet.Events.Select(name => $"event: {name}"));
+		if (triggerSet.StateHasChangedCalls == 1)
+			triggers.Add("StateHasChanged");
+		else if (triggerSet.StateHasChangedCalls > 1)
+			triggers.Add($"{triggerSet.StateHasChangedCalls} StateHasChanged → 1 render");
+		if (triggerSet.IsLifecycleContinuation)
+			triggers.Add("async lifecycle");
+		return triggers;
+	}
+
+	private static List<ChangeView> DescribeChanges(RenderEvent render)
+	{
+		var changes = new List<ChangeView>();
+		foreach (var parameter in render.Triggers.Parameters)
+		{
+			var note = parameter.Kind switch
+			{
+				ParameterChangeKind.Unchanged => "unchanged",
+				ParameterChangeKind.EqualValue => "new instance, equal value",
+				ParameterChangeKind.CannotCompare => "can't compare",
+				_ => null,
+			};
+			changes.Add(
+				new(
+					parameter.IsCascading ? "cascading" : "parameter",
+					parameter.Name,
+					FormatValue(parameter.Previous),
+					FormatValue(parameter.Current),
+					note
+				)
+			);
+		}
+
+		foreach (var field in render.StateChanges)
+			changes.Add(new("state", field.Name, FormatValue(field.Previous), FormatValue(field.Current), null));
+		return changes;
+	}
+
+	private static string BuildDetails(RenderEventView view, TrackingVerbosity verbosity)
+	{
+		if (verbosity == TrackingVerbosity.Minimal)
+			return "";
+
+		var parts = new List<string> { $" — {view.Headline}" };
+		if (view.Triggers.Count > 0)
+			parts.Add($" [{string.Join(", ", view.Triggers)}]");
+		if (view.Duration is not null)
+			parts.Add($" ({view.Duration})");
+		if (view.Frequency is not null)
+			parts.Add($" {view.Frequency}");
+
+		var showsChanges = verbosity == TrackingVerbosity.Verbose && view.Changes.Count > 0;
+		if (showsChanges)
+		{
+			var listed = view.Changes.Select(c => $"{c.Name}: {c.Previous} → {c.Current}{(c.Note is null ? "" : $" ({c.Note})")}");
+			var more = view.ChangesNotListed > 0 ? $" and {view.ChangesNotListed} more" : "";
+			parts.Add($"; {string.Join(", ", listed)}{more}");
+		}
+
+		return string.Concat(parts);
+	}
+
+	private static IEnumerable<string> ChangedNames(RenderEvent render) =>
+		render
+			.Triggers.Parameters.Where(p => p.Kind == ParameterChangeKind.Changed)
+			.Select(p => p.Name)
+			.Concat(render.StateChanges.Select(s => s.Name));
+
+	private static IEnumerable<string> UncomparableParameters(RenderEvent render) =>
+		render.Triggers.Parameters.Where(p => p.Kind == ParameterChangeKind.CannotCompare).Select(p => p.Name);
+
+	private static string JoinNames(IEnumerable<string> names)
+	{
+		var list = names.ToList();
+		return list.Count switch
+		{
+			0 => "nothing",
+			1 => list[0],
+			2 => $"{list[0]} and {list[1]}",
+			_ => $"{string.Join(", ", list.Take(list.Count - 1))} and {list[^1]}",
+		};
+	}
+
+	private static string SafeToString(object value)
+	{
+		try
+		{
+			return value.ToString() ?? "";
+		}
+		catch (Exception)
+		{
+			return $"({value.GetType().Name})";
+		}
+	}
+}

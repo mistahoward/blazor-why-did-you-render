@@ -206,6 +206,13 @@ public class WhyDidYouRenderConfig
 	public bool EnableOtelTraces { get; set; } = true;
 
 	/// <summary>
+	/// Which renders get an OpenTelemetry span when OpenTelemetry output is on. Each span is its own trace,
+	/// linked to whatever was running when the render happened, so a long-lived circuit doesn't collect
+	/// thousands of child spans. Default: <see cref="TelemetrySpans.None"/>.
+	/// </summary>
+	public TelemetrySpans OpenTelemetrySpans { get; set; } = TelemetrySpans.None;
+
+	/// <summary>
 	/// When OpenTelemetry is enabled, controls whether metrics are emitted via Meter.
 	/// Default: true.
 	/// </summary>

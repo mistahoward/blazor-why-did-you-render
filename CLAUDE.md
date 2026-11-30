@@ -41,7 +41,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `RenderEventFormatter` holds all the wording.
   - `LoggerSink` and `TelemetrySink` are the logger and OpenTelemetry outputs.
   - `BrowserConsoleSink` (scoped) is the browser console output. It formats on the render thread, queues, and sends batches to the browser script with one `logBatch` call per batch.
-    - **The script is TypeScript:** `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts`, compiled by `Microsoft.TypeScript.MSBuild` during the normal build into `wwwroot/whydidyourender.js`, which is gitignored. The Razor SDK serves it at `_content/Blazor.WhyDidYouRender/` and packs it. `tsconfig.json` is strict, and a type error fails the build. Never commit or hand-edit the `.js`.
+    - **The script is TypeScript:** `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts`, compiled by `Microsoft.TypeScript.MSBuild` during the normal build into `wwwroot/whydidyourender.js`, which is gitignored. The Razor SDK serves it at `_content/Blazor.WhyDidYouRender/` and packs it. `tsconfig.json` is strict, and a type error fails the build. Never commit or hand-edit the `.js`. Only the net10.0 build runs the compiler, before the SDK lists static web assets (see the csproj), so a clean checkout packs the script and the three framework builds never write it at once.
     - **The script only draws.** All wording comes from `RenderEventFormatter`, and its interfaces mirror the records in `BrowserConsoleSink.cs`, so change both together.
     - **Text from .NET goes in as `%s` arguments,** never as the format string.
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
@@ -75,7 +75,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - Off the renderer's thread, touch only `Interlocked` counters and flags.
   - Every option has a test that shows its effect.
   - No `Console.*` in `src/`. `src/BannedSymbols.txt` makes it a build error (RS0030); add other APIs the libraries must never call there.
-- **Tests that touch process-wide state** (the static `RenderTrackerService.Instance`, `ActivityListener`, `MeterListener`) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
+- **Tests that touch process-wide state** (`ActivityListener`, `MeterListener`, or the type-metadata caches that Hot Reload clears) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
 
 ## Commits and PRs
 

@@ -49,7 +49,9 @@ public class TrackingRegistrationTests
 		services.AddWhyDidYouRenderTracking(null, null);
 		services.AddWhyDidYouRenderTracking(null, null);
 
-		Assert.Equal(2, services.Count(d => d.ServiceType == typeof(IRenderEventSink)));
+		var sinks = services.Where(d => d.ServiceType == typeof(IRenderEventSink)).ToList();
+		Assert.Equal([typeof(LoggerSink), typeof(TelemetrySink), typeof(BrowserConsoleSink)], sinks.Select(d => d.ImplementationType));
+		Assert.Equal(ServiceLifetime.Scoped, sinks.Single(d => d.ImplementationType == typeof(BrowserConsoleSink)).Lifetime);
 		Assert.Single(services, d => d.ServiceType == typeof(RenderTrackingSession));
 		Assert.Single(services, d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(StartupValidation));
 	}

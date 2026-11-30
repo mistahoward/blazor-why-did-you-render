@@ -1,0 +1,264 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Channels;
+using Blazor.WhyDidYouRender.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
+
+namespace Blazor.WhyDidYouRender.Tracking;
+
+/// <summary>A render event as the browser console script draws it: already worded, nothing but strings.</summary>
+internal sealed record BrowserRenderMessage(
+	string Title,
+	string Verdict,
+	string Headline,
+	string[] Triggers,
+	BrowserChange[] Changes,
+	int ChangesNotListed,
+	string? Tip,
+	string? Duration,
+	string? Frequency,
+	string Session,
+	string? Renderer,
+	bool Minimal
+);
+
+internal sealed record BrowserChange(string Kind, string Name, string Previous, string Current, string? Note);
+
+/// <summary>What one <c>logBatch</c> call sends: the events, and how many were dropped since the last batch got through.</summary>
+internal sealed record BrowserBatch(BrowserRenderMessage[] Events, int Dropped);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(BrowserBatch))]
+internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
+
+/// <summary>
+/// Draws renders in the user's own browser console. One per DI scope, so a circuit's renders only ever reach
+/// that circuit's browser (v3 sent every user's renders to whichever browser connected last).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="Write"/> runs on the render thread: it formats the event into plain strings there, so nothing
+/// later touches the component's live objects, and queues it. One loop drains the queue in order and sends
+/// everything waiting in a single <c>logBatch</c> call, so a burst of renders costs one round trip, not one
+/// per render, and console groups never interleave.
+/// </para>
+/// <para>
+/// A call that times out or finds the browser unreachable pauses output: those events are counted as
+/// dropped, and the next event tries again and reports how many were lost. A script that won't load (a 404,
+/// a path base, a content security policy) turns browser output off for the session with one warning.
+/// Static and prerendered renders can't reach JavaScript, so they're skipped.
+/// </para>
+/// </remarks>
+internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, IDisposable
+{
+	/// <summary>Where the Razor SDK serves the script from this package.</summary>
+	public const string ModulePath = "./_content/Blazor.WhyDidYouRender/whydidyourender.js";
+
+	private readonly IServiceProvider _services;
+	private readonly ILogger _logger;
+	private readonly Channel<BrowserRenderMessage> _queue;
+	private readonly int _maxBatch;
+	private readonly TimeSpan _callTimeout;
+	private readonly CancellationTokenSource _stop = new();
+
+	private IJSObjectReference? _module;
+	private string _sessionId = "";
+	private int _isLoopStarted;
+	private int _isOff;
+	private int _isPaused;
+	private int _dropped;
+
+	public BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory)
+		: this(services, loggerFactory, capacity: 500, maxBatch: 100, callTimeout: TimeSpan.FromSeconds(5)) { }
+
+	internal BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory, int capacity, int maxBatch, TimeSpan callTimeout)
+	{
+		_services = services;
+		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_maxBatch = maxBatch;
+		_callTimeout = callTimeout;
+		_queue = Channel.CreateBounded<BrowserRenderMessage>(
+			new BoundedChannelOptions(capacity)
+			{
+				FullMode = BoundedChannelFullMode.DropOldest,
+				SingleReader = true,
+				SingleWriter = false,
+			},
+			_ => Interlocked.Increment(ref _dropped)
+		);
+	}
+
+	public string Name => "browser console";
+
+	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && Volatile.Read(ref _isOff) == 0;
+
+	public void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
+	{
+		var isStaticRender = renderEvent.IsInteractive == false;
+		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
+			return;
+
+		_sessionId = session.Id;
+		_queue.Writer.TryWrite(ToMessage(renderEvent, session, options));
+
+		if (Interlocked.Exchange(ref _isLoopStarted, 1) == 0)
+			_ = DrainAsync();
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		// Don't wait on a call that's in flight: cancelling ends it, and the loop with it.
+		await _stop.CancelAsync();
+		_queue.Writer.TryComplete();
+		await ReleaseModuleAsync();
+	}
+
+	/// <summary>
+	/// For scopes disposed synchronously (a test host, a <c>using var scope</c>): a scoped service that only
+	/// implemented <see cref="IAsyncDisposable"/> would make that throw. Releasing the module can't be waited
+	/// on here, so it's started and left to finish.
+	/// </summary>
+	public void Dispose()
+	{
+		_stop.Cancel();
+		_queue.Writer.TryComplete();
+		_ = ReleaseModuleAsync();
+	}
+
+	private async Task ReleaseModuleAsync()
+	{
+		var module = Interlocked.Exchange(ref _module, null);
+		if (module is null)
+			return;
+
+		try
+		{
+			await module.DisposeAsync();
+		}
+		catch (Exception)
+		{
+			// The browser is usually gone by now (a closed tab, a dropped circuit); there's nothing to release.
+		}
+	}
+
+	private static BrowserRenderMessage ToMessage(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
+	{
+		var view = RenderEventFormatter.Format(renderEvent, options);
+		return new(
+			view.Title,
+			view.Verdict,
+			view.Headline,
+			[.. view.Triggers],
+			[.. view.Changes.Select(c => new BrowserChange(c.Kind, c.Name, c.Previous, c.Current, c.Note))],
+			view.ChangesNotListed,
+			view.Tip,
+			view.Duration,
+			view.Frequency,
+			session.Id,
+			renderEvent.RendererName,
+			options.Verbosity == TrackingVerbosity.Minimal
+		);
+	}
+
+	private async Task DrainAsync()
+	{
+		// Let the render that queued the first event finish before any JavaScript work starts.
+		await Task.Yield();
+
+		var reader = _queue.Reader;
+		var batch = new List<BrowserRenderMessage>(_maxBatch);
+		try
+		{
+			while (await reader.WaitToReadAsync(_stop.Token))
+			{
+				while (batch.Count < _maxBatch && reader.TryRead(out var message))
+					batch.Add(message);
+
+				var isStillOn = await SendAsync(batch);
+				batch.Clear();
+				if (!isStillOn)
+					return;
+			}
+		}
+		catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+		{
+			// Disposed: the scope (a circuit, a request) has ended.
+		}
+	}
+
+	/// <returns>False once browser output has turned itself off for good.</returns>
+	private async Task<bool> SendAsync(List<BrowserRenderMessage> batch)
+	{
+		var droppedBefore = Interlocked.Exchange(ref _dropped, 0);
+		try
+		{
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+			timeout.CancelAfter(_callTimeout);
+
+			var module = _module ??= await ImportAsync(timeout.Token);
+			if (module is null)
+				return false;
+
+			var json = JsonSerializer.Serialize(
+				new BrowserBatch([.. batch], droppedBefore),
+				BrowserConsoleJsonContext.Default.BrowserBatch
+			);
+			await module.InvokeVoidAsync("logBatch", timeout.Token, json);
+			Interlocked.Exchange(ref _isPaused, 0);
+			return true;
+		}
+		catch (Exception exception) when (IsBrowserUnreachable(exception))
+		{
+			Interlocked.Add(ref _dropped, droppedBefore + batch.Count);
+			if (Interlocked.Exchange(ref _isPaused, 1) == 0)
+				LogMessages.BrowserConsolePaused(_logger, _sessionId, exception);
+			return true;
+		}
+		catch (Exception exception)
+		{
+			TurnOff();
+			LogMessages.BrowserConsoleFailed(_logger, _sessionId, exception);
+			return false;
+		}
+	}
+
+	private async Task<IJSObjectReference?> ImportAsync(CancellationToken cancellationToken)
+	{
+		var jsRuntime = _services.GetService<IJSRuntime>();
+		if (jsRuntime is null)
+		{
+			TurnOff();
+			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "there's no IJSRuntime in this scope");
+			return null;
+		}
+
+		try
+		{
+			return await jsRuntime.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
+		}
+		catch (InvalidOperationException) when (!_stop.IsCancellationRequested)
+		{
+			// Static rendering: there's no browser connection to call, and there won't be one in this scope.
+			TurnOff();
+			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "this scope renders statically");
+			return null;
+		}
+		catch (JSException exception)
+		{
+			TurnOff();
+			LogMessages.BrowserScriptFailed(_logger, ModulePath, _sessionId, exception);
+			return null;
+		}
+	}
+
+	private bool IsBrowserUnreachable(Exception exception) =>
+		exception is JSDisconnectedException || (exception is OperationCanceledException && !_stop.IsCancellationRequested);
+
+	private void TurnOff()
+	{
+		Interlocked.Exchange(ref _isOff, 1);
+		_queue.Writer.TryComplete();
+	}
+}

@@ -12,6 +12,8 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 {
 	protected const string WhyDidYouRenderLogCategoryPrefix = "Blazor.WhyDidYouRender";
 
+	protected const string WhyDidYouRenderRenderCategory = "Blazor.WhyDidYouRender.Renders";
+
 	private readonly ConcurrentQueue<string> _pageErrors = new();
 	private readonly ConcurrentQueue<ConsoleEntry> _consoleMessages = new();
 
@@ -87,13 +89,19 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 		var libraryProblems = App
 			.ServerLogs.GetSnapshot()
-			.Where(r =>
-				r.Level >= LogLevel.Warning && r.Category?.StartsWith(WhyDidYouRenderLogCategoryPrefix, StringComparison.Ordinal) == true
-			)
+			.Where(r => r.Level >= LogLevel.Warning && IsLibraryProblem(r.Category))
 			.Select(r => $"{r.Level} {r.Category}: {r.Message}")
 			.ToList();
 		Assert.Empty(libraryProblems);
 	}
+
+	/// <summary>
+	/// The library's own categories. Render entries (Blazor.WhyDidYouRender.Renders) are left out: an
+	/// avoidable render logs as a warning on purpose, and that isn't a library problem.
+	/// </summary>
+	private static bool IsLibraryProblem(string? category) =>
+		category?.StartsWith(WhyDidYouRenderLogCategoryPrefix, StringComparison.Ordinal) == true
+		&& category != WhyDidYouRenderRenderCategory;
 
 	private static string TracePath()
 	{

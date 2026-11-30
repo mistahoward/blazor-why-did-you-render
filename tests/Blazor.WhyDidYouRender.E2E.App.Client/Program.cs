@@ -1,5 +1,6 @@
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
+using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.JSInterop;
 
@@ -10,6 +11,9 @@ builder.Services.AddWhyDidYouRender(config =>
 	config.Enabled = true;
 	config.Output = TrackingOutput.BrowserConsole;
 });
+
+// v4 preview, side by side with v3 until the cutover: the /e2e/*/v4-counter scenario uses it.
+builder.Services.AddWhyDidYouRenderTracking(config => config.Output = TrackingOutput.Both, configuration: null);
 
 var host = builder.Build();
 

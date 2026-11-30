@@ -36,6 +36,34 @@ internal static partial class LogMessages
 	public static partial void OutputFailed(ILogger logger, string output, string sessionId, Exception exception);
 
 	[LoggerMessage(
+		EventId = 1102,
+		Level = LogLevel.Warning,
+		Message = "WhyDidYouRender couldn't load its browser console script from {Path}, so browser console output is off for session {SessionId}. Check that static web assets are served (MapStaticAssets or UseStaticFiles), the app's base path, and any content security policy."
+	)]
+	public static partial void BrowserScriptFailed(ILogger logger, string path, string sessionId, Exception exception);
+
+	[LoggerMessage(
+		EventId = 1103,
+		Level = LogLevel.Warning,
+		Message = "WhyDidYouRender's browser console output failed and is off for session {SessionId}."
+	)]
+	public static partial void BrowserConsoleFailed(ILogger logger, string sessionId, Exception exception);
+
+	[LoggerMessage(
+		EventId = 1104,
+		Level = LogLevel.Debug,
+		Message = "WhyDidYouRender paused browser console output for session {SessionId}: the browser can't be reached right now. It resumes with the next render and reports what was dropped."
+	)]
+	public static partial void BrowserConsolePaused(ILogger logger, string sessionId, Exception exception);
+
+	[LoggerMessage(
+		EventId = 1105,
+		Level = LogLevel.Debug,
+		Message = "WhyDidYouRender has no browser console output for session {SessionId}: {Reason}."
+	)]
+	public static partial void BrowserConsoleUnavailable(ILogger logger, string sessionId, string reason);
+
+	[LoggerMessage(
 		EventId = 1200,
 		Level = LogLevel.Error,
 		Message = "WhyDidYouRender's configuration is invalid, so tracking is off: {Errors}"

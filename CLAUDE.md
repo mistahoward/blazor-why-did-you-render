@@ -40,6 +40,9 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.
   - `LoggerSink` and `TelemetrySink` are the logger and OpenTelemetry outputs.
+  - `BrowserConsoleSink` (scoped) is the browser console output. It formats on the render thread, queues, and sends batches to `src/Blazor.WhyDidYouRender/wwwroot/whydidyourender.js` (served at `_content/Blazor.WhyDidYouRender/`) with one `logBatch` call per batch.
+    - **The JS only draws.** All wording comes from `RenderEventFormatter`.
+    - **Text from .NET goes in as `%s` arguments,** never as the format string.
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
   - `TrackingServiceCollectionExtensions.AddWhyDidYouRenderTracking` registers all of it. It's internal until the cutover.
 - **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.
@@ -49,6 +52,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
   - Every test waits for `data-interactive="true"` before clicking, and ends with `AssertNoErrorsAsync`.
   - New scenarios go in that app, never in the samples.
+  - To look at the app yourself (the browser console, say), start the `e2e-app` config in `.claude/launch.json` with the browser pane's `preview_start`, then read the console with `read_console_messages`.
 - `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.
 - **Shared settings:**
   - `Directory.Build.props` sets nullable, implicit usings, warnings as errors, `AnalysisLevel` latest, and `IsPackable=false` unless a project opts in.

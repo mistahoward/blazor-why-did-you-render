@@ -1,0 +1,33 @@
+@*
+	Preview of v4's output path in a real browser, before the cutover. It hosts a ComponentRenderTracker
+	itself (the public API for components on another base class), so it doesn't need the internal base.
+	At the cutover the scenarios move to TrackedComponentBase and this one goes away.
+*@
+@using Blazor.WhyDidYouRender.Tracking
+
+<ScenarioFrame Name="v4-counter">
+	<p>Count: <output data-testid="count">@_currentCount</output></p>
+	<p>Session: <output data-testid="session-id">@Session?.Id</output></p>
+	<button data-testid="increment" @onclick="IncrementCount">Increment</button>
+</ScenarioFrame>
+
+@code {
+	private readonly ComponentRenderTracker _tracker;
+	private int _currentCount;
+
+	public V4Counter() => _tracker = ComponentRenderTracker.Attach(this);
+
+	[Inject]
+	private IServiceProvider Services { get; set; } = default!;
+
+	[Inject]
+	private Blazor.WhyDidYouRender.IRenderTrackingSession? Session { get; set; }
+
+	public override Task SetParametersAsync(ParameterView parameters)
+	{
+		_tracker.OnSetParameters(parameters, Services);
+		return base.SetParametersAsync(parameters);
+	}
+
+	private void IncrementCount() => _currentCount++;
+}

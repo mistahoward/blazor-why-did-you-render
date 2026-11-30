@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "e2e-app",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "tests/Blazor.WhyDidYouRender.E2E.App", "--launch-profile", "http"],
+      "port": 5199
+    }
+  ]
+}

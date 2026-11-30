@@ -1,6 +1,7 @@
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.E2E.App.Components;
 using Blazor.WhyDidYouRender.Extensions;
+using Blazor.WhyDidYouRender.Tracking;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,9 @@ builder.Services.AddWhyDidYouRender(config =>
 	config.Enabled = true;
 	config.Output = TrackingOutput.Console;
 });
+
+// v4 preview, side by side with v3 until the cutover: the /e2e/*/v4-counter scenario uses it.
+builder.Services.AddWhyDidYouRenderTracking(config => config.Output = TrackingOutput.Both, configuration: null);
 
 var app = builder.Build();
 

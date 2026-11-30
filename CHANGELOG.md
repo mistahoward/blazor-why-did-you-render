@@ -21,6 +21,13 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   **One log line per render** through `ILogger`, saying whether the render was needed, why, and what asked for it: `Counter render #2: necessary — _count changed [event: Increment] (0.4 ms) [session 1a2b3c4d]`. Avoidable and frequent renders log as warnings, the rest as information.
     -   **Two log categories,** so you can set their levels separately: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own problems. Event ids are stable.
     -   **One session per user.** Each circuit, SSR request, WebAssembly app or MAUI WebView gets its own short session id, and `IRenderTrackingSession` lets you show it.
+    -   **Browser console output that works.** Each render shows in the user's own browser console as one collapsed group: a color-coded title with the verdict and timing, then what changed, what asked for the render, a table of the changes, a tip and the session.
+        -   **Only that user's renders.** 3.x sent every user's renders to whichever browser had connected last.
+        -   **One round trip per batch.** Renders that arrive together go to the browser in one call, not five to twenty calls per render.
+        -   **Values are captured during the render.** They're turned into text on the render thread, so the console never shows values that changed afterwards.
+        -   **Dropped connections are survivable.** If the browser drops off for a moment, output pauses and then says how many renders it missed.
+        -   **No noise from prerendering.** Prerendered and static renders, which can't reach the browser, are skipped.
+        -   **A missing script is one warning.** If the script can't load (wrong base path, a content security policy), you get one warning that says what to check, not an error on every render.
     -   **OpenTelemetry metrics**, turned on with the new `TrackingOutput.OpenTelemetry`: a render counter and a render-time histogram, tagged by component, trigger and verdict. Spans are now opt-in through `OpenTelemetrySpans` (`None`, `Avoidable` or `All`), and each span is its own trace instead of a child of whatever trace was running. `WhyDidYouRenderTelemetry` has every name to register.
     -   **Settings are checked.** Values that can't mean anything (a negative count, a threshold that isn't a number) stop a Server app from starting, with a message saying which. In WebAssembly and MAUI they switch tracking off and log why. A reload with bad values keeps the previous settings.
     -   **No duplicates in WebAssembly.** There, `ILogger` already writes to the browser console, so `Output = Both` writes only to the browser console instead of printing every render twice.
@@ -51,6 +58,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Tests use bUnit, and tests that share process-wide state no longer run in parallel.
 -   `CLAUDE.md` describes how to work in the repo.
 -   Unit tests now render real components through bUnit on net8.0, net9.0 and net10.0. They include a parity suite that runs each scenario on `ComponentBase` and on the tracked base class and expects the same result.
+-   Playwright tests check the new browser console output in real Chromium, for Interactive Server, WebAssembly and Auto: one console group per render, nothing from prerendering, and each browser seeing only its own session's renders.
 -   Playwright end-to-end tests run a test app in static, Interactive Server, Interactive WebAssembly and Auto render modes on every pull request. They cover clicks, a timer that re-renders every second (the scenario behind [#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)), batched `StateHasChanged` calls and parent re-renders. They fail on any page error, console error or library warning in the server log.
 
 ## [3.3.1] - 2026-11-29

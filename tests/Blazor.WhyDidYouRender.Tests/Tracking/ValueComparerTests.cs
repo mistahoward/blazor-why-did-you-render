@@ -193,9 +193,60 @@ public class ValueComparerTests
 		Assert.Same(items, ValueComparer.Capture(items, ComparisonMode.Reference));
 	}
 
+	[Theory]
+	[InlineData(typeof(string))]
+	[InlineData(typeof(int))]
+	[InlineData(typeof(PointRecord))]
+	[InlineData(typeof(ReadonlyHolder))]
+	[InlineData(typeof(Action))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableList<int>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableArray<string>))]
+	[InlineData(typeof(Uri))]
+	[InlineData(typeof(Node))]
+	public void Types_that_cannot_change_in_place_are_immutable(Type type) => Assert.True(ValueComparer.IsImmutable(type));
+
+	[Theory]
+	[InlineData(typeof(object))]
+	[InlineData(typeof(int[]))]
+	[InlineData(typeof(List<int>))]
+	[InlineData(typeof(SettableField))]
+	[InlineData(typeof(SettableRecord))]
+	[InlineData(typeof(RecordHoldingAList))]
+	[InlineData(typeof(IReadOnlyList<int>))]
+	public void Types_that_can_change_in_place_are_mutable(Type type) => Assert.False(ValueComparer.IsImmutable(type));
+
 	private sealed class PlainClass;
 
 	private sealed record PointRecord(int X, int Y);
+
+	private sealed class SettableField
+	{
+		public int Count { get; set; }
+	}
+
+	private sealed record SettableRecord
+	{
+		public int X { get; set; }
+	}
+
+	private sealed record RecordHoldingAList(List<int> Items);
+
+	private sealed class ReadonlyHolder(string name, PointRecord point)
+	{
+		private readonly string _name = name;
+		private readonly PointRecord _point = point;
+
+		public string Describe() => $"{_name} {_point}";
+	}
+
+	/// <summary>Refers to its own type: judged by its other fields, not stuck in a loop.</summary>
+	private sealed class Node(int value, Node? next)
+	{
+		private readonly int _value = value;
+		private readonly Node? _next = next;
+
+		public int Sum() => _value + (_next?.Sum() ?? 0);
+	}
 
 	private sealed class EquatableOnly(int value) : IEquatable<EquatableOnly>
 	{

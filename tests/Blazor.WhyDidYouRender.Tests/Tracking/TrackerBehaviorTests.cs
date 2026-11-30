@@ -1,0 +1,340 @@
+using System.Runtime.CompilerServices;
+using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+
+namespace Blazor.WhyDidYouRender.Tests.Tracking;
+
+/// <summary>Everything about the tracker that isn't a verdict: where it hooks, when it stays out of the way, and failures.</summary>
+public class TrackerBehaviorTests
+{
+	[Fact]
+	public void A_component_that_never_calls_base_lifecycle_methods_is_still_tracked()
+	{
+		// Issue #10: v3 tracked renders in OnAfterRender, so an override without base.OnAfterRender hid them all.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<NoBaseCalls>();
+
+		cut.Find("button").Click();
+
+		var renders = tracking.EventsFor<NoBaseCalls>();
+		Assert.Equal(2, renders.Count);
+		Assert.Equal(RenderVerdict.Necessary, renders[^1].Verdict);
+		Assert.Empty(tracking.Failures);
+	}
+
+	[Fact]
+	public void State_in_an_intermediate_base_class_is_tracked()
+	{
+		// Issue #10's other half: a shared base class between ComponentBase and the page hid its fields.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PopupPage>();
+
+		cut.Find("button").Click();
+
+		var render = tracking.LastFor<PopupPage>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal("_isOpen", Assert.Single(render.StateChanges).Name);
+	}
+
+	[Fact]
+	public void A_hosted_tracker_on_a_plain_ComponentBase_sees_parameters_and_its_own_StateHasChanged()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedComponent>(p => p.Add(c => c.Title, "a"));
+
+		cut.Render(p => p.Add(c => c.Title, "b"));
+		Assert.Equal(RenderVerdict.Necessary, tracking.LastFor<HostedComponent>().Verdict);
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(1, tracking.LastFor<HostedComponent>().Triggers.StateHasChangedCalls);
+	}
+
+	[Fact]
+	public void A_hosted_tracker_sees_state_changed_by_an_event_but_never_calls_an_event_render_avoidable()
+	{
+		// It can't see the event itself, so a render that changed nothing can't be judged.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedComponent>(p => p.Add(c => c.Title, "a"));
+
+		cut.Find("#count").Click();
+		Assert.Equal(RenderVerdict.Necessary, tracking.LastFor<HostedComponent>().Verdict);
+
+		cut.Find("#nothing").Click();
+		var render = tracking.LastFor<HostedComponent>();
+		Assert.Equal(RenderVerdict.Undetermined, render.Verdict);
+		Assert.Equal(RenderReason.NoObservedTrigger, render.Reason);
+	}
+
+	[Fact]
+	public void Without_registered_services_a_tracked_component_renders_normally()
+	{
+		using var bunit = new BunitContext();
+
+		var cut = bunit.Render<NoBaseCalls>();
+		cut.Find("button").Click();
+
+		Assert.Equal("1", cut.Find("span").TextContent);
+	}
+
+	[Fact]
+	public void Disabled_tracking_publishes_nothing_and_re_enabling_starts_a_new_baseline()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = false });
+		using var _ = bunit;
+		var cut = bunit.Render<NoBaseCalls>();
+
+		cut.Find("button").Click();
+		Assert.Empty(tracking.EventsFor<NoBaseCalls>());
+
+		tracking.Options = new TrackingOptions();
+		cut.Find("button").Click();
+
+		var render = Assert.Single(tracking.EventsFor<NoBaseCalls>());
+		Assert.Equal(RenderVerdict.FirstRender, render.Verdict);
+	}
+
+	[Fact]
+	public void Components_the_filter_excludes_are_not_tracked()
+	{
+		var options = new TrackingOptions { Components = new ComponentFilter(null, [nameof(NoBaseCalls)]) };
+		var (bunit, tracking) = RecordingTrackingContext.Create(options);
+		using var _ = bunit;
+
+		bunit.Render<NoBaseCalls>().Find("button").Click();
+
+		Assert.Empty(tracking.EventsFor<NoBaseCalls>());
+	}
+
+	[Fact]
+	public void A_field_that_fails_to_read_is_skipped_and_reported_once()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<BrokenGetter>();
+
+		cut.Find("button").Click();
+		cut.Find("button").Click();
+
+		var render = tracking.LastFor<BrokenGetter>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal("_clicks", Assert.Single(render.StateChanges).Name);
+		var failure = Assert.Single(tracking.Failures);
+		Assert.Equal(TrackingFailure.State, failure.Failure);
+		Assert.Equal(typeof(BrokenGetter), failure.ComponentType);
+	}
+
+	[Fact]
+	public void A_failing_publish_never_breaks_the_render_and_stops_tracking_that_instance()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		tracking.ThrowOnPublish = new InvalidOperationException("sink down");
+
+		var cut = bunit.Render<NoBaseCalls>();
+		cut.Find("button").Click();
+		cut.Find("button").Click();
+
+		Assert.Equal("2", cut.Find("span").TextContent);
+		var failure = Assert.Single(tracking.Failures);
+		Assert.Equal(TrackingFailure.Publish, failure.Failure);
+	}
+
+	[Fact]
+	public void Rapid_renders_are_marked_frequent()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { FrequentRenderThreshold = 2 });
+		using var _ = bunit;
+		var cut = bunit.Render<NoBaseCalls>();
+
+		for (var i = 0; i < 3; i++)
+			cut.Find("button").Click();
+
+		var renders = tracking.EventsFor<NoBaseCalls>();
+		Assert.False(renders[1].IsFrequent);
+		Assert.True(renders[^1].IsFrequent);
+		Assert.Equal(3, renders[^1].RendersInLastSecond);
+	}
+
+	[Fact]
+	public void Render_duration_is_measured_only_when_asked_for()
+	{
+		var (withTiming, timed) = RecordingTrackingContext.Create();
+		using (withTiming)
+			withTiming.Render<NoBaseCalls>();
+		Assert.NotNull(timed.LastFor<NoBaseCalls>().Duration);
+
+		var (withoutTiming, untimed) = RecordingTrackingContext.Create(new TrackingOptions { TrackRenderDuration = false });
+		using (withoutTiming)
+			withoutTiming.Render<NoBaseCalls>();
+		Assert.Null(untimed.LastFor<NoBaseCalls>().Duration);
+	}
+
+#if NET9_0_OR_GREATER
+	[Fact]
+	public void The_renderer_that_drew_the_component_is_recorded()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Renderer.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+
+		bunit.Render<NoBaseCalls>();
+
+		Assert.Equal("Server", tracking.LastFor<NoBaseCalls>().RendererName);
+	}
+#endif
+
+	[Fact]
+	public void A_tracked_component_can_be_collected_after_disposal()
+	{
+		var reference = RenderAndDispose();
+
+		for (var i = 0; i < 3 && reference.IsAlive; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.False(reference.IsAlive);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static WeakReference RenderAndDispose()
+	{
+		var (bunit, _) = RecordingTrackingContext.Create();
+		var cut = bunit.Render<NoBaseCalls>();
+		cut.Find("button").Click();
+		var reference = new WeakReference(cut.Instance);
+		bunit.Dispose();
+		return reference;
+	}
+
+	private sealed class NoBaseCalls : TrackedComponentBaseNext
+	{
+		private int _clicks;
+
+		protected override void OnInitialized() { }
+
+		protected override void OnParametersSet() { }
+
+		protected override void OnAfterRender(bool firstRender) { }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => _clicks++));
+			builder.CloseElement();
+			builder.OpenElement(2, "span");
+			builder.AddContent(3, _clicks);
+			builder.CloseElement();
+		}
+	}
+
+	private abstract class PopupComponentBase : TrackedComponentBaseNext
+	{
+		private bool _isOpen;
+
+		protected bool IsOpen => _isOpen;
+
+		protected void Toggle() => _isOpen = !_isOpen;
+	}
+
+	private sealed class PopupPage : PopupComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, Toggle));
+			builder.AddContent(2, IsOpen);
+			builder.CloseElement();
+		}
+	}
+
+	private sealed class HostedComponent : ComponentBase
+	{
+		private readonly ComponentRenderTracker _tracker;
+		private int _clicks;
+
+		public HostedComponent() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Parameter]
+		public string Title { get; set; } = "";
+
+		[Inject]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public void Refresh()
+		{
+			_tracker.OnStateHasChanged();
+			StateHasChanged();
+		}
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "id", "count");
+			builder.AddAttribute(2, "onclick", EventCallback.Factory.Create(this, () => _clicks++));
+			builder.AddContent(3, $"{Title} {_clicks}");
+			builder.CloseElement();
+			builder.OpenElement(4, "button");
+			builder.AddAttribute(5, "id", "nothing");
+			builder.AddAttribute(6, "onclick", EventCallback.Factory.Create(this, () => { }));
+			builder.CloseElement();
+		}
+	}
+
+	private sealed class BrokenGetter : TrackedComponentBaseNext
+	{
+		private int _clicks;
+
+		[TrackState]
+		public string Broken => throw new InvalidOperationException("getter failed");
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => _clicks++));
+			builder.AddContent(2, _clicks);
+			builder.CloseElement();
+		}
+	}
+}
+
+/// <summary>Hot Reload replaces the process-wide catalog, so this runs on its own.</summary>
+[Collection(SharedGlobalStateCollection.Name)]
+public class TrackerHotReloadTests
+{
+	[Fact]
+	public void Hot_reload_starts_a_new_baseline()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Reloaded>();
+
+		TrackedFieldCatalog.ClearCache(null);
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		Assert.Equal(RenderVerdict.FirstRender, tracking.LastFor<Reloaded>().Verdict);
+	}
+
+	private sealed class Reloaded : TrackedComponentBaseNext
+	{
+		private int _count = 1;
+
+		public void Refresh() => StateHasChanged();
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _count);
+	}
+}

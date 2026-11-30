@@ -1,0 +1,182 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Components;
+
+namespace Blazor.WhyDidYouRender.Tracking;
+
+/// <summary>
+/// Compares the parameters a component is about to receive with the values it has now. It runs inside
+/// <c>SetParametersAsync</c>, before they're assigned, and copies what it needs then: a
+/// <see cref="ParameterView"/> can't be read after that call returns.
+/// </summary>
+internal static class ParameterDiff
+{
+	/// <param name="component">The component, still holding its previous parameter values.</param>
+	/// <param name="catalog">The component type's catalog.</param>
+	/// <param name="parameters">The incoming parameters.</param>
+	/// <param name="previousUnmatchedValues">The unmatched values from the last call, if the component captures them.</param>
+	/// <param name="unmatchedValues">The unmatched values from this call, to keep for the next one.</param>
+	/// <param name="previousCollectionSnapshots">Element copies of <c>[TrackState(TrackCollectionContents = true)]</c> parameters from the last call.</param>
+	/// <param name="collectionSnapshots">This call's element copies, to keep for the next one.</param>
+	public static List<ParameterChange> Compute(
+		object component,
+		TrackedFieldCatalog catalog,
+		in ParameterView parameters,
+		IReadOnlyDictionary<string, object?>? previousUnmatchedValues,
+		out Dictionary<string, object?>? unmatchedValues,
+		IReadOnlyDictionary<string, object?>? previousCollectionSnapshots,
+		out Dictionary<string, object?>? collectionSnapshots
+	)
+	{
+		var changes = new List<ParameterChange>();
+		unmatchedValues = null;
+		collectionSnapshots = null;
+
+		foreach (var parameter in parameters)
+		{
+			if (catalog.TryGetParameter(parameter.Name, out var member))
+			{
+				var previous = member.Read(component);
+				var kind = Classify(member, previous, parameter.Value, previousCollectionSnapshots, ref collectionSnapshots);
+				changes.Add(new(member.Name, previous, parameter.Value, kind, parameter.Cascading));
+			}
+			else if (catalog.UnmatchedValuesParameter is not null)
+			{
+				unmatchedValues ??= new(StringComparer.OrdinalIgnoreCase);
+				unmatchedValues[parameter.Name] = parameter.Value;
+			}
+		}
+
+		if (catalog.UnmatchedValuesParameter is { } unmatched)
+		{
+			// Blazor builds a new dictionary for these on every call, so compare their contents, not the dictionary.
+			var current = (IReadOnlyDictionary<string, object?>?)unmatchedValues ?? new Dictionary<string, object?>();
+			var previous = previousUnmatchedValues ?? new Dictionary<string, object?>();
+			var kind = AreSameUnmatchedValues(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
+			changes.Add(new(unmatched.Name, previous, current, kind, false));
+		}
+
+		return changes;
+	}
+
+	private static ParameterChangeKind Classify(
+		ParameterMember member,
+		object? previous,
+		object? current,
+		IReadOnlyDictionary<string, object?>? previousCollectionSnapshots,
+		ref Dictionary<string, object?>? collectionSnapshots
+	)
+	{
+		var isCollectionTracked = member.Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 };
+		if (isCollectionTracked)
+		{
+			var snapshot = ValueComparer.Capture(current, ComparisonMode.Collection);
+			(collectionSnapshots ??= new(StringComparer.OrdinalIgnoreCase))[member.Name] = snapshot;
+			object? previousSnapshot = null;
+			var hasPrevious = previousCollectionSnapshots?.TryGetValue(member.Name, out previousSnapshot) == true;
+			return hasPrevious && ValueComparer.AreEqual(previousSnapshot, snapshot, ComparisonMode.Collection)
+				? ParameterChangeKind.Unchanged
+				: ParameterChangeKind.Changed;
+		}
+
+		return ClassifyValue(member, previous, current);
+	}
+
+	private static ParameterChangeKind ClassifyValue(ParameterMember member, object? previous, object? current)
+	{
+		if (previous is null || current is null)
+			return previous is null && current is null ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
+
+		// A RenderFragment draws whatever its parent's state is now, even when it's the same method on the
+		// same target as last time, so only the very same instance counts as unchanged.
+		if (IsRenderFragment(current))
+			return ReferenceEquals(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+
+		// A handler is the same when it's the same method on the same target. Blazor creates a new delegate for
+		// `OnSave="Save"` on every parent render; a new lambda could capture anything, so it can't be compared.
+		if (current is Delegate)
+			return Equals(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+		if (IsEventCallback(current))
+			return AreSameEventCallback(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+
+		var isSameInstance = ReferenceEquals(previous, current);
+		if (isSameInstance)
+		{
+			// The parent may have changed it in place before passing it again, unless its type can't change.
+			return ValueComparer.IsImmutable(current.GetType()) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+		}
+
+		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
+		if (!ValueComparer.AreEqual(previous, current, mode))
+			return ParameterChangeKind.Changed;
+
+		return current.GetType().IsValueType || ValueComparer.IsSimpleType(current.GetType())
+			? ParameterChangeKind.Unchanged
+			: ParameterChangeKind.EqualValue;
+	}
+
+	private static bool IsEventCallback(object value)
+	{
+		var type = value.GetType();
+		return type == typeof(EventCallback) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
+	}
+
+	private static bool IsRenderFragment(object value)
+	{
+		var type = value.GetType();
+		return type == typeof(RenderFragment) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(RenderFragment<>));
+	}
+
+	/// <summary>
+	/// EventCallback's own equality compares delegate instances before .NET 10, so a handler Blazor re-created
+	/// for the same method looks different. Compare the delegate (method and target) and the receiver instead.
+	/// </summary>
+	private static bool AreSameEventCallback(object previous, object current)
+	{
+		if (previous.GetType() != current.GetType())
+			return false;
+
+		var fields = EventCallbackFields.For(current.GetType());
+		if (fields is null)
+			return Equals(previous, current);
+
+		return ReferenceEquals(fields.Receiver.GetValue(previous), fields.Receiver.GetValue(current))
+			&& Equals(fields.Delegate.GetValue(previous), fields.Delegate.GetValue(current));
+	}
+
+	/// <summary>EventCallback's internal <c>Delegate</c> and <c>Receiver</c> fields, looked up once per callback type.</summary>
+	private sealed class EventCallbackFields(FieldInfo @delegate, FieldInfo receiver)
+	{
+		private static readonly ConditionalWeakTable<Type, EventCallbackFields?> _byType = new();
+
+		public FieldInfo Delegate { get; } = @delegate;
+
+		public FieldInfo Receiver { get; } = receiver;
+
+		public static EventCallbackFields? For(Type eventCallbackType) =>
+			_byType.GetValue(
+				eventCallbackType,
+				static type =>
+				{
+					const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+					var @delegate = type.GetField("Delegate", instanceFields);
+					var receiver = type.GetField("Receiver", instanceFields);
+					return @delegate is null || receiver is null ? null : new EventCallbackFields(@delegate, receiver);
+				}
+			);
+	}
+
+	private static bool AreSameUnmatchedValues(IReadOnlyDictionary<string, object?> previous, IReadOnlyDictionary<string, object?> current)
+	{
+		if (previous.Count != current.Count)
+			return false;
+
+		foreach (var (name, value) in current)
+		{
+			if (!previous.TryGetValue(name, out var previousValue) || !ValueComparer.AreEqual(previousValue, value, ComparisonMode.Value))
+				return false;
+		}
+
+		return true;
+	}
+}

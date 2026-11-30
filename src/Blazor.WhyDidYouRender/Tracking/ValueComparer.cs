@@ -38,6 +38,7 @@ internal static class ValueComparer
 
 	private static readonly ConditionalWeakTable<Type, Func<object, object, bool>> _valueEqualityByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isMaterializedCollectionByType = new();
+	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isImmutableByType = new();
 
 	/// <summary>
 	/// Types compared by value with no opt-in: they can't change without being replaced, and a replacement
@@ -56,6 +57,59 @@ internal static class ValueComparer
 			|| underlying == typeof(TimeOnly)
 			|| underlying == typeof(TimeSpan)
 			|| underlying == typeof(Guid);
+	}
+
+	/// <summary>
+	/// Whether a value of this type can't change without being replaced, so comparing it by reference sees
+	/// every change. True for simple types, delegates, <see cref="Type"/>, <see cref="Uri"/>,
+	/// <see cref="Version"/>, the System.Collections.Immutable collections, and types whose fields are all
+	/// immutable and (for classes) readonly, such as a positional record of simple values. A record or class
+	/// with a settable member, an array or <see cref="object"/> is mutable: it can change in place, and
+	/// nothing short of a deep copy would see it.
+	/// </summary>
+	public static bool IsImmutable(Type type) => _isImmutableByType.GetValue(type, static t => new(ComputeIsImmutable(t, []))).Value;
+
+	private static bool ComputeIsImmutable(Type type, HashSet<Type> visiting)
+	{
+		var isKnownImmutable =
+			IsSimpleType(type)
+			|| typeof(Delegate).IsAssignableFrom(type)
+			|| typeof(Type).IsAssignableFrom(type)
+			|| type == typeof(Uri)
+			|| type == typeof(Version)
+			|| (type.Namespace == "System.Collections.Immutable" && !type.IsInterface);
+		if (isKnownImmutable)
+			return true;
+
+		var couldHoldAnything =
+			type == typeof(object) || type.IsInterface || type.IsArray || (type.IsAbstract && !type.IsSealed) || type.IsPointer;
+		if (couldHoldAnything)
+			return false;
+
+		// A type that contains itself (a linked node, say) is judged by its other fields.
+		if (!visiting.Add(type))
+			return true;
+
+		for (
+			var current = type;
+			current is not null && current != typeof(object) && current != typeof(ValueType);
+			current = current.BaseType
+		)
+		{
+			foreach (
+				var field in current.GetFields(
+					BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
+				)
+			)
+			{
+				// A struct is copied when it's captured, so its own fields can be settable; a class's can't.
+				var canBeReassignedInPlace = !type.IsValueType && !field.IsInitOnly;
+				if (canBeReassignedInPlace || !ComputeIsImmutable(field.FieldType, visiting))
+					return false;
+			}
+		}
+
+		return true;
 	}
 
 	/// <summary>

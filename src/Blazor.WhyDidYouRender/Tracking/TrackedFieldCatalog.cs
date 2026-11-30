@@ -53,13 +53,19 @@ internal sealed record ParameterMember(
 }
 
 /// <summary>The members one component type tracks under one set of options, in the order they're compared.</summary>
-internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes)
+internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes, string[] unobservedFields)
 {
-	public static FieldPlan Empty { get; } = new([], []);
+	public static FieldPlan Empty { get; } = new([], [], []);
 
 	public TrackedMember[] Members { get; } = members;
 
 	public ComparisonMode[] Modes { get; } = modes;
+
+	/// <summary>
+	/// Members that could change without the tracker seeing it: mutable objects compared only by reference,
+	/// and members the options leave out. While there are any, an event can't be called avoidable.
+	/// </summary>
+	public string[] UnobservedFields { get; } = unobservedFields;
 
 	public bool IsEmpty => Members.Length == 0;
 }
@@ -139,13 +145,14 @@ internal sealed class TrackedFieldCatalog
 
 	private FieldPlan BuildPlan(TrackingOptions options)
 	{
+		var candidates = Members.Where(m => m.Ignore is null).ToList();
 		var isStateTrackingOff =
 			!options.EnableStateTracking
 			|| IgnoresStateTracking
 			|| StateOptions?.EnableStateTracking == false
 			|| !options.StateTrackedComponents.Allows(ComponentType);
 		if (isStateTrackingOff)
-			return FieldPlan.Empty;
+			return candidates.Count == 0 ? FieldPlan.Empty : new FieldPlan([], [], [.. candidates.Select(m => m.DisplayName)]);
 
 		// [StateTrackingOptions] values win when the attribute is present: a bool attribute property can't say "not set".
 		var autoTrackFields = StateOptions?.AutoTrackSimpleTypes ?? options.AutoTrackFields;
@@ -154,11 +161,8 @@ internal sealed class TrackedFieldCatalog
 
 		var explicitlyTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
 		var autoTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
-		foreach (var member in Members)
+		foreach (var member in candidates)
 		{
-			if (member.Ignore is not null)
-				continue;
-
 			if (member.Track is not null)
 			{
 				explicitlyTracked.Add((member, ModeFor(member.Track)));
@@ -175,8 +179,23 @@ internal sealed class TrackedFieldCatalog
 		}
 
 		var kept = explicitlyTracked.Concat(autoTracked.Take(Math.Max(0, maxFields - explicitlyTracked.Count))).ToArray();
-		return kept.Length == 0 ? FieldPlan.Empty : new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)]);
+		// Only a collection copy or an immutable type shows every change; same-instance changes inside anything else are invisible.
+		var fullyObserved = kept.Where(k => k.Mode == ComparisonMode.Collection || ValueComparer.IsImmutable(k.Member.ValueType))
+			.Select(k => k.Member)
+			.ToHashSet();
+		var unobserved = candidates
+			.Where(m => !fullyObserved.Contains(m) && !IsImmutableAndNeverReassigned(m))
+			.Select(m => m.DisplayName)
+			.ToArray();
+
+		return kept.Length == 0 && unobserved.Length == 0
+			? FieldPlan.Empty
+			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved);
 	}
+
+	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
+	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>
+		member.IsReadOnly && ValueComparer.IsImmutable(member.ValueType);
 
 	private static ComparisonMode ModeFor(TrackStateAttribute track) =>
 		track.MaxComparisonDepth == 0 ? ComparisonMode.Reference

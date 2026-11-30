@@ -168,6 +168,38 @@ public class TrackedFieldCatalogTests
 	}
 
 	[Fact]
+	public void Plan_lists_mutable_members_it_can_only_compare_by_reference_as_unobserved()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions());
+
+		// Mutable and compared by reference (or [TrackState] by value, which can't see changes in place).
+		Assert.Contains("_items", plan.UnobservedFields);
+		Assert.Contains("_neverReassigned", plan.UnobservedFields);
+		// Seen completely: simple values, collection copies, and immutable records.
+		Assert.DoesNotContain("_count", plan.UnobservedFields);
+		Assert.DoesNotContain("_tags", plan.UnobservedFields);
+		Assert.DoesNotContain("_model", plan.UnobservedFields);
+		Assert.DoesNotContain("_ignored", plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Plan_counts_members_left_out_by_options_as_unobserved()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { AutoTrackFields = false });
+
+		Assert.Contains("_count", plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void A_plan_for_a_component_with_no_state_is_empty_and_fully_observed()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(FailureReportingComponent)).GetPlan(new TrackingOptions());
+
+		Assert.True(plan.IsEmpty);
+		Assert.Empty(plan.UnobservedFields);
+	}
+
+	[Fact]
 	public void Plan_is_cached_per_options_snapshot()
 	{
 		var catalog = TrackedFieldCatalog.For(typeof(StatefulComponent));

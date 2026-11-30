@@ -1,0 +1,477 @@
+using System.Diagnostics;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+
+namespace Blazor.WhyDidYouRender.Tracking;
+
+/// <summary>
+/// Tracks the renders of one component instance: what asked for each render, what changed since the last
+/// one, and whether the render was needed.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>TrackedComponentBase</c> hosts one of these for you. A component that has to inherit from another base
+/// class (a component library's, for example) can host one itself:
+/// </para>
+/// <code>
+/// public class MyGrid : SomeLibraryComponentBase
+/// {
+///     private readonly ComponentRenderTracker _tracker;
+///
+///     [Inject] private IServiceProvider Services { get; set; } = default!;
+///
+///     public MyGrid() => _tracker = ComponentRenderTracker.Attach(this);
+///
+///     public override Task SetParametersAsync(ParameterView parameters)
+///     {
+///         _tracker.OnSetParameters(parameters, Services);
+///         return base.SetParametersAsync(parameters);
+///     }
+/// }
+/// </code>
+/// <para>
+/// A hosted tracker can't see event handlers, so renders after an event are reported as "couldn't tell",
+/// never as avoidable. Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to
+/// have them counted.
+/// </para>
+/// </remarks>
+public sealed class ComponentRenderTracker
+{
+	private readonly ComponentBase _component;
+	private readonly Type _componentType;
+
+	private IRenderTrackingContext? _context;
+	private TrackedFieldCatalog _catalog;
+	private int _catalogGeneration;
+	private RenderFragment? _originalRenderFragment;
+	private bool _isBound;
+	private bool _isDisabled;
+
+	private TrackingOptions? _planOptions;
+	private FieldPlan _plan = FieldPlan.Empty;
+	private object?[] _previousState = [];
+	private object?[] _currentState = [];
+	private bool _hasBaseline;
+	private int _renderCount;
+
+	private bool _parametersSet;
+	private List<ParameterChange>? _pendingParameterChanges;
+	private List<string>? _pendingEvents;
+	private int _stateHasChangedCalls;
+	private int _pendingLifecycleTasks;
+	private Dictionary<string, object?>? _previousUnmatchedValues;
+	private Dictionary<string, object?>? _previousParameterSnapshots;
+
+	private long[] _recentRenderTimestamps = [];
+	private int _nextRenderTimestamp;
+
+	private ComponentRenderTracker(ComponentBase component)
+	{
+		_component = component;
+		_componentType = component.GetType();
+		_catalog = TrackedFieldCatalog.For(_componentType);
+		_catalogGeneration = TrackedFieldCatalog.Generation;
+	}
+
+	/// <summary>
+	/// Creates the tracker for a component. Call it from the component's constructor, before its first render.
+	/// </summary>
+	/// <param name="component">The component to track.</param>
+	/// <returns>The component's tracker. Keep it in a field and call <see cref="OnSetParameters"/> from <c>SetParametersAsync</c>.</returns>
+	public static ComponentRenderTracker Attach(ComponentBase component)
+	{
+		ArgumentNullException.ThrowIfNull(component);
+		return new ComponentRenderTracker(component);
+	}
+
+	/// <summary>
+	/// Records the parameters a component is about to receive. Call it at the start of
+	/// <c>SetParametersAsync</c>, before <c>base.SetParametersAsync</c> assigns them. The first call connects
+	/// the tracker to WhyDidYouRender's services; if they aren't registered, the tracker does nothing.
+	/// </summary>
+	/// <param name="parameters">The parameters passed to <c>SetParametersAsync</c>.</param>
+	/// <param name="services">The component's injected <see cref="IServiceProvider"/>.</param>
+	public void OnSetParameters(ParameterView parameters, IServiceProvider services)
+	{
+		if (!_isBound)
+			Bind(services);
+
+		if (!IsTracking(out var options))
+			return;
+
+		try
+		{
+			_parametersSet = true;
+			if (!options.TrackParameterChanges)
+				return;
+
+			var changes = ParameterDiff.Compute(
+				_component,
+				_catalog,
+				parameters,
+				_previousUnmatchedValues,
+				out var unmatchedValues,
+				_previousParameterSnapshots,
+				out var parameterSnapshots
+			);
+			_previousUnmatchedValues = unmatchedValues;
+			_previousParameterSnapshots = parameterSnapshots;
+			(_pendingParameterChanges ??= []).AddRange(changes);
+		}
+		catch (Exception exception)
+		{
+			Fail(TrackingFailure.Parameters, exception);
+		}
+	}
+
+	/// <summary>
+	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread.
+	/// </summary>
+	public void OnStateHasChanged() => Interlocked.Increment(ref _stateHasChangedCalls);
+
+	/// <summary>Records an event handler about to run.</summary>
+	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait)
+	{
+		if (!IsTracking(out _))
+			return;
+
+		try
+		{
+			var handlerName = EventHandlerNames.Describe(ComponentInternals.Delegate(ref callback), argument);
+			(_pendingEvents ??= []).Add(isAfterAwait ? $"{handlerName} (after await)" : handlerName);
+		}
+		catch (Exception exception)
+		{
+			Fail(TrackingFailure.Event, exception);
+		}
+	}
+
+	/// <summary>
+	/// Records the task <c>SetParametersAsync</c> returned. Renders while it's still running continue an async
+	/// lifecycle method (after an <c>await</c> in <c>OnInitializedAsync</c>, say), and are never called avoidable.
+	/// </summary>
+	internal void OnLifecycleTask(Task lifecycle)
+	{
+		if (lifecycle.IsCompleted || !IsTracking(out _))
+			return;
+
+		Interlocked.Increment(ref _pendingLifecycleTasks);
+		_ = lifecycle.ContinueWith(
+			static (_, state) => Interlocked.Decrement(ref ((ComponentRenderTracker)state!)._pendingLifecycleTasks),
+			this,
+			CancellationToken.None,
+			TaskContinuationOptions.ExecuteSynchronously,
+			TaskScheduler.Default
+		);
+	}
+
+	private void Bind(IServiceProvider services)
+	{
+		_isBound = true;
+		_context = ResolveContext(services);
+		if (_context is null)
+			return;
+
+		try
+		{
+			ref var renderFragment = ref ComponentInternals.RenderFragment(_component);
+			_originalRenderFragment = renderFragment;
+			renderFragment = RenderAndTrack;
+		}
+		catch (Exception exception)
+		{
+			Fail(TrackingFailure.Setup, exception);
+		}
+	}
+
+	private static IRenderTrackingContext? ResolveContext(IServiceProvider services)
+	{
+		try
+		{
+			return services.GetService(typeof(IRenderTrackingContext)) as IRenderTrackingContext;
+		}
+		catch (InvalidOperationException)
+		{
+			// Rendering from the root provider (HtmlRenderer, for one) can't resolve a scoped service.
+			return null;
+		}
+	}
+
+	private bool IsTracking(out TrackingOptions options)
+	{
+		options = _context?.Options!;
+		var isTracking = !_isDisabled && _context is not null && options.Enabled && options.Components.Allows(_componentType);
+		if (!isTracking && _hasBaseline)
+			ForgetBaseline();
+		return isTracking;
+	}
+
+	private void RenderAndTrack(RenderTreeBuilder builder)
+	{
+		var originalRenderFragment = _originalRenderFragment!;
+		if (!IsTracking(out var options))
+		{
+			originalRenderFragment(builder);
+			return;
+		}
+
+		PendingRender pending;
+		try
+		{
+			pending = BeginRender(options);
+		}
+		catch (Exception exception)
+		{
+			Fail(TrackingFailure.Render, exception);
+			originalRenderFragment(builder);
+			return;
+		}
+
+		var start = Stopwatch.GetTimestamp();
+		originalRenderFragment(builder);
+		var duration = Stopwatch.GetElapsedTime(start);
+
+		try
+		{
+			_context!.Publish(pending.ToEvent(options.TrackRenderDuration ? duration : null));
+		}
+		catch (Exception exception)
+		{
+			Fail(TrackingFailure.Publish, exception);
+		}
+	}
+
+	private PendingRender BeginRender(TrackingOptions options)
+	{
+		_renderCount++;
+
+		var isCatalogReplaced = TrackedFieldCatalog.Generation != _catalogGeneration;
+		if (isCatalogReplaced)
+		{
+			_catalog = TrackedFieldCatalog.For(_componentType);
+			_catalogGeneration = TrackedFieldCatalog.Generation;
+			ForgetBaseline();
+		}
+
+		var plan = PlanFor(options);
+		var isFirstRender = !_hasBaseline;
+		var stateChanges = CaptureState(plan, compare: !isFirstRender);
+		_hasBaseline = true;
+
+		var triggers = TakeTriggers();
+		var (verdict, reason) = isFirstRender
+			? (RenderVerdict.FirstRender, RenderReason.None)
+			: Judge(options, plan, triggers, stateChanges);
+		var rendersInLastSecond = RecordRenderTime(options);
+
+		return new PendingRender(
+			this,
+			verdict,
+			reason,
+			triggers,
+			stateChanges,
+			plan,
+			rendersInLastSecond,
+			options.FrequentRenderThreshold > 0 && rendersInLastSecond > options.FrequentRenderThreshold
+		);
+	}
+
+	private static (RenderVerdict Verdict, RenderReason Reason) Judge(
+		TrackingOptions options,
+		FieldPlan plan,
+		RenderTriggers triggers,
+		List<FieldChange> stateChanges
+	)
+	{
+		var hasChangedParameter = triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.Changed);
+		if (hasChangedParameter || stateChanges.Count > 0)
+			return (RenderVerdict.Necessary, RenderReason.None);
+
+		if (!options.DetectAvoidableRenders)
+			return (RenderVerdict.Undetermined, RenderReason.DetectionDisabled);
+		if (!triggers.HasObservedTrigger)
+		{
+			var reason = triggers.IsLifecycleContinuation ? RenderReason.LifecycleContinuation : RenderReason.NoObservedTrigger;
+			return (RenderVerdict.Undetermined, reason);
+		}
+
+		if (triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.CannotCompare))
+			return (RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared);
+
+		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
+		if (isAskedForByTheComponentItself && plan.UnobservedFields.Length > 0)
+			return (RenderVerdict.Undetermined, RenderReason.UnobservedState);
+		if (triggers.IsLifecycleContinuation)
+			return (RenderVerdict.Undetermined, RenderReason.LifecycleContinuation);
+
+		return (
+			RenderVerdict.Avoidable,
+			isAskedForByTheComponentItself ? RenderReason.NoTrackedStateChanged : RenderReason.ParametersUnchanged
+		);
+	}
+
+	private FieldPlan PlanFor(TrackingOptions options)
+	{
+		if (ReferenceEquals(_planOptions, options))
+			return _plan;
+
+		var plan = _catalog.GetPlan(options);
+		if (!ReferenceEquals(plan, _plan))
+		{
+			_plan = plan;
+			_previousState = new object?[plan.Members.Length];
+			_currentState = new object?[plan.Members.Length];
+			_hasBaseline = false;
+		}
+
+		_planOptions = options;
+		return plan;
+	}
+
+	private List<FieldChange> CaptureState(FieldPlan plan, bool compare)
+	{
+		var changes = new List<FieldChange>();
+		for (var i = 0; i < plan.Members.Length; i++)
+		{
+			var member = plan.Members[i];
+			var mode = plan.Modes[i];
+			object? captured;
+			try
+			{
+				captured = ValueComparer.Capture(member.Read(_component), mode);
+			}
+			catch (Exception exception)
+			{
+				// One field that can't be read (a throwing getter, a collection changed mid-copy) doesn't stop the rest.
+				ReportOnce(TrackingFailure.State, exception);
+				captured = _previousState[i];
+			}
+
+			_currentState[i] = captured;
+			if (compare && !ValueComparer.AreEqual(_previousState[i], captured, mode))
+				changes.Add(new(member.DisplayName, _previousState[i], captured));
+		}
+
+		(_previousState, _currentState) = (_currentState, _previousState);
+		return changes;
+	}
+
+	private RenderTriggers TakeTriggers()
+	{
+		var triggers = new RenderTriggers(
+			_parametersSet,
+			(IReadOnlyList<ParameterChange>?)_pendingParameterChanges ?? [],
+			(IReadOnlyList<string>?)_pendingEvents ?? [],
+			Interlocked.Exchange(ref _stateHasChangedCalls, 0),
+			Volatile.Read(ref _pendingLifecycleTasks) > 0
+		);
+
+		_parametersSet = false;
+		_pendingParameterChanges = null;
+		_pendingEvents = null;
+		return triggers;
+	}
+
+	private int RecordRenderTime(TrackingOptions options)
+	{
+		var bufferSize = (int)Math.Clamp(Math.Ceiling(options.FrequentRenderThreshold) + 1, 2, 1_000);
+		if (_recentRenderTimestamps.Length != bufferSize)
+		{
+			_recentRenderTimestamps = new long[bufferSize];
+			_nextRenderTimestamp = 0;
+		}
+
+		var now = Stopwatch.GetTimestamp();
+		_recentRenderTimestamps[_nextRenderTimestamp] = now;
+		_nextRenderTimestamp = (_nextRenderTimestamp + 1) % bufferSize;
+
+		var oneSecondAgo = now - Stopwatch.Frequency;
+		var rendersInLastSecond = 0;
+		foreach (var timestamp in _recentRenderTimestamps)
+		{
+			if (timestamp != 0 && timestamp > oneSecondAgo)
+				rendersInLastSecond++;
+		}
+
+		return rendersInLastSecond;
+	}
+
+	private void ForgetBaseline()
+	{
+		_hasBaseline = false;
+		_planOptions = null;
+		_parametersSet = false;
+		_pendingParameterChanges = null;
+		_pendingEvents = null;
+		Interlocked.Exchange(ref _stateHasChangedCalls, 0);
+	}
+
+	private void Fail(TrackingFailure failure, Exception exception)
+	{
+		_isDisabled = true;
+		ReportOnce(failure, exception);
+	}
+
+	private void ReportOnce(TrackingFailure failure, Exception exception)
+	{
+		if (!_catalog.TryMarkFailureReported(failure))
+			return;
+
+		try
+		{
+			_context?.ReportFailure(failure, _componentType, exception);
+		}
+		catch
+		{
+			// Reporting a failure must never become a second one in the user's render.
+		}
+	}
+
+	/// <summary>Which renderer drew the component (net9+). Extra detail only: if it can't be read, the event just goes without it.</summary>
+	private string? RendererName()
+	{
+#if NET9_0_OR_GREATER
+		try
+		{
+			var renderHandle = ComponentInternals.RenderHandle(_component);
+			return renderHandle.IsInitialized ? renderHandle.RendererInfo.Name : null;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+#else
+		return null;
+#endif
+	}
+
+	private readonly record struct PendingRender(
+		ComponentRenderTracker Tracker,
+		RenderVerdict Verdict,
+		RenderReason Reason,
+		RenderTriggers Triggers,
+		List<FieldChange> StateChanges,
+		FieldPlan Plan,
+		int RendersInLastSecond,
+		bool IsFrequent
+	)
+	{
+		public RenderEvent ToEvent(TimeSpan? duration) =>
+			new(
+				Tracker._componentType,
+				Tracker._catalog.FriendlyName,
+				Tracker._renderCount,
+				Verdict,
+				Reason,
+				Triggers,
+				StateChanges,
+				!Plan.IsEmpty,
+				Plan.UnobservedFields,
+				duration,
+				RendersInLastSecond,
+				IsFrequent,
+				Tracker.RendererName(),
+				DateTimeOffset.UtcNow
+			);
+	}
+}

@@ -80,6 +80,9 @@
 
   <!-- Same version for every target framework. -->
   <ItemGroup>
+    <!-- Compiles the browser console script from TypeScript during the build. Build-time only. -->
+    <PackageVersion Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" />
+
     <!-- v3 HttpContext session code only; removed at the v4 cutover. -->
     <PackageVersion Include="Microsoft.AspNetCore.Http" Version="2.2.2" />
     <PackageVersion Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.2.0" />

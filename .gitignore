@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 # these two test project folders. Keep them.
 !tests/Blazor.WhyDidYouRender.E2E/
 !tests/Blazor.WhyDidYouRender.E2E.App/
+
+# Compiled from src/Blazor.WhyDidYouRender/Scripts/*.ts during the build; the TypeScript is the source.
+src/Blazor.WhyDidYouRender/wwwroot/*.js

@@ -40,8 +40,9 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.
   - `LoggerSink` and `TelemetrySink` are the logger and OpenTelemetry outputs.
-  - `BrowserConsoleSink` (scoped) is the browser console output. It formats on the render thread, queues, and sends batches to `src/Blazor.WhyDidYouRender/wwwroot/whydidyourender.js` (served at `_content/Blazor.WhyDidYouRender/`) with one `logBatch` call per batch.
-    - **The JS only draws.** All wording comes from `RenderEventFormatter`.
+  - `BrowserConsoleSink` (scoped) is the browser console output. It formats on the render thread, queues, and sends batches to the browser script with one `logBatch` call per batch.
+    - **The script is TypeScript:** `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts`, compiled by `Microsoft.TypeScript.MSBuild` during the normal build into `wwwroot/whydidyourender.js`, which is gitignored. The Razor SDK serves it at `_content/Blazor.WhyDidYouRender/` and packs it. `tsconfig.json` is strict, and a type error fails the build. Never commit or hand-edit the `.js`.
+    - **The script only draws.** All wording comes from `RenderEventFormatter`, and its interfaces mirror the records in `BrowserConsoleSink.cs`, so change both together.
     - **Text from .NET goes in as `%s` arguments,** never as the format string.
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
   - `TrackingServiceCollectionExtensions.AddWhyDidYouRenderTracking` registers all of it. It's internal until the cutover.

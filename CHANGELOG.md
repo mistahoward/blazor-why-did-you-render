@@ -60,6 +60,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Unit tests now render real components through bUnit on net8.0, net9.0 and net10.0. They include a parity suite that runs each scenario on `ComponentBase` and on the tracked base class and expects the same result.
 -   Playwright tests check the new browser console output in real Chromium, for Interactive Server, WebAssembly and Auto: one console group per render, nothing from prerendering, and each browser seeing only its own session's renders.
 -   Playwright end-to-end tests run a test app in static, Interactive Server, Interactive WebAssembly and Auto render modes on every pull request. They cover clicks, a timer that re-renders every second (the scenario behind [#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)), batched `StateHasChanged` calls and parent re-renders. They fail on any page error, console error or library warning in the server log.
+-   The browser console script is written in TypeScript (`Scripts/whydidyourender.ts`). It's type-checked strictly and compiled by the normal `dotnet build`, so there's no separate npm step, and a type error fails the build. The package still ships the compiled JavaScript.
 
 ## [3.3.1] - 2026-11-29
 

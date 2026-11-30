@@ -35,8 +35,7 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 		Page = await _context.NewPageAsync();
 		Page.PageError += (_, error) => _pageErrors.Enqueue(error);
-		// Read everything synchronously: a message's arguments can't be read after the page navigates away.
-		Page.Console += (_, message) => _consoleMessages.Enqueue(new(message.Type, message.Text, message.Location));
+		Page.Console += (_, message) => _consoleMessages.Enqueue(ConsoleEntry.From(message));
 	}
 
 	public async ValueTask DisposeAsync()
@@ -103,12 +102,51 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 		category?.StartsWith(WhyDidYouRenderLogCategoryPrefix, StringComparison.Ordinal) == true
 		&& category != WhyDidYouRenderRenderCategory;
 
+	/// <summary>
+	/// Waits for the library's console group titled <paramref name="title"/> (such as "Counter render #2") and
+	/// everything logged inside it, up to its groupEnd.
+	/// </summary>
+	protected Task<ConsoleGroup> WaitForGroupAsync(string title) => WaitForGroupAsync(ConsoleMessages, title);
+
+	protected static async Task<ConsoleGroup> WaitForGroupAsync(IEnumerable<ConsoleEntry> messages, string title)
+	{
+		var deadline = DateTime.UtcNow.AddSeconds(15);
+		while (true)
+		{
+			var shown = await ShowAsync(messages);
+			var start = shown.FindIndex(m => IsGroup(m, title));
+			var end = start < 0 ? -1 : shown.FindIndex(start, m => m.Type == "endGroup");
+			if (end >= 0)
+				return new(shown[start].Text, shown[(start + 1)..end]);
+			if (DateTime.UtcNow > deadline)
+				Assert.Fail(
+					$"No complete console group \"{title}\" after 15 seconds. Saw:{Environment.NewLine}"
+						+ string.Join(Environment.NewLine, shown.Select(m => $"{m.Type}: {m.Text}"))
+				);
+			await Task.Delay(100, TestContext.Current.CancellationToken);
+		}
+	}
+
+	/// <summary>How many of the library's console groups are titled <paramref name="title"/>.</summary>
+	protected static async Task<int> CountGroupsAsync(IEnumerable<ConsoleEntry> messages, string title) =>
+		(await ShowAsync(messages)).Count(m => IsGroup(m, title));
+
+	/// <summary>Every message so far, as the browser's console shows it.</summary>
+	protected static async Task<List<ShownConsoleMessage>> ShowAsync(IEnumerable<ConsoleEntry> messages)
+	{
+		var shown = new List<ShownConsoleMessage>();
+		foreach (var message in messages.ToList())
+			shown.Add(new(message.Type, await message.ShownTextAsync(), message));
+		return shown;
+	}
+
+	private static bool IsGroup(ShownConsoleMessage message, string title) =>
+		message.Type == "startGroupCollapsed" && message.Text.StartsWith($"[WhyDidYouRender] {title} ", StringComparison.Ordinal);
+
 	private static string TracePath()
 	{
 		var testName = TestContext.Current.Test?.TestDisplayName ?? "unknown-test";
 		var safeName = string.Concat(testName.Select(c => char.IsLetterOrDigit(c) ? c : '-'));
 		return Path.Combine(AppContext.BaseDirectory, "playwright-traces", $"{safeName}.zip");
 	}
-
-	protected sealed record ConsoleEntry(string Type, string Text, string Location);
 }

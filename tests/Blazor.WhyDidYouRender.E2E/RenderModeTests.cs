@@ -3,9 +3,9 @@ using Microsoft.Playwright;
 namespace Blazor.WhyDidYouRender.E2E;
 
 /// <summary>
-/// Behavior checks in every render mode. They don't read the library's output yet; that comes with the
-/// v4 console contract. They prove tracked components still behave like ordinary ones, which guards the
-/// v4 cutover, where TrackedComponentBase takes over event handling and rendering.
+/// Behavior checks in every render mode: tracked components behave like ordinary ones, because
+/// TrackedComponentBase takes over event handling and rendering. BrowserConsoleContractTests checks what the
+/// library prints.
 /// </summary>
 public sealed class RenderModeTests(E2EAppFixture app) : E2ETest(app)
 {
@@ -31,17 +31,6 @@ public sealed class RenderModeTests(E2EAppFixture app) : E2ETest(app)
 		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("1");
 		await frame.GetByTestId("increment").ClickAsync();
 		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("2");
-		await AssertNoErrorsAsync();
-	}
-
-	[Theory]
-	[MemberData(nameof(InteractiveModes))]
-	public async Task Timer_keeps_ticking_for_ten_seconds(string mode)
-	{
-		// Issue #10: in Interactive Server, every timer-driven render logged a session error.
-		var frame = await OpenScenarioAsync(mode, "timer");
-
-		await Assertions.Expect(frame.GetByTestId("ticks")).ToHaveTextAsync("10", new() { Timeout = 20_000 });
 		await AssertNoErrorsAsync();
 	}
 

@@ -15,7 +15,9 @@ That's all. The test fixture hosts the app on Kestrel inside the test process, o
 - **One app, one browser.** `E2EAppFixture` starts the app and Chromium once for the whole run. Every test gets a fresh browser context, so cookies, storage and circuits never carry over. Tests run one at a time so their server logs don't mix.
 - **Every scenario in every render mode.** The app serves `/e2e/{mode}/{scenario}`, where mode is `static`, `server`, `wasm` or `auto`. Scenario components live in the `.Client` project so the same component runs in all four. Add a scenario there, then a `case` in `ScenarioHost.razor`.
 - **No clicking too early.** `OpenScenarioAsync` waits until the scenario's `data-interactive` attribute is `true`, then checks `data-renderer` is the renderer the mode asked for.
-- **Every test ends with `AssertNoErrorsAsync`.** It fails on uncaught page errors, console errors, Blazor's error UI, or anything at Warning or above from a `Blazor.WhyDidYouRender*` logger in the server log (captured with `FakeLogger`). `HarnessSelfTests` proves that log capture really sees the library's records.
+- **The console as people see it.** Playwright reports a console message's raw arguments, format string and styles included. `ConsoleEntry` reads the arguments as each message arrives and formats them the way the browser does (`%s` replaced, `%c` dropped), so the tests compare exactly what a developer sees. `WaitForGroupAsync` waits for a whole render group, up to its `groupEnd`.
+- **The output is pinned.** `BrowserConsoleContractTests` checks the exact wording, order and change table of each scenario's console groups. `docs/output.md` shows the same output to readers, so change both together.
+- **Every test ends with `AssertNoErrorsAsync`.** It fails on uncaught page errors, console errors, Blazor's error UI, or anything at Warning or above from the library's own `Blazor.WhyDidYouRender` log category in the server log (captured with `FakeLogger`). Render entries are left out, because an avoidable render logs as a warning on purpose. `HarnessSelfTests` proves that log capture really sees the library's records.
 
 ## When a test fails
 

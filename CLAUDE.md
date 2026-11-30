@@ -52,6 +52,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 - **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
   - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
   - Every test waits for `data-interactive="true"` before clicking, and ends with `AssertNoErrorsAsync`.
+  - `BrowserConsoleContractTests` pins the browser console output word for word, and `docs/output.md` shows the same output. Change the formatter, the script, the tests and the doc together.
   - New scenarios go in that app, never in the samples.
   - To look at the app yourself (the browser console, say), start the `e2e-app` config in `.claude/launch.json` with the browser pane's `preview_start`, then read the console with `read_console_messages`.
 - `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.

@@ -14,6 +14,15 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 4.0.0 is a rebuild, landing one pull request at a time. The full list of breaking changes, and what to do about each one, will be in the 4.0.0 migration guide.
 
+### Added
+
+-   `ComponentRenderTracker`, for components that can't inherit `TrackedComponentBase` because they already inherit a component library's base class. Create one in the constructor and call `OnSetParameters` from `SetParametersAsync`. It does nothing until the 4.0.0 setup that registers WhyDidYouRender's services lands.
+-   A new tracking engine, built alongside 3.x's and switched on at the 4.0.0 cutover:
+    -   **Every render, with nothing to remember.** It judges every render exactly when it happens, including renders after `await`s and from timers, and in components that override `OnAfterRender` without calling `base`.
+    -   **It sees base-class state.** It tracks private fields in intermediate base classes, and `[TrackState]` on computed properties.
+    -   **It names the cause.** It reports what caused each render: changed parameters (cascading ones included), the event handler by name, batched `StateHasChanged` calls, or an async lifecycle method.
+    -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see all the state involved. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of the fields it can't see into.
+
 ### Removed
 
 -   Public types that nothing in the library ever called: `AlertSeverity`, `AlertType`, `AttributeSummary`, `BenchmarkResults`, `ComponentKey`, `ComponentTrackingInfo`, `ComprehensiveStressTestResults`, `HealthSeverity`, `MemoryHealthStatus`, `MemoryInfo`, `MemoryManagementConfiguration`, `MemoryUsageResults`, `MemoryUsageStatistics`, `PerformanceAlert`, `PerformanceThresholds`, `SessionContext`, `StateChangeResult`, `StateTrackingStressTester`, `StressTestConfiguration`, `StressTestResult`, `TestComponent`, `ThreadSafeSnapshotEntry`, `ThreadSafeStateTracker`, `ThreadingConfiguration`, `ThreadingHealthSeverity`, `ThreadingHealthSeverityExtensions`, `ThreadingHealthStatus`, `ThreadingInfo`, `ThreadingStatistics`, and `TypeHelper.IsCollectionType`
@@ -34,6 +43,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   The Aspire dev host moved to Aspire 13.6.5 and OpenTelemetry 1.21.0 for security advisories in the versions it used. It isn't part of either package.
 -   Tests use bUnit, and tests that share process-wide state no longer run in parallel.
 -   `CLAUDE.md` describes how to work in the repo.
+-   Unit tests now render real components through bUnit on net8.0, net9.0 and net10.0. They include a parity suite that runs each scenario on `ComponentBase` and on the tracked base class and expects the same result.
 -   Playwright end-to-end tests run a test app in static, Interactive Server, Interactive WebAssembly and Auto render modes on every pull request. They cover clicks, a timer that re-renders every second (the scenario behind [#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)), batched `StateHasChanged` calls and parent re-renders. They fail on any page error, console error or library warning in the server log.
 
 ## [3.3.1] - 2026-11-29

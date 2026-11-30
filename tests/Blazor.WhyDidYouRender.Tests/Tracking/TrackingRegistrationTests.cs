@@ -49,7 +49,7 @@ public class TrackingRegistrationTests
 		services.AddWhyDidYouRenderTracking(null, null);
 		services.AddWhyDidYouRenderTracking(null, null);
 
-		Assert.Single(services, d => d.ServiceType == typeof(IRenderEventSink));
+		Assert.Equal(2, services.Count(d => d.ServiceType == typeof(IRenderEventSink)));
 		Assert.Single(services, d => d.ServiceType == typeof(RenderTrackingSession));
 		Assert.Single(services, d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(StartupValidation));
 	}

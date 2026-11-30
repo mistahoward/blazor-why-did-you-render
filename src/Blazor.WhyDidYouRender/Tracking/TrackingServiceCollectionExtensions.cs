@@ -34,6 +34,7 @@ internal static class TrackingServiceCollectionExtensions
 		services.TryAddScoped<IRenderTrackingContext>(provider => provider.GetRequiredService<RenderTrackingSession>());
 		services.TryAddScoped<IRenderTrackingSession>(provider => provider.GetRequiredService<RenderTrackingSession>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRenderEventSink, LoggerSink>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRenderEventSink, TelemetrySink>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupValidation>());
 		return services;
 	}

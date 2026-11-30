@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 
@@ -359,3 +362,186 @@ public class RenderTrackingSessionTests
 
 /// <summary>A session that only has an id, for sinks under test.</summary>
 internal sealed record FakeSession(string Id) : IRenderTrackingSession;
+
+public class TelemetryMetricsTests
+{
+	private static readonly TrackingOptions _metricsOn = TrackingOptions.From(
+		new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry },
+		false
+	);
+
+	[Fact]
+	public void Each_render_counts_once_with_fixed_tags()
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var renders = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.RendersInstrument
+		);
+		var sink = new TelemetrySink(meterFactory);
+
+		sink.Write(
+			Renders.Create(RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged, Renders.Event("Click")),
+			new FakeSession("s"),
+			_metricsOn
+		);
+
+		var measurement = Assert.Single(renders.GetMeasurementSnapshot());
+		Assert.Equal(1, measurement.Value);
+		Assert.Equal("Counter", measurement.Tags[WhyDidYouRenderTelemetry.ComponentTag]);
+		Assert.Equal("event", measurement.Tags[WhyDidYouRenderTelemetry.TriggerTag]);
+		Assert.Equal("avoidable", measurement.Tags[WhyDidYouRenderTelemetry.VerdictTag]);
+	}
+
+	[Theory]
+	[InlineData("FirstRender", false, 0, false, "first")]
+	[InlineData("Necessary", true, 0, false, "parameters")]
+	[InlineData("Necessary", false, 2, false, "state_has_changed")]
+	[InlineData("Undetermined", false, 0, true, "lifecycle")]
+	[InlineData("Undetermined", false, 0, false, "none")]
+	public void The_trigger_tag_takes_one_of_a_fixed_set(
+		string verdict,
+		bool parametersSet,
+		int stateHasChangedCalls,
+		bool lifecycle,
+		string expected
+	)
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var renders = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.RendersInstrument
+		);
+		var triggers = new RenderTriggers(parametersSet, [], [], stateHasChangedCalls, lifecycle);
+
+		new TelemetrySink(meterFactory).Write(
+			Renders.Create(Enum.Parse<RenderVerdict>(verdict), triggers: triggers),
+			new FakeSession("s"),
+			_metricsOn
+		);
+
+		Assert.Equal(expected, Assert.Single(renders.GetMeasurementSnapshot()).Tags[WhyDidYouRenderTelemetry.TriggerTag]);
+	}
+
+	[Fact]
+	public void Render_time_is_recorded_in_seconds()
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var durations = new MetricCollector<double>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.RenderDurationInstrument
+		);
+
+		new TelemetrySink(meterFactory).Write(Renders.Create(duration: TimeSpan.FromMilliseconds(250)), new FakeSession("s"), _metricsOn);
+
+		Assert.Equal(0.25, Assert.Single(durations.GetMeasurementSnapshot()).Value, 3);
+	}
+
+	[Fact]
+	public void The_sink_is_off_unless_OpenTelemetry_output_is_on()
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		var sink = new TelemetrySink(meterFactory);
+
+		Assert.False(sink.IsEnabled(TrackingOptions.From(new WhyDidYouRenderConfig(), false)));
+		Assert.True(sink.IsEnabled(_metricsOn));
+		// The 3.x switch still turns it on.
+		Assert.True(sink.IsEnabled(TrackingOptions.From(new WhyDidYouRenderConfig { EnableOpenTelemetry = true }, false)));
+		Assert.False(
+			sink.IsEnabled(
+				TrackingOptions.From(new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, EnableOtelMetrics = false }, false)
+			)
+		);
+	}
+
+	private static ServiceProvider CreateMeterFactory() => new ServiceCollection().AddMetrics().BuildServiceProvider();
+}
+
+internal static class MeterFactoryProviderExtensions
+{
+	public static System.Diagnostics.Metrics.IMeterFactory MeterFactory(this ServiceProvider provider) =>
+		provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>();
+}
+
+/// <summary>Span tests listen to every ActivitySource in the process, so they run on their own.</summary>
+[Collection(SharedGlobalStateCollection.Name)]
+public sealed class TelemetrySpanTests : IDisposable
+{
+	private readonly ConcurrentQueue<Activity> _spans = new();
+	private readonly ActivityListener _listener;
+	private readonly ServiceProvider _meters = new ServiceCollection().AddMetrics().BuildServiceProvider();
+
+	public TelemetrySpanTests()
+	{
+		_listener = new ActivityListener
+		{
+			ShouldListenTo = source => source.Name is WhyDidYouRenderTelemetry.ActivitySourceName or "Tests.Ambient",
+			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+			ActivityStopped = activity => _spans.Enqueue(activity),
+		};
+		ActivitySource.AddActivityListener(_listener);
+	}
+
+	public void Dispose()
+	{
+		_listener.Dispose();
+		_meters.Dispose();
+	}
+
+	[Fact]
+	public void No_spans_unless_asked_for()
+	{
+		Sink().Write(Renders.Create(), new FakeSession("s"), Options(TelemetrySpans.None));
+
+		Assert.Empty(RenderSpans());
+	}
+
+	[Fact]
+	public void Avoidable_mode_records_only_avoidable_renders()
+	{
+		var sink = Sink();
+
+		sink.Write(Renders.Create(), new FakeSession("s"), Options(TelemetrySpans.Avoidable));
+		sink.Write(
+			Renders.Create(RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged, Renders.Event("Click")),
+			new FakeSession("s"),
+			Options(TelemetrySpans.Avoidable)
+		);
+
+		var span = Assert.Single(RenderSpans());
+		Assert.Equal("avoidable", span.GetTagItem(WhyDidYouRenderTelemetry.VerdictTag));
+	}
+
+	[Fact]
+	public void A_span_is_its_own_trace_linked_to_what_was_running_and_leaves_that_alone()
+	{
+		using var ambientSource = new ActivitySource("Tests.Ambient");
+		using var ambient = ambientSource.StartActivity("circuit")!;
+		var render = Renders.Create(duration: TimeSpan.FromMilliseconds(5));
+
+		Sink().Write(render, new FakeSession("abc"), Options(TelemetrySpans.All));
+
+		var span = Assert.Single(RenderSpans());
+		Assert.Null(span.ParentId);
+		Assert.NotEqual(ambient.TraceId, span.TraceId);
+		Assert.Equal(ambient.Context, Assert.Single(span.Links).Context);
+		Assert.Equal(TimeSpan.FromMilliseconds(5), span.Duration);
+		Assert.Equal("abc", span.GetTagItem("whydidyourender.session"));
+		Assert.Same(ambient, Activity.Current);
+		Assert.Empty(ambient.TagObjects);
+	}
+
+	private TelemetrySink Sink() => new(_meters.MeterFactory());
+
+	private static TrackingOptions Options(TelemetrySpans spans) =>
+		TrackingOptions.From(new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, OpenTelemetrySpans = spans }, false);
+
+	private List<Activity> RenderSpans() => [.. _spans.Where(a => a.Source.Name == WhyDidYouRenderTelemetry.ActivitySourceName)];
+}

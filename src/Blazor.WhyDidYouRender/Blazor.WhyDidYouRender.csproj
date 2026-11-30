@@ -8,6 +8,10 @@
     <PackageTags>blazor;performance;debugging;monitoring;render;optimization;component;aspnetcore;dotnet;webassembly;wasm;server;ssr;cross-platform</PackageTags>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />
+  </ItemGroup>
+
   <!-- Versions live in Directory.Packages.props, one set per target framework. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components" />

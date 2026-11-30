@@ -35,6 +35,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 ## Layout
 
+- `src/Blazor.WhyDidYouRender/Tracking/` is the v4 tracking core: `ComponentRenderTracker` (one per component instance), `TrackedComponentBaseNext` (becomes `TrackedComponentBase` at the cutover), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
 - `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
 - **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
@@ -54,7 +55,8 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 - **Public API has XML docs.** `GenerateDocumentationFile` is on in `src/` and missing docs fail the build.
 - **Anything the library talks to** (JS interop, `ILogger`, OpenTelemetry) sits behind something a test can fake.
 - **v4 invariants**, checked in review:
-  - No static mutable state.
+  - No static mutable state, except caches of type metadata keyed weakly by `Type` (`TrackedFieldCatalog`, the per-type caches in `ValueComparer`), which Hot Reload clears.
+  - A render is only called avoidable when the tracker can see everything that could have changed. Anything it can't see into (a mutable object compared by reference, the same mutable parameter instance, a new `RenderFragment`) makes the verdict "can't tell", never "avoidable". The rules are in `ComponentRenderTracker.Judge`; keep them and their tests in step.
   - No global cache keyed by component: per-component state lives on the component's own tracker.
   - Tracking never throws into user code.
   - Off the renderer's thread, touch only `Interlocked` counters and flags.

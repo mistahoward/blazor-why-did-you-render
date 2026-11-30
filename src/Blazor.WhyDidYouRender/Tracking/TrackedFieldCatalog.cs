@@ -1,0 +1,361 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Runtime.CompilerServices;
+using Blazor.WhyDidYouRender.Attributes;
+using Microsoft.AspNetCore.Components;
+
+[assembly: MetadataUpdateHandler(typeof(Blazor.WhyDidYouRender.Tracking.TrackedFieldCatalog))]
+
+namespace Blazor.WhyDidYouRender.Tracking;
+
+/// <summary>Kinds of tracking failure, each reported at most once per component type.</summary>
+[Flags]
+internal enum TrackingFailure
+{
+	Setup = 1,
+	Parameters = 2,
+	State = 4,
+	Render = 8,
+	Event = 16,
+	Publish = 32,
+}
+
+/// <summary>
+/// A field or property that can hold a component's state. <c>DisplayName</c> is the name output shows
+/// (the property's name for an auto-property's backing field). <c>InheritanceDepth</c> is 0 for the
+/// component's own type, 1 for its base type, and so on.
+/// </summary>
+internal sealed record TrackedMember(
+	string DisplayName,
+	FieldInfo? Field,
+	PropertyInfo? Property,
+	Type ValueType,
+	Type DeclaringType,
+	int InheritanceDepth,
+	bool IsReadOnly,
+	TrackStateAttribute? Track,
+	IgnoreStateAttribute? Ignore
+)
+{
+	public object? Read(object component) => Field is not null ? Field.GetValue(component) : Property!.GetValue(component);
+}
+
+/// <summary>A <c>[Parameter]</c> or cascading parameter the component receives.</summary>
+internal sealed record ParameterMember(
+	string Name,
+	PropertyInfo Property,
+	bool IsCascading,
+	bool CapturesUnmatchedValues,
+	TrackStateAttribute? Track
+)
+{
+	public object? Read(object component) => Property.GetValue(component);
+}
+
+/// <summary>The members one component type tracks under one set of options, in the order they're compared.</summary>
+internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes, string[] unobservedFields)
+{
+	public static FieldPlan Empty { get; } = new([], [], []);
+
+	public TrackedMember[] Members { get; } = members;
+
+	public ComparisonMode[] Modes { get; } = modes;
+
+	/// <summary>
+	/// Members that could change without the tracker seeing it: mutable objects compared only by reference,
+	/// and members the options leave out. While there are any, an event can't be called avoidable.
+	/// </summary>
+	public string[] UnobservedFields { get; } = unobservedFields;
+
+	public bool IsEmpty => Members.Length == 0;
+}
+
+/// <summary>
+/// What one component type's state and parameters are, worked out once by reflection and kept for the
+/// type's lifetime. It doesn't depend on options: <see cref="GetPlan"/> applies them, and caches the
+/// result per options snapshot. Hot Reload clears the catalog, and trackers reset when it changes.
+/// </summary>
+internal sealed class TrackedFieldCatalog
+{
+	private const BindingFlags DeclaredInstanceMembers =
+		BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+	private static ConditionalWeakTable<Type, TrackedFieldCatalog> _catalogs = new();
+	private static int _generation;
+
+	private readonly ConditionalWeakTable<TrackingOptions, FieldPlan> _plansByOptions = new();
+	private readonly Dictionary<string, ParameterMember> _parametersByName;
+	private int _reportedFailures;
+
+	private TrackedFieldCatalog(Type componentType)
+	{
+		ComponentType = componentType;
+		FriendlyName = GetFriendlyName(componentType);
+		IgnoresStateTracking = componentType.GetCustomAttribute<IgnoreStateTrackingAttribute>(inherit: true) is not null;
+		StateOptions = componentType.GetCustomAttribute<StateTrackingOptionsAttribute>(inherit: true);
+
+		var hierarchy = GetComponentHierarchy(componentType);
+		Members = DiscoverMembers(hierarchy);
+		var parameters = DiscoverParameters(hierarchy);
+		_parametersByName = parameters.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+		UnmatchedValuesParameter = parameters.FirstOrDefault(p => p.CapturesUnmatchedValues);
+	}
+
+	/// <summary>Goes up by one each time Hot Reload changes code, so trackers know to drop their baselines.</summary>
+	public static int Generation => Volatile.Read(ref _generation);
+
+	public Type ComponentType { get; }
+
+	/// <summary>The type's name as output shows it, with generic arguments: <c>Grid&lt;Person&gt;</c>.</summary>
+	public string FriendlyName { get; }
+
+	public bool IgnoresStateTracking { get; }
+
+	public StateTrackingOptionsAttribute? StateOptions { get; }
+
+	/// <summary>Every member that could hold state, closest type first, before options are applied.</summary>
+	public IReadOnlyList<TrackedMember> Members { get; }
+
+	public IReadOnlyCollection<ParameterMember> Parameters => _parametersByName.Values;
+
+	public ParameterMember? UnmatchedValuesParameter { get; }
+
+	public static TrackedFieldCatalog For(Type componentType) =>
+		_catalogs.GetValue(componentType, static type => new TrackedFieldCatalog(type));
+
+	/// <summary>Called by .NET Hot Reload after it applies a code change.</summary>
+	internal static void ClearCache(Type[]? updatedTypes)
+	{
+		_ = updatedTypes;
+		Interlocked.Exchange(ref _catalogs, new ConditionalWeakTable<Type, TrackedFieldCatalog>());
+		Interlocked.Increment(ref _generation);
+	}
+
+	public bool TryGetParameter(string name, out ParameterMember parameter) => _parametersByName.TryGetValue(name, out parameter!);
+
+	/// <summary>Returns true the first time a kind of failure is reported for this type, and false after that.</summary>
+	public bool TryMarkFailureReported(TrackingFailure failure)
+	{
+		var previous = Interlocked.Or(ref _reportedFailures, (int)failure);
+		return (previous & (int)failure) == 0;
+	}
+
+	/// <summary>The members this type tracks under these options, worked out once per options snapshot.</summary>
+	public FieldPlan GetPlan(TrackingOptions options) => _plansByOptions.GetValue(options, BuildPlan);
+
+	private FieldPlan BuildPlan(TrackingOptions options)
+	{
+		var candidates = Members.Where(m => m.Ignore is null).ToList();
+		var isStateTrackingOff =
+			!options.EnableStateTracking
+			|| IgnoresStateTracking
+			|| StateOptions?.EnableStateTracking == false
+			|| !options.StateTrackedComponents.Allows(ComponentType);
+		if (isStateTrackingOff)
+			return candidates.Count == 0 ? FieldPlan.Empty : new FieldPlan([], [], [.. candidates.Select(m => m.DisplayName)]);
+
+		// [StateTrackingOptions] values win when the attribute is present: a bool attribute property can't say "not set".
+		var autoTrackFields = StateOptions?.AutoTrackSimpleTypes ?? options.AutoTrackFields;
+		var trackInheritedFields = StateOptions?.TrackInheritedFields ?? options.TrackInheritedFields;
+		var maxFields = StateOptions is { MaxFields: >= 0 } ? StateOptions.MaxFields : options.MaxTrackedFieldsPerComponent;
+
+		var explicitlyTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
+		var autoTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
+		foreach (var member in candidates)
+		{
+			if (member.Track is not null)
+			{
+				explicitlyTracked.Add((member, ModeFor(member.Track)));
+				continue;
+			}
+
+			var isInheritedAndExcluded = member.InheritanceDepth > 0 && !trackInheritedFields;
+			if (!autoTrackFields || member.IsReadOnly || isInheritedAndExcluded)
+				continue;
+
+			// Simple types compare by value. Anything else is tracked by reference: a new instance is a change.
+			var mode = ValueComparer.IsSimpleType(member.ValueType) ? ComparisonMode.Value : ComparisonMode.Reference;
+			autoTracked.Add((member, mode));
+		}
+
+		var kept = explicitlyTracked.Concat(autoTracked.Take(Math.Max(0, maxFields - explicitlyTracked.Count))).ToArray();
+		// Only a collection copy or an immutable type shows every change; same-instance changes inside anything else are invisible.
+		var fullyObserved = kept.Where(k => k.Mode == ComparisonMode.Collection || ValueComparer.IsImmutable(k.Member.ValueType))
+			.Select(k => k.Member)
+			.ToHashSet();
+		var unobserved = candidates
+			.Where(m => !fullyObserved.Contains(m) && !IsImmutableAndNeverReassigned(m))
+			.Select(m => m.DisplayName)
+			.ToArray();
+
+		return kept.Length == 0 && unobserved.Length == 0
+			? FieldPlan.Empty
+			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved);
+	}
+
+	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
+	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>
+		member.IsReadOnly && ValueComparer.IsImmutable(member.ValueType);
+
+	private static ComparisonMode ModeFor(TrackStateAttribute track) =>
+		track.MaxComparisonDepth == 0 ? ComparisonMode.Reference
+		: track.TrackCollectionContents ? ComparisonMode.Collection
+		: ComparisonMode.Value;
+
+	/// <summary>The component's own type, then each base type, stopping before <see cref="ComponentBase"/> and the library's own bases.</summary>
+	private static List<Type> GetComponentHierarchy(Type componentType)
+	{
+		var hierarchy = new List<Type>();
+		for (var type = componentType; type is not null && IsUserType(type); type = type.BaseType)
+			hierarchy.Add(type);
+		return hierarchy;
+	}
+
+	private static bool IsUserType(Type type) =>
+		type != typeof(object) && type.Assembly != typeof(ComponentBase).Assembly && type.Assembly != typeof(TrackedFieldCatalog).Assembly;
+
+	private static TrackedMember[] DiscoverMembers(List<Type> hierarchy)
+	{
+		var members = new List<TrackedMember>();
+		for (var depth = 0; depth < hierarchy.Count; depth++)
+		{
+			var type = hierarchy[depth];
+			foreach (var field in type.GetFields(DeclaredInstanceMembers))
+			{
+				var member = ToMember(type, depth, field);
+				if (member is not null)
+					members.Add(member);
+			}
+
+			// A [TrackState] property with no backing field (a computed one) is read through its getter.
+			foreach (var property in type.GetProperties(DeclaredInstanceMembers))
+			{
+				var isComputedAndTracked =
+					property.GetCustomAttribute<TrackStateAttribute>() is not null
+					&& property.GetIndexParameters().Length == 0
+					&& property.CanRead
+					&& type.GetField(BackingFieldName(property.Name), DeclaredInstanceMembers) is null;
+				if (isComputedAndTracked)
+					members.Add(
+						new(
+							property.Name,
+							null,
+							property,
+							property.PropertyType,
+							type,
+							depth,
+							false,
+							property.GetCustomAttribute<TrackStateAttribute>(),
+							null
+						)
+					);
+			}
+		}
+
+		return DisambiguateNames(members);
+	}
+
+	private static TrackedMember? ToMember(Type declaringType, int depth, FieldInfo field)
+	{
+		var isCompilerGenerated = field.Name.StartsWith('<');
+		if (!isCompilerGenerated)
+		{
+			return new(
+				field.Name,
+				field,
+				null,
+				field.FieldType,
+				declaringType,
+				depth,
+				field.IsInitOnly,
+				field.GetCustomAttribute<TrackStateAttribute>(),
+				field.GetCustomAttribute<IgnoreStateAttribute>()
+			);
+		}
+
+		// Auto-property backing fields are state like any other field, shown under the property's name.
+		// Parameters and injected services aren't state: parameters are diffed on their own.
+		var propertyName = TryGetBackingFieldPropertyName(field.Name);
+		var property = propertyName is null ? null : declaringType.GetProperty(propertyName, DeclaredInstanceMembers);
+		var isState = property is not null && !IsParameter(property) && property.GetCustomAttribute<InjectAttribute>() is null;
+		return isState
+			? new(
+				property!.Name,
+				field,
+				null,
+				field.FieldType,
+				declaringType,
+				depth,
+				field.IsInitOnly,
+				property.GetCustomAttribute<TrackStateAttribute>() ?? field.GetCustomAttribute<TrackStateAttribute>(),
+				property.GetCustomAttribute<IgnoreStateAttribute>() ?? field.GetCustomAttribute<IgnoreStateAttribute>()
+			)
+			: null;
+	}
+
+	private static TrackedMember[] DisambiguateNames(List<TrackedMember> members)
+	{
+		var duplicates = members.GroupBy(m => m.DisplayName).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+		return
+		[
+			.. members.Select(m =>
+				duplicates.Contains(m.DisplayName) && m.InheritanceDepth > 0
+					? m with
+					{
+						DisplayName = $"{m.DeclaringType.Name}.{m.DisplayName}",
+					}
+					: m
+			),
+		];
+	}
+
+	private static List<ParameterMember> DiscoverParameters(List<Type> hierarchy)
+	{
+		var parameters = new List<ParameterMember>();
+		foreach (var type in hierarchy)
+		{
+			foreach (var property in type.GetProperties(DeclaredInstanceMembers))
+			{
+				var parameter = property.GetCustomAttribute<ParameterAttribute>();
+				var isCascading = property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
+				var isAlreadyFound = parameters.Exists(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
+				if ((parameter is not null || isCascading) && !isAlreadyFound)
+					parameters.Add(
+						new(
+							property.Name,
+							property,
+							isCascading,
+							parameter?.CaptureUnmatchedValues == true,
+							property.GetCustomAttribute<TrackStateAttribute>()
+						)
+					);
+			}
+		}
+
+		return parameters;
+	}
+
+	private static bool IsParameter(PropertyInfo property) =>
+		property.GetCustomAttribute<ParameterAttribute>() is not null
+		|| property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
+
+	private static string BackingFieldName(string propertyName) => $"<{propertyName}>k__BackingField";
+
+	private static string? TryGetBackingFieldPropertyName(string fieldName)
+	{
+		const string suffix = ">k__BackingField";
+		var isBackingField = fieldName.Length > suffix.Length + 1 && fieldName.EndsWith(suffix, StringComparison.Ordinal);
+		return isBackingField ? fieldName[1..^suffix.Length] : null;
+	}
+
+	private static string GetFriendlyName(Type type)
+	{
+		if (!type.IsGenericType)
+			return type.Name;
+
+		var name = type.Name;
+		var backtick = name.IndexOf('`', StringComparison.Ordinal);
+		var baseName = backtick < 0 ? name : name[..backtick];
+		return $"{baseName}<{string.Join(", ", type.GetGenericArguments().Select(GetFriendlyName))}>";
+	}
+}

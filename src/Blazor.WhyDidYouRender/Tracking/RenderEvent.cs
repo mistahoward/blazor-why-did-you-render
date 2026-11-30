@@ -95,4 +95,11 @@ internal sealed record RenderEvent(
 	bool IsFrequent,
 	string? RendererName,
 	DateTimeOffset Timestamp
-);
+)
+{
+	/// <summary>
+	/// Whether the renderer was interactive (net9+; null before). JavaScript can't be called from a static or
+	/// prerendered render, so the browser console skips those.
+	/// </summary>
+	public bool? IsInteractive { get; init; }
+}

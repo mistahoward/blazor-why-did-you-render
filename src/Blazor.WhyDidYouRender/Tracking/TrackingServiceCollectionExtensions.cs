@@ -35,6 +35,8 @@ internal static class TrackingServiceCollectionExtensions
 		services.TryAddScoped<IRenderTrackingSession>(provider => provider.GetRequiredService<RenderTrackingSession>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRenderEventSink, LoggerSink>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRenderEventSink, TelemetrySink>());
+		// Scoped: each circuit, request or app talks to its own browser through its own IJSRuntime.
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IRenderEventSink, BrowserConsoleSink>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupValidation>());
 		return services;
 	}

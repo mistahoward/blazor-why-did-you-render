@@ -1,4 +1,5 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<!-- The Razor SDK ships wwwroot/whydidyourender.js as a static web asset, served at _content/Blazor.WhyDidYouRender/. -->
+<Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
     <PackageId>Blazor.WhyDidYouRender</PackageId>
@@ -7,6 +8,10 @@
     <Summary>Cross-platform performance monitoring and debugging tool for Blazor Server, WebAssembly, and SSR applications.</Summary>
     <PackageTags>blazor;performance;debugging;monitoring;render;optimization;component;aspnetcore;dotnet;webassembly;wasm;server;ssr;cross-platform</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />

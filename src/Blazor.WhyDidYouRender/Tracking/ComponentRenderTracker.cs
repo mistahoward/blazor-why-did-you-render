@@ -427,21 +427,21 @@ public sealed class ComponentRenderTracker
 		}
 	}
 
-	/// <summary>Which renderer drew the component (net9+). Extra detail only: if it can't be read, the event just goes without it.</summary>
-	private string? RendererName()
+	/// <summary>Which renderer drew the component, and whether it's interactive (net9+). Extra detail only: if it can't be read, the event just goes without it.</summary>
+	private (string? Name, bool? IsInteractive) RendererInfo()
 	{
 #if NET9_0_OR_GREATER
 		try
 		{
 			var renderHandle = ComponentInternals.RenderHandle(_component);
-			return renderHandle.IsInitialized ? renderHandle.RendererInfo.Name : null;
+			return renderHandle.IsInitialized ? (renderHandle.RendererInfo.Name, renderHandle.RendererInfo.IsInteractive) : (null, null);
 		}
 		catch (Exception)
 		{
-			return null;
+			return (null, null);
 		}
 #else
-		return null;
+		return (null, null);
 #endif
 	}
 
@@ -456,8 +456,10 @@ public sealed class ComponentRenderTracker
 		bool IsFrequent
 	)
 	{
-		public RenderEvent ToEvent(TimeSpan? duration) =>
-			new(
+		public RenderEvent ToEvent(TimeSpan? duration)
+		{
+			var renderer = Tracker.RendererInfo();
+			return new(
 				Tracker._componentType,
 				Tracker._catalog.FriendlyName,
 				Tracker._renderCount,
@@ -470,8 +472,12 @@ public sealed class ComponentRenderTracker
 				duration,
 				RendersInLastSecond,
 				IsFrequent,
-				Tracker.RendererName(),
+				renderer.Name,
 				DateTimeOffset.UtcNow
-			);
+			)
+			{
+				IsInteractive = renderer.IsInteractive,
+			};
+		}
 	}
 }

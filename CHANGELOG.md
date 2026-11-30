@@ -12,7 +12,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
-4.0.0 is a rebuild, landing one pull request at a time. The full list of breaking changes, and what to do about each one, will be in the 4.0.0 migration guide.
+4.0.0 is a rebuild, landing one pull request at a time. The [migration guide](docs/migrating-to-v4.md) lists every breaking change and what to do about it; it's finished for the release.
 
 ### Added
 
@@ -39,6 +39,15 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   **It names the cause.** It reports what caused each render: changed parameters (cascading ones included), the event handler by name, batched `StateHasChanged` calls, or an async lifecycle method.
     -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see all the state involved. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of the fields it can't see into.
 
+### Changed
+
+-   **`AddWhyDidYouRender` is the whole setup,** on Server, WebAssembly, static SSR and MAUI Hybrid. The `Initialize...` calls (`InitializeSSRServices`, `InitializeAsync`, `InitializeServerAsync`, `InitializeWasmAsync`, `InitializeWhyDidYouRenderAsync`) still compile but do nothing, and are marked obsolete. Delete them.
+-   **`AddWhyDidYouRender(IConfiguration? configuration = null)` is now two overloads,** `AddWhyDidYouRender()` and `AddWhyDidYouRender(IConfiguration)`. Source that calls either form still compiles. On Server, settings read from configuration follow it when it reloads.
+-   **A child that its parent renders again with the same values is now avoidable.** 3.x called it necessary. 4.0 says so when it can see every parameter, and "can't tell" when it can't.
+-   **Output names changed.** Renders log under `Blazor.WhyDidYouRender.Renders`, not `Blazor.WhyDidYouRender.Logging.ServerWhyDidYouRenderLogger`. The `wdyrl.*` instruments are now `blazor.whydidyourender.renders` (tagged with the verdict, which replaces `wdyrl.rerenders.unnecessary`) and `blazor.whydidyourender.render.duration`, in seconds. The meter and activity source keep their names. The [migration guide](docs/migrating-to-v4.md#output-names-and-formats-changed) has the full table.
+-   `AddWhyDidYouRenderAspire` turns on OpenTelemetry output with metrics, plus a span for every render (`OpenTelemetrySpans.All`), as it did in 3.x.
+-   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
+
 ### Deprecated
 
 -   **3.x settings that 4.0 doesn't use** still load, but do nothing and are marked obsolete: `EnableOtelLogs`, `IncludeSessionInfo`, `LogOnlyWhenParametersChange`, `HighlightUnnecessaryRerenders`, `LogStateChanges`, `LogDetailedStateChanges`, `MaxStateComparisonDepth`, `EnableCollectionContentTracking`, `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents`, `MinimumLogLevel`, `EnableStructuredLogging`, `EnableCorrelationIds`, `ComponentWhitelist`, `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode`, `TrackDuringPrerendering`, `TrackDuringHydration`, `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes`, `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes`, `AutoDetectEnvironment` and `ForceHostingModel`. If any is set, startup logs one warning naming them. The [migration guide](docs/migrating-to-v4.md#settings-that-do-nothing) says what to use instead. They're removed in 5.0, with `BlazorHostingModel` and `Logging.LogLevel`.
@@ -59,13 +68,6 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   **No more frozen circuits.** 3.x's error tracker looped forever, on the render thread, once it had seen 1,000 errors.
 -   **No more background loops piling up.** Every `InitializeServerAsync` call started another endless cleanup loop. 4.0 has none.
 -   **Server apps no longer start up as WebAssembly.** 3.x guessed the hosting model at startup and could guess wrong in Production. 4.0 doesn't need to know it.
-
-### Changed
-
--   **`AddWhyDidYouRender` is the whole setup,** on Server, WebAssembly, static SSR and MAUI Hybrid. The `Initialize...` calls (`InitializeSSRServices`, `InitializeAsync`, `InitializeServerAsync`, `InitializeWasmAsync`, `InitializeWhyDidYouRenderAsync`) still compile but do nothing, and are marked obsolete. Delete them.
--   **`AddWhyDidYouRender(IConfiguration? configuration = null)` is now two overloads,** `AddWhyDidYouRender()` and `AddWhyDidYouRender(IConfiguration)`. Source that calls either form still compiles. On Server, settings read from configuration follow it when it reloads.
--   `AddWhyDidYouRenderAspire` turns on OpenTelemetry output with metrics, plus a span for every render (`OpenTelemetrySpans.All`), as it did in 3.x.
--   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
 
 ### Repository
 

@@ -34,6 +34,28 @@ Code that used `RenderTrackerService` no longer compiles. A component that can't
 v3's `AddWhyDidYouRender` called `AddHttpContextAccessor()`. 4.0 doesn't use `HttpContext` at all. If your app
 relied on the library registering it, add `builder.Services.AddHttpContextAccessor()` yourself.
 
+## A parent re-rendering a child with the same values is avoidable now
+
+3.x called a child's render necessary whenever its parent's render caused it, as long as no parameter value
+changed. That's exactly the render `ShouldRender` exists to skip, so 4.0 calls it avoidable when it can see every
+parameter, and says so: "the parent re-rendered and passed the same values". Expect more avoidable renders than
+3.x reported. When a parameter is a mutable object or a `RenderFragment`, 4.0 says "can't tell" instead.
+
+## Output names and formats changed
+
+| What | 3.x | 4.0 |
+| --- | --- | --- |
+| Log category for renders | `Blazor.WhyDidYouRender.Logging.ServerWhyDidYouRenderLogger` | `Blazor.WhyDidYouRender.Renders` |
+| Log category for the library's own problems | the same as renders | `Blazor.WhyDidYouRender` |
+| Render counter | `wdyrl.renders` | `blazor.whydidyourender.renders`, tagged with the verdict |
+| Unnecessary render counter | `wdyrl.rerenders.unnecessary` | none: filter `blazor.whydidyourender.renders` on `whydidyourender.verdict` = `avoidable` |
+| Render time | `wdyrl.render.duration.ms`, in milliseconds | `blazor.whydidyourender.render.duration`, in seconds |
+| Spans | one per render, on whatever trace was running | opt-in through `OpenTelemetrySpans`, each its own trace linked to the one that was running |
+| Log activities (`WhyDidYouRender.Debug` and so on) | one per library log message | none: the library logs through `ILogger` |
+
+The meter and activity source are still called `Blazor.WhyDidYouRender`, so the OpenTelemetry registration doesn't
+change. The log line wording and the browser console layout are new too; [output.md](output.md) shows both.
+
 ## Settings that do nothing
 
 These 3.x settings still load from code and configuration files, but 4.0 doesn't read them. If any of them is

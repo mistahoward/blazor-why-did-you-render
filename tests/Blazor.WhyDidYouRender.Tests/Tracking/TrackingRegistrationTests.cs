@@ -1,0 +1,254 @@
+using System.Text;
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
+
+namespace Blazor.WhyDidYouRender.Tests.Tracking;
+
+public class TrackingRegistrationTests
+{
+	[Fact]
+	public void Each_scope_gets_its_own_session_and_a_scope_shares_one()
+	{
+		using var provider = BuildProvider();
+		using var first = provider.CreateScope();
+		using var second = provider.CreateScope();
+
+		var firstSession = first.ServiceProvider.GetRequiredService<IRenderTrackingSession>();
+		var firstContext = first.ServiceProvider.GetRequiredService<IRenderTrackingContext>();
+		var secondSession = second.ServiceProvider.GetRequiredService<IRenderTrackingSession>();
+
+		Assert.Same(firstSession, firstContext);
+		Assert.NotEqual(firstSession.Id, secondSession.Id);
+		Assert.Matches("^[0-9a-f]{8}$", firstSession.Id);
+	}
+
+	[Fact]
+	public void The_tracker_treats_a_root_provider_that_refuses_scoped_services_as_unregistered()
+	{
+		// HtmlRenderer on app.Services renders from the root provider, which can't hand out a scoped session.
+		using var provider = BuildProvider(validateScopes: true);
+		Assert.Throws<InvalidOperationException>(() => provider.GetService<IRenderTrackingContext>());
+
+		var tracker = ComponentRenderTracker.Attach(new EmptyComponent());
+		tracker.OnSetParameters(ParameterView.Empty, provider);
+	}
+
+	[Fact]
+	public void Registering_twice_adds_each_service_once()
+	{
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRenderTracking(null, null);
+		services.AddWhyDidYouRenderTracking(null, null);
+
+		Assert.Single(services, d => d.ServiceType == typeof(IRenderEventSink));
+		Assert.Single(services, d => d.ServiceType == typeof(RenderTrackingSession));
+		Assert.Single(services, d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(StartupValidation));
+	}
+
+	[Fact]
+	public void Options_bind_from_a_configuration_section_and_the_configure_action_wins()
+	{
+		var configuration = new ConfigurationBuilder()
+			.AddJsonStream(
+				new MemoryStream(Encoding.UTF8.GetBytes("""{ "Enabled": false, "Verbosity": "Verbose", "ExcludeComponents": ["Grid*"] }"""))
+			)
+			.Build();
+		using var provider = BuildProvider(configure: c => c.Enabled = true, configuration: configuration);
+
+		var options = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>().Current;
+
+		Assert.True(options.Enabled);
+		Assert.Equal(TrackingVerbosity.Verbose, options.Verbosity);
+		Assert.False(options.Components.Allows(typeof(GridWidget)));
+	}
+
+	[Fact]
+	public async Task A_click_flows_from_the_tracker_through_the_session_to_ILogger()
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		bunit.Services.AddWhyDidYouRenderTracking(null, null);
+		var cut = bunit.Render<Counter>();
+
+		cut.Find("button").Click();
+
+		var logs = bunit.Services.GetFakeLogCollector().GetSnapshot().Where(r => r.Category == LogCategories.Renders).ToList();
+		Assert.Equal(2, logs.Count);
+		var click = logs[^1];
+		Assert.Equal(LogLevel.Information, click.Level);
+		Assert.Contains("Counter render #2: necessary — _count changed [event: Increment]", click.Message);
+		var session = await cut.InvokeAsync(() => bunit.Services.GetRequiredService<IRenderTrackingSession>());
+		Assert.Contains($"[session {session.Id}]", click.Message);
+	}
+
+	private static ServiceProvider BuildProvider(
+		bool validateScopes = false,
+		Action<WhyDidYouRenderConfig>? configure = null,
+		IConfiguration? configuration = null
+	)
+	{
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRenderTracking(configure, configuration);
+		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = validateScopes });
+	}
+
+	private sealed class GridWidget;
+
+	private sealed class EmptyComponent : ComponentBase;
+
+	private sealed class Counter : TrackedComponentBaseNext
+	{
+		private int _count;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, Increment));
+			builder.AddContent(2, _count);
+			builder.CloseElement();
+		}
+
+		private void Increment() => _count++;
+	}
+}
+
+public class OptionsHolderTests
+{
+	[Fact]
+	public void Invalid_settings_at_startup_turn_tracking_off_and_say_why()
+	{
+		var (holder, logs, _) = CreateHolder(new WhyDidYouRenderConfig { MaxTrackedFieldsPerComponent = -1 });
+
+		Assert.False(holder.Current.Enabled);
+		var error = Assert.Single(logs.GetSnapshot(), r => r.Level == LogLevel.Error);
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", error.Message);
+	}
+
+	[Fact]
+	public void An_invalid_reload_keeps_the_last_good_settings()
+	{
+		var (holder, logs, monitor) = CreateHolder(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose });
+		var before = holder.Current;
+
+		monitor.Change(new WhyDidYouRenderConfig { FrequentRerenderThreshold = double.NaN });
+
+		Assert.Same(before, holder.Current);
+		Assert.Contains(logs.GetSnapshot(), r => r.Level == LogLevel.Warning && r.Message.Contains("kept the previous settings"));
+	}
+
+	[Fact]
+	public void A_valid_reload_replaces_the_snapshot()
+	{
+		var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig());
+
+		monitor.Change(new WhyDidYouRenderConfig { Enabled = false });
+
+		Assert.False(holder.Current.Enabled);
+	}
+
+	[Fact]
+	public void Questionable_settings_are_logged_as_warnings_and_still_used()
+	{
+		var (holder, logs, _) = CreateHolder(new WhyDidYouRenderConfig { Output = TrackingOutput.None });
+
+		Assert.True(holder.Current.Enabled);
+		Assert.Contains(logs.GetSnapshot(), r => r.Level == LogLevel.Warning && r.Message.Contains("nothing is written anywhere"));
+	}
+
+	[Theory]
+	[InlineData(-1, 10, 5.0)]
+	[InlineData(50, -1, 5.0)]
+	[InlineData(50, 10, -0.5)]
+	[InlineData(50, 10, double.PositiveInfinity)]
+	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold)
+	{
+		var config = new WhyDidYouRenderConfig
+		{
+			MaxTrackedFieldsPerComponent = maxFields,
+			MaxParameterChangesToLog = maxChanges,
+			FrequentRerenderThreshold = threshold,
+		};
+
+		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+	}
+
+	[Fact]
+	public void An_undefined_span_setting_is_an_error()
+	{
+		var config = new WhyDidYouRenderConfig { OpenTelemetrySpans = (TelemetrySpans)42 };
+
+		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+	}
+
+	[Fact]
+	public void The_defaults_are_valid_with_no_warnings()
+	{
+		var validation = WhyDidYouRenderConfigValidator.Validate(new WhyDidYouRenderConfig());
+
+		Assert.True(validation.IsValid);
+		Assert.Empty(validation.Warnings);
+	}
+
+	[Fact]
+	public async Task Startup_validation_stops_a_hosted_app_with_invalid_settings()
+	{
+		var monitor = new TestOptionsMonitor(new WhyDidYouRenderConfig { FrequentRerenderThreshold = -1 });
+
+		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => new StartupValidation(monitor).StartAsync(default));
+
+		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
+	}
+
+	[Fact]
+	public async Task Startup_validation_passes_valid_settings()
+	{
+		await new StartupValidation(new TestOptionsMonitor(new WhyDidYouRenderConfig())).StartAsync(default);
+	}
+
+	private static (WhyDidYouRenderOptionsHolder Holder, FakeLogCollector Logs, TestOptionsMonitor Monitor) CreateHolder(
+		WhyDidYouRenderConfig config
+	)
+	{
+		var logs = new FakeLogCollector();
+		var monitor = new TestOptionsMonitor(config);
+		var holder = new WhyDidYouRenderOptionsHolder(monitor, new LoggerFactory([new FakeLoggerProvider(logs)]));
+		return (holder, logs, monitor);
+	}
+}
+
+/// <summary>An options monitor tests can push new values through, as a configuration reload would.</summary>
+internal sealed class TestOptionsMonitor(WhyDidYouRenderConfig initial) : IOptionsMonitor<WhyDidYouRenderConfig>
+{
+	private readonly List<Action<WhyDidYouRenderConfig, string?>> _listeners = [];
+
+	public WhyDidYouRenderConfig CurrentValue { get; private set; } = initial;
+
+	public WhyDidYouRenderConfig Get(string? name) => CurrentValue;
+
+	public IDisposable OnChange(Action<WhyDidYouRenderConfig, string?> listener)
+	{
+		_listeners.Add(listener);
+		return new Subscription(() => _listeners.Remove(listener));
+	}
+
+	public void Change(WhyDidYouRenderConfig config)
+	{
+		CurrentValue = config;
+		foreach (var listener in _listeners.ToList())
+			listener(config, Options.DefaultName);
+	}
+
+	private sealed class Subscription(Action unsubscribe) : IDisposable
+	{
+		public void Dispose() => unsubscribe();
+	}
+}

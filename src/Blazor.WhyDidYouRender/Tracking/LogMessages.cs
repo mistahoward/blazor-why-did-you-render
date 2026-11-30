@@ -1,0 +1,65 @@
+using Microsoft.Extensions.Logging;
+
+namespace Blazor.WhyDidYouRender.Tracking;
+
+/// <summary>The two <c>ILogger</c> categories the library writes to, so apps can set their levels separately.</summary>
+internal static class LogCategories
+{
+	/// <summary>One entry per tracked render: Information, or Warning for avoidable and frequent renders.</summary>
+	public const string Renders = "Blazor.WhyDidYouRender.Renders";
+
+	/// <summary>The library's own problems: configuration, tracking failures, an output that stopped working.</summary>
+	public const string Library = "Blazor.WhyDidYouRender";
+}
+
+/// <summary>
+/// Every message the library logs, source-generated so arguments are only formatted when the level is on.
+/// Event ids are stable: 1xxx for the library itself, 2xxx for renders.
+/// </summary>
+internal static partial class LogMessages
+{
+	[LoggerMessage(EventId = 1000, Level = LogLevel.Debug, Message = "WhyDidYouRender session {SessionId} started.")]
+	public static partial void SessionStarted(ILogger logger, string sessionId);
+
+	[LoggerMessage(
+		EventId = 1100,
+		Level = LogLevel.Warning,
+		Message = "WhyDidYouRender stopped tracking an instance of {Component} after a {Failure} failure. Other components are still tracked."
+	)]
+	public static partial void TrackingFailed(ILogger logger, string component, TrackingFailure failure, Exception exception);
+
+	[LoggerMessage(
+		EventId = 1101,
+		Level = LogLevel.Warning,
+		Message = "WhyDidYouRender's {Output} output failed and is off for session {SessionId}. Other outputs keep working."
+	)]
+	public static partial void OutputFailed(ILogger logger, string output, string sessionId, Exception exception);
+
+	[LoggerMessage(
+		EventId = 1200,
+		Level = LogLevel.Error,
+		Message = "WhyDidYouRender's configuration is invalid, so tracking is off: {Errors}"
+	)]
+	public static partial void ConfigurationInvalidAtStartup(ILogger logger, string errors);
+
+	[LoggerMessage(
+		EventId = 1201,
+		Level = LogLevel.Warning,
+		Message = "WhyDidYouRender's reloaded configuration is invalid, so it kept the previous settings: {Errors}"
+	)]
+	public static partial void ConfigurationInvalidOnReload(ILogger logger, string errors);
+
+	[LoggerMessage(EventId = 1202, Level = LogLevel.Warning, Message = "WhyDidYouRender configuration: {Warning}")]
+	public static partial void ConfigurationWarning(ILogger logger, string warning);
+
+	[LoggerMessage(EventId = 2000, Message = "{Component} render #{RenderNumber}: {Verdict}{Details} [session {SessionId}]")]
+	public static partial void Render(
+		ILogger logger,
+		LogLevel level,
+		string component,
+		int renderNumber,
+		string verdict,
+		string details,
+		string sessionId
+	);
+}

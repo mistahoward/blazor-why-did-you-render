@@ -8,6 +8,9 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// </summary>
 internal sealed class TrackingOptions
 {
+	/// <summary>Tracking switched off, for when the configuration can't be used.</summary>
+	public static TrackingOptions Disabled { get; } = new() { Enabled = false };
+
 	public bool Enabled { get; init; } = true;
 
 	public bool TrackParameterChanges { get; init; } = true;
@@ -31,8 +34,34 @@ internal sealed class TrackingOptions
 
 	public ComponentFilter StateTrackedComponents { get; init; } = ComponentFilter.All;
 
-	public static TrackingOptions From(WhyDidYouRenderConfig config) =>
-		new()
+	public TrackingVerbosity Verbosity { get; init; } = TrackingVerbosity.Normal;
+
+	/// <summary>How many parameter and state changes output lists per render before it says "and N more".</summary>
+	public int MaxChangesListed { get; init; } = 10;
+
+	/// <summary>Write renders through <c>ILogger</c>.</summary>
+	public bool WritesToLogger { get; init; } = true;
+
+	public bool WritesToBrowserConsole { get; init; }
+
+	public bool WritesTelemetryMetrics { get; init; }
+
+	public TelemetrySpans TelemetrySpans { get; init; } = TelemetrySpans.None;
+
+	public static TrackingOptions From(WhyDidYouRenderConfig config) => From(config, OperatingSystem.IsBrowser());
+
+	/// <param name="config">The configuration to take a snapshot of.</param>
+	/// <param name="isBrowser">Whether this is running in WebAssembly, where <c>ILogger</c> already writes to the browser console.</param>
+	public static TrackingOptions From(WhyDidYouRenderConfig config, bool isBrowser)
+	{
+		var writesToBrowserConsole = config.Output.HasFlag(TrackingOutput.BrowserConsole);
+		var writesTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.EnableOpenTelemetry;
+
+		// In WebAssembly, ILogger output lands in the browser console too, so with both on every render would
+		// show twice. In MAUI, ILogger goes to the IDE's output window instead, so both stay on there.
+		var isLoggerDuplicateOfBrowserConsole = isBrowser && writesToBrowserConsole;
+
+		return new()
 		{
 			Enabled = config.Enabled,
 			TrackParameterChanges = config.TrackParameterChanges,
@@ -54,5 +83,12 @@ internal sealed class TrackingOptions
 				config.ExcludeFromStateTracking,
 				namePatternsMatchFullNames: true
 			),
+			Verbosity = config.Verbosity,
+			MaxChangesListed = config.MaxParameterChangesToLog,
+			WritesToLogger = config.Output.HasFlag(TrackingOutput.Console) && !isLoggerDuplicateOfBrowserConsole,
+			WritesToBrowserConsole = writesToBrowserConsole,
+			WritesTelemetryMetrics = writesTelemetry && config.EnableOtelMetrics,
+			TelemetrySpans = writesTelemetry ? config.OpenTelemetrySpans : TelemetrySpans.None,
 		};
+	}
 }

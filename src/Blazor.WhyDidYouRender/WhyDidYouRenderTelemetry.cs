@@ -1,0 +1,33 @@
+namespace Blazor.WhyDidYouRender;
+
+/// <summary>
+/// The names WhyDidYouRender's OpenTelemetry output uses. Add the source and meter to your OpenTelemetry
+/// setup: <c>.AddSource(WhyDidYouRenderTelemetry.ActivitySourceName)</c> for spans and
+/// <c>.AddMeter(WhyDidYouRenderTelemetry.MeterName)</c> for metrics.
+/// </summary>
+public static class WhyDidYouRenderTelemetry
+{
+	/// <summary>The <see cref="System.Diagnostics.ActivitySource"/> name for render spans.</summary>
+	public const string ActivitySourceName = "Blazor.WhyDidYouRender";
+
+	/// <summary>The <see cref="System.Diagnostics.Metrics.Meter"/> name for render metrics.</summary>
+	public const string MeterName = "Blazor.WhyDidYouRender";
+
+	/// <summary>Counter of tracked renders, tagged with <see cref="ComponentTag"/>, <see cref="TriggerTag"/> and <see cref="VerdictTag"/>.</summary>
+	public const string RendersInstrument = "blazor.whydidyourender.renders";
+
+	/// <summary>Histogram of how long each render's <c>BuildRenderTree</c> took, in seconds, with the same tags.</summary>
+	public const string RenderDurationInstrument = "blazor.whydidyourender.render.duration";
+
+	/// <summary>The span name for a render.</summary>
+	public const string RenderSpanName = "WhyDidYouRender.Render";
+
+	/// <summary>The component's type name, with generic arguments.</summary>
+	public const string ComponentTag = "blazor.component";
+
+	/// <summary>What asked for the render: first, parameters, event, state_has_changed, lifecycle or none.</summary>
+	public const string TriggerTag = "whydidyourender.trigger";
+
+	/// <summary>The render's verdict: first_render, necessary, avoidable or undetermined.</summary>
+	public const string VerdictTag = "whydidyourender.verdict";
+}

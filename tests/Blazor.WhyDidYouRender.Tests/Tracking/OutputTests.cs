@@ -184,7 +184,26 @@ public class RenderEventFormatterTests
 		Assert.EndsWith("…", formatted);
 	}
 
+	[Fact]
+	public void Immutable_types_without_their_own_ToString_print_their_short_type_name()
+	{
+		Assert.Equal("(Settings)", RenderEventFormatter.FormatValue(new Settings("dark")));
+		Assert.Equal("(Size)", RenderEventFormatter.FormatValue(new Size(1, 2)));
+	}
+
 	private sealed record Point(int X, int Y);
+
+	private sealed class Settings(string theme)
+	{
+		public string Theme { get; } = theme;
+	}
+
+	private readonly struct Size(int width, int height)
+	{
+		public int Width { get; } = width;
+
+		public int Height { get; } = height;
+	}
 }
 
 public class LoggerSinkTests

@@ -20,6 +20,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   `AddWhyDidYouRender(IConfiguration, Action<WhyDidYouRenderConfig>)`, which reads settings from configuration and then lets code adjust them.
 -   New output:
     -   **One log line per render** through `ILogger`, saying whether the render was needed, why, and what asked for it: `Counter render #2: necessary — _count changed [event: Increment] (0.4 ms) [session 1a2b3c4d]`. Avoidable and frequent renders log as warnings, the rest as information.
+    -   **Readable values.** Simple values and records print as themselves, collections as their size, and other objects as their short type name, never a fully qualified one.
     -   **Two log categories,** so you can set their levels separately: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own problems. Event ids are stable.
     -   **One session per user.** Each circuit, SSR request, WebAssembly app or MAUI WebView gets its own short session id, and `IRenderTrackingSession` lets you show it.
     -   **Browser console output that works.** Each render shows in the user's own browser console as one collapsed group: a color-coded title with the verdict and timing, then what changed, what asked for the render, a table of the changes, a tip and the session.

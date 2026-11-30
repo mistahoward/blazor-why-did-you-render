@@ -31,7 +31,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 ```
 
 - **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
-- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, and packs the two libraries. It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`.
+- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`.
 
 ## Layout
 

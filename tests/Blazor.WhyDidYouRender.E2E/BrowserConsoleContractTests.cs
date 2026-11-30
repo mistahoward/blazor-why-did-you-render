@@ -109,12 +109,13 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await OpenScenarioAsync("static", "counter");
 		await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-		Assert.Contains(
-			App.ServerLogs.GetSnapshot(),
-			r =>
-				r.Category == WhyDidYouRenderRenderCategory
-				&& r.Message.StartsWith("Counter render #1: first render", StringComparison.Ordinal)
-		);
+		if (App.CanReadServerLogs)
+			Assert.Contains(
+				App.ServerLogs.GetSnapshot(),
+				r =>
+					r.Category == WhyDidYouRenderRenderCategory
+					&& r.Message.StartsWith("Counter render #1: first render", StringComparison.Ordinal)
+			);
 		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Text.Contains("[WhyDidYouRender]"));
 		await AssertNoErrorsAsync();
 	}
@@ -132,14 +133,17 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		Assert.StartsWith("[WhyDidYouRender] Counter render #1 first render", firstRender.Title);
 		Assert.Equal("the baseline later renders are compared with", firstRender.Body[0].Text);
 		Assert.Equal($"session {session}", firstRender.Body[^1].Text.Split(" · ")[0]);
-		var prerender = Assert.Single(
-			App.ServerLogs.GetSnapshot(),
-			r =>
-				r.Category == WhyDidYouRenderRenderCategory
-				&& r.Message.StartsWith("Counter render #1: first render", StringComparison.Ordinal)
-				&& !r.Message.Contains($"[session {session}]")
-		);
-		Assert.Matches(@"\[session [0-9a-f]{8}\]$", prerender.Message);
+		if (App.CanReadServerLogs)
+		{
+			var prerender = Assert.Single(
+				App.ServerLogs.GetSnapshot(),
+				r =>
+					r.Category == WhyDidYouRenderRenderCategory
+					&& r.Message.StartsWith("Counter render #1: first render", StringComparison.Ordinal)
+					&& !r.Message.Contains($"[session {session}]")
+			);
+			Assert.Matches(@"\[session [0-9a-f]{8}\]$", prerender.Message);
+		}
 		await AssertNoErrorsAsync();
 	}
 

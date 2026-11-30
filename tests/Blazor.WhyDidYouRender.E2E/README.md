@@ -10,6 +10,30 @@ dotnet test tests\Blazor.WhyDidYouRender.E2E
 
 That's all. The test fixture hosts the app on Kestrel inside the test process, on a random port, and installs the Chromium build Playwright needs the first time (into `%LOCALAPPDATA%\ms-playwright`, shared with any other Playwright project on the machine). A full run takes about a minute.
 
+### Against a published build
+
+CI also runs them against a published build of the app, whose WebAssembly client is trimmed the way apps ship it. To do the same locally, publish and start the app in one Command Prompt:
+
+```cmd
+dotnet publish tests\Blazor.WhyDidYouRender.E2E.App -c Release -o %TEMP%\e2e-app
+```
+
+```cmd
+start "e2e-app" /D "%TEMP%\e2e-app" dotnet Blazor.WhyDidYouRender.E2E.App.dll --urls http://127.0.0.1:5280
+```
+
+Then point the tests at it with `E2E_APP_URL`:
+
+```cmd
+set E2E_APP_URL=http://127.0.0.1:5280
+```
+
+```cmd
+dotnet test tests\Blazor.WhyDidYouRender.E2E -c Release
+```
+
+The tests can't read that app's log from another process, so `AssertNoErrorsAsync` skips its server-log check and `HarnessSelfTests` is skipped. Look in the app's window for `warn: Blazor.WhyDidYouRender[...]` lines instead; CI does that with `grep`. Close the window to stop the app, and run `set E2E_APP_URL=` to go back to the in-process app.
+
 ## How they work
 
 - **One app, one browser.** `E2EAppFixture` starts the app and Chromium once for the whole run. Every test gets a fresh browser context, so cookies, storage and circuits never carry over. Tests run one at a time so their server logs don't mix.

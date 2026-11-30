@@ -75,7 +75,7 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	/// <summary>
 	/// Every test ends here: no uncaught page errors, no console errors, Blazor's error UI never shown,
-	/// and nothing at Warning or above from the library in the server log.
+	/// and nothing at Warning or above from the library in the server log, when the log can be read.
 	/// </summary>
 	protected async Task AssertNoErrorsAsync()
 	{
@@ -86,6 +86,8 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 		var consoleErrors = _consoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
 		Assert.Empty(consoleErrors);
 
+		if (!App.CanReadServerLogs)
+			return;
 		var libraryProblems = App
 			.ServerLogs.GetSnapshot()
 			.Where(r => r.Level >= LogLevel.Warning && IsLibraryProblem(r.Category))

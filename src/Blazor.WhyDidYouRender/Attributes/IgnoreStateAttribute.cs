@@ -59,29 +59,4 @@ public sealed class IgnoreStateAttribute : Attribute
 	{
 		Reason = reason;
 	}
-
-	/// <summary>
-	/// Gets a formatted description of why this field is ignored, suitable for logging.
-	/// </summary>
-	/// <returns>A formatted string describing the exclusion reason.</returns>
-	internal string GetFormattedReason()
-	{
-		if (string.IsNullOrWhiteSpace(Reason))
-			return "Field explicitly excluded from state tracking";
-
-		return $"Field excluded from state tracking: {Reason}";
-	}
-
-	/// <summary>
-	/// Determines if this exclusion should be applied in the given context.
-	/// </summary>
-	/// <param name="isInheritedField">True if the field is inherited from a base class.</param>
-	/// <returns>True if the field should be excluded from tracking.</returns>
-	internal bool ShouldApplyExclusion(bool isInheritedField)
-	{
-		if (!isInheritedField)
-			return true;
-
-		return ApplyToInheritedClasses;
-	}
 }

@@ -1,3 +1,4 @@
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -208,7 +209,7 @@ public class ParameterVerdictTests
 		public void Save() => Saves++;
 	}
 
-	private sealed class SettingsChild : TrackedComponentBaseNext
+	private sealed class SettingsChild : TrackedComponentBase
 	{
 		[Parameter]
 		public Settings Settings { get; set; } = default!;
@@ -216,7 +217,7 @@ public class ParameterVerdictTests
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Settings.Level);
 	}
 
-	private sealed class MutableChild : TrackedComponentBaseNext
+	private sealed class MutableChild : TrackedComponentBase
 	{
 		[Parameter]
 		public MutableSettings Settings { get; set; } = default!;
@@ -224,7 +225,7 @@ public class ParameterVerdictTests
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Settings.Level);
 	}
 
-	private sealed class FragmentChild : TrackedComponentBaseNext
+	private sealed class FragmentChild : TrackedComponentBase
 	{
 		[Parameter]
 		public RenderFragment? ChildContent { get; set; }
@@ -232,7 +233,7 @@ public class ParameterVerdictTests
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, ChildContent);
 	}
 
-	private sealed class CallbackChild : TrackedComponentBaseNext
+	private sealed class CallbackChild : TrackedComponentBase
 	{
 		[Parameter]
 		public EventCallback OnSave { get; set; }
@@ -240,7 +241,7 @@ public class ParameterVerdictTests
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, "child");
 	}
 
-	private sealed class CascadeChild : TrackedComponentBaseNext
+	private sealed class CascadeChild : TrackedComponentBase
 	{
 		[CascadingParameter]
 		public string? Theme { get; set; }
@@ -248,7 +249,7 @@ public class ParameterVerdictTests
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Theme);
 	}
 
-	private sealed class SplattingChild : TrackedComponentBaseNext
+	private sealed class SplattingChild : TrackedComponentBase
 	{
 		[Parameter(CaptureUnmatchedValues = true)]
 		public IReadOnlyDictionary<string, object>? Attributes { get; set; }
@@ -261,7 +262,7 @@ public class ParameterVerdictTests
 		}
 	}
 
-	private sealed class ListChild : TrackedComponentBaseNext
+	private sealed class ListChild : TrackedComponentBase
 	{
 		[Parameter]
 		[Blazor.WhyDidYouRender.Attributes.TrackState(TrackCollectionContents = true)]

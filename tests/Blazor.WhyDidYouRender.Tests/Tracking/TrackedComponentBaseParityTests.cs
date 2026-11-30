@@ -1,3 +1,4 @@
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -7,10 +8,10 @@ using Microsoft.AspNetCore.Components.Web;
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
 /// <summary>
-/// TrackedComponentBaseNext re-implements ComponentBase's event handling and parameter entry point. A
+/// TrackedComponentBase re-implements ComponentBase's event handling and parameter entry point. A
 /// tracked component must behave exactly like an untracked one: these run the same component both ways.
 /// </summary>
-public class TrackedComponentBaseNextParityTests
+public class TrackedComponentBaseParityTests
 {
 	public static TheoryData<bool> TrackedOrNot => [true, false];
 
@@ -171,7 +172,7 @@ public class TrackedComponentBaseNextParityTests
 		void CancelAsyncWork();
 	}
 
-	/// <summary>The same probe twice: once on ComponentBase, once on TrackedComponentBaseNext.</summary>
+	/// <summary>The same probe twice: once on ComponentBase, once on TrackedComponentBase.</summary>
 	private abstract class ProbeLogic
 	{
 		private TaskCompletionSource? _asyncWork;
@@ -216,7 +217,7 @@ public class TrackedComponentBaseNextParityTests
 
 	private sealed class Logic : ProbeLogic;
 
-	private sealed class TrackedProbe : TrackedComponentBaseNext, IProbe
+	private sealed class TrackedProbe : TrackedComponentBase, IProbe
 	{
 		private readonly Logic _logic = new();
 
@@ -258,7 +259,7 @@ public class TrackedComponentBaseNextParityTests
 		}
 	}
 
-	private sealed class SelfAssigningComponent : TrackedComponentBaseNext
+	private sealed class SelfAssigningComponent : TrackedComponentBase
 	{
 		[Parameter]
 		public int Count { get; set; }

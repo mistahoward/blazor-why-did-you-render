@@ -62,30 +62,4 @@ public sealed class IgnoreStateTrackingAttribute : Attribute
 	{
 		Reason = reason;
 	}
-
-	/// <summary>
-	/// Gets a formatted description of why state tracking is disabled, suitable for logging.
-	/// </summary>
-	/// <returns>A formatted string describing the exclusion reason.</returns>
-	internal string GetFormattedReason()
-	{
-		if (string.IsNullOrWhiteSpace(Reason))
-			return "Component explicitly excluded from state tracking";
-
-		return $"Component excluded from state tracking: {Reason}";
-	}
-
-	/// <summary>
-	/// Determines if state tracking should be disabled for the given component type.
-	/// </summary>
-	/// <param name="componentType">The component type to check.</param>
-	/// <param name="isInheritedAttribute">True if this attribute is inherited from a base class.</param>
-	/// <returns>True if state tracking should be disabled.</returns>
-	internal bool ShouldDisableStateTracking(Type componentType, bool isInheritedAttribute)
-	{
-		if (!isInheritedAttribute)
-			return true;
-
-		return ApplyToInheritedClasses;
-	}
 }

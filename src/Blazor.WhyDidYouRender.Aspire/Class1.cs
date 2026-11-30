@@ -23,9 +23,9 @@ public static class AspireExtensions
 			services,
 			c =>
 			{
-				c.EnableOpenTelemetry = true;
-				c.EnableOtelTraces = true;
+				c.Output |= TrackingOutput.OpenTelemetry;
 				c.EnableOtelMetrics = true;
+				c.OpenTelemetrySpans = TelemetrySpans.All;
 				configure?.Invoke(c);
 			}
 		);

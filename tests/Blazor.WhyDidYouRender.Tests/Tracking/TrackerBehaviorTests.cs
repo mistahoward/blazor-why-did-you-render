@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -190,10 +191,12 @@ public class TrackerBehaviorTests
 	}
 #endif
 
-	[Fact]
-	public void A_tracked_component_can_be_collected_after_disposal()
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_tracked_component_can_be_collected_after_disposal(bool trackingEnabled)
 	{
-		var reference = RenderAndDispose();
+		var reference = RenderAndDispose(trackingEnabled);
 
 		for (var i = 0; i < 3 && reference.IsAlive; i++)
 		{
@@ -205,9 +208,9 @@ public class TrackerBehaviorTests
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static WeakReference RenderAndDispose()
+	private static WeakReference RenderAndDispose(bool trackingEnabled)
 	{
-		var (bunit, _) = RecordingTrackingContext.Create();
+		var (bunit, _) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = trackingEnabled });
 		var cut = bunit.Render<NoBaseCalls>();
 		cut.Find("button").Click();
 		var reference = new WeakReference(cut.Instance);
@@ -215,7 +218,7 @@ public class TrackerBehaviorTests
 		return reference;
 	}
 
-	private sealed class NoBaseCalls : TrackedComponentBaseNext
+	private sealed class NoBaseCalls : TrackedComponentBase
 	{
 		private int _clicks;
 
@@ -236,7 +239,7 @@ public class TrackerBehaviorTests
 		}
 	}
 
-	private abstract class PopupComponentBase : TrackedComponentBaseNext
+	private abstract class PopupComponentBase : TrackedComponentBase
 	{
 		private bool _isOpen;
 
@@ -295,7 +298,7 @@ public class TrackerBehaviorTests
 		}
 	}
 
-	private sealed class BrokenGetter : TrackedComponentBaseNext
+	private sealed class BrokenGetter : TrackedComponentBase
 	{
 		private int _clicks;
 
@@ -329,7 +332,7 @@ public class TrackerHotReloadTests
 		Assert.Equal(RenderVerdict.FirstRender, tracking.LastFor<Reloaded>().Verdict);
 	}
 
-	private sealed class Reloaded : TrackedComponentBaseNext
+	private sealed class Reloaded : TrackedComponentBase
 	{
 		private int _count = 1;
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using Blazor.WhyDidYouRender.Helpers;
 
 namespace Blazor.WhyDidYouRender.Attributes;
 
@@ -81,41 +80,5 @@ public sealed class TrackStateAttribute : Attribute
 	public TrackStateAttribute(string description)
 	{
 		Description = description;
-	}
-
-	/// <summary>
-	/// Validates the attribute configuration and returns any validation errors.
-	/// </summary>
-	/// <returns>An array of validation error messages, empty if configuration is valid.</returns>
-	internal string[] Validate()
-	{
-		List<string> errors = [];
-
-		if (MaxComparisonDepth < 0)
-			errors.Add("MaxComparisonDepth cannot be negative");
-
-		if (MaxComparisonDepth > 10)
-			errors.Add("MaxComparisonDepth should not exceed 10 to avoid performance issues");
-
-		if (UseCustomComparer && MaxComparisonDepth == 0)
-			errors.Add("MaxComparisonDepth must be greater than 0 when UseCustomComparer is true");
-
-		return [.. errors];
-	}
-
-	/// <summary>
-	/// Determines if this attribute configuration is suitable for the given field type.
-	/// </summary>
-	/// <param name="fieldType">The type of the field this attribute is applied to.</param>
-	/// <returns>True if the configuration is appropriate for the field type.</returns>
-	internal bool IsValidForType(Type fieldType)
-	{
-		if (TypeHelper.IsSimpleValueType(fieldType))
-			return false;
-
-		if (TrackCollectionContents && !typeof(IEnumerable).IsAssignableFrom(fieldType))
-			return false;
-
-		return true;
 	}
 }

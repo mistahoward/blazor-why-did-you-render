@@ -1,84 +1,76 @@
-using Blazor.WhyDidYouRender.Core;
+using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
 
 namespace Blazor.WhyDidYouRender.Components;
 
 /// <summary>
-/// Base class for Blazor components that automatically tracks and logs render events for diagnostics.
-/// Inherit from this class to enable WhyDidYouRender-style tracking of lifecycle and manual renders.
+/// A <see cref="ComponentBase"/> whose renders are tracked: each render is reported with what asked for it,
+/// what changed, and whether it could have been skipped. Inherit from it instead of <see cref="ComponentBase"/>.
 /// </summary>
-public abstract class TrackedComponentBase : ComponentBase
+/// <remarks>
+/// Tracking hooks Blazor where derived code can't bypass it (the render delegate,
+/// <see cref="IComponent.SetParametersAsync"/> and <see cref="IHandleEvent"/>), so overrides don't have to call
+/// base methods. Components that already inherit from another base class can host a
+/// <see cref="ComponentRenderTracker"/> themselves instead.
+/// </remarks>
+public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleEvent
 {
-	/// <summary>
-	/// The service responsible for tracking and logging render events.
-	/// </summary>
-	private readonly RenderTrackerService _tracker = RenderTrackerService.Instance;
+	private readonly ComponentRenderTracker _tracker;
 
-	/// <summary>
-	/// Tracks the number of StateHasChanged calls between actual renders.
-	/// Used to detect when Blazor batches multiple StateHasChanged calls into a single render.
-	/// </summary>
-	private int _stateHasChangedCallCount;
+	/// <summary>Attaches this component's tracker.</summary>
+	protected TrackedComponentBase() => _tracker = ComponentRenderTracker.Attach(this);
 
-	/// <summary>
-	/// Called when the component is initialized.
-	/// Tracks the initialization event for diagnostics.
-	/// </summary>
-	protected override void OnInitialized()
+	[Inject]
+	private IServiceProvider WhyDidYouRenderServiceProvider { get; set; } = default!;
+
+	// ComponentBase implements IComponent explicitly. Re-implementing only SetParametersAsync leaves Attach
+	// mapped to ComponentBase's own implementation.
+	Task IComponent.SetParametersAsync(ParameterView parameters)
 	{
-		if (_tracker.IsEnabled)
-		{
-			_tracker.StartRenderTiming(this);
-			_tracker.Track(this, "OnInitialized");
-		}
+		_tracker.OnSetParameters(parameters, WhyDidYouRenderServiceProvider);
+		var lifecycle = SetParametersAsync(parameters);
+		_tracker.OnLifecycleTask(lifecycle);
+		return lifecycle;
+	}
 
-		base.OnInitialized();
+	// The same steps as ComponentBase's own IHandleEvent: run the handler, render, and render again once an
+	// async handler finishes. It calls base.StateHasChanged so these renders aren't counted as explicit calls.
+	Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem callback, object? arg)
+	{
+		_tracker.OnEvent(callback, arg, isAfterAwait: false);
+		var task = callback.InvokeAsync(arg);
+		var shouldAwaitTask = task.Status != TaskStatus.RanToCompletion && task.Status != TaskStatus.Canceled;
+
+		base.StateHasChanged();
+
+		return shouldAwaitTask ? RenderWhenHandlerCompletesAsync(task, callback, arg) : Task.CompletedTask;
 	}
 
 	/// <summary>
-	/// Called when the component receives parameters from its parent.
-	/// Tracks the parameter set event for diagnostics.
-	/// </summary>
-	protected override void OnParametersSet()
-	{
-		if (_tracker.IsEnabled)
-			_tracker.Track(this, "OnParametersSet");
-
-		base.OnParametersSet();
-	}
-
-	/// <summary>
-	/// Called after the component has rendered.
-	/// Tracks the after render event for diagnostics, including whether this is the first render.
-	/// Reports batching information if multiple StateHasChanged calls were coalesced into this render.
-	/// </summary>
-	/// <param name="firstRender">True if this is the first time the component has rendered; otherwise, false.</param>
-	protected override void OnAfterRender(bool firstRender)
-	{
-		if (_tracker.IsEnabled)
-		{
-			var stateHasChangedCalls = _stateHasChangedCallCount;
-			_stateHasChangedCallCount = 0;
-
-			_tracker.Track(this, "OnAfterRender", firstRender, stateHasChangedCalls);
-		}
-
-		base.OnAfterRender(firstRender);
-	}
-
-	/// <summary>
-	/// Called to manually trigger a re-render of the component.
-	/// Tracks manual render triggers for diagnostics and counts calls for batching detection.
+	/// Asks Blazor to render the component, as <see cref="ComponentBase.StateHasChanged"/> does, and counts the
+	/// request so the render can say what asked for it.
 	/// </summary>
 	protected new void StateHasChanged()
 	{
-		if (_tracker.IsEnabled)
+		_tracker.OnStateHasChanged();
+		base.StateHasChanged();
+	}
+
+	private async Task RenderWhenHandlerCompletesAsync(Task task, EventCallbackWorkItem callback, object? arg)
+	{
+		try
 		{
-			_stateHasChangedCallCount++;
-			_tracker.StartRenderTiming(this);
-			_tracker.Track(this, "StateHasChanged");
+			await task;
+		}
+		catch
+		{
+			// Same as ComponentBase: a cancelled handler doesn't render; any other exception goes to the renderer.
+			if (task.IsCanceled)
+				return;
+			throw;
 		}
 
+		_tracker.OnEvent(callback, arg, isAfterAwait: true);
 		base.StateHasChanged();
 	}
 }

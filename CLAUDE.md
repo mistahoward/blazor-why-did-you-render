@@ -5,7 +5,7 @@
 ## Where things stand (Jay, 2026-11-29)
 
 - **4.0.0 is a rebuild, one PR per step.** The approved plan is `C:\Users\Alex\.claude\plans\so-this-tool-was-zany-wind-of-e914f3fc-c59b-4e2c-b39a-1eafcf0c365c.md`, outside the repo. Read the step you're on before starting it.
-- **Don't extend the v3 pipeline.** `RenderTrackerService`, `UnnecessaryRerenderDetector`, `Core/StateTracking/**`, `Logging/**`, `Services/**` and `Abstractions/**` are all deleted at the cutover (step 7). Until then, fix them only to keep `main` green. New code goes in `Blazor.WhyDidYouRender.Tracking`, side by side, and the cutover switches over to it in one PR.
+- **v3's pipeline is gone** since step 7 (the cutover). What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
 - **The top-level docs describe v3, and much of what they say is wrong.** Don't trust them for behavior: read the code. They're rewritten in step 11.
 
 ## Working the way Jay wants
@@ -35,8 +35,8 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 ## Layout
 
-- `src/Blazor.WhyDidYouRender/Tracking/` is the v4 tracking core: `ComponentRenderTracker` (one per component instance), `TrackedComponentBaseNext` (becomes `TrackedComponentBase` at the cutover), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
-- **The v4 output path,** also in `Tracking/`:
+- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
+- **The output path,** also in `Tracking/`:
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.
   - `LoggerSink` and `TelemetrySink` are the logger and OpenTelemetry outputs.
@@ -45,7 +45,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
     - **The script only draws.** All wording comes from `RenderEventFormatter`, and its interfaces mirror the records in `BrowserConsoleSink.cs`, so change both together.
     - **Text from .NET goes in as `%s` arguments,** never as the format string.
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
-  - `TrackingServiceCollectionExtensions.AddWhyDidYouRenderTracking` registers all of it. It's internal until the cutover.
+- `Extensions/ServiceCollectionExtensions.AddWhyDidYouRender` registers all of it, and is the whole setup: no `Initialize...` calls on any hosting model.
 - **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
 - `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.

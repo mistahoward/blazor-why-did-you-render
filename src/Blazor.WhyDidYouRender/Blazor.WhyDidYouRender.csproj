@@ -20,9 +20,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />
-    <!-- The E2E app registers the v4 services before the cutover makes that public. Removed at the cutover. -->
-    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.E2E.App" />
-    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.E2E.App.Client" />
   </ItemGroup>
 
   <!--
@@ -90,9 +87,5 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <!-- Removed at the v4 cutover (step 7), together with the HttpContext session code. -->
-    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" />
-    <PackageReference Include="Microsoft.AspNetCore.Http.Extensions" />
-    <PackageReference Include="Microsoft.AspNetCore.Http" />
   </ItemGroup>
 </Project>

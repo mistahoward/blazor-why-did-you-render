@@ -36,6 +36,13 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 ## Layout
 
 - `src/Blazor.WhyDidYouRender/Tracking/` is the v4 tracking core: `ComponentRenderTracker` (one per component instance), `TrackedComponentBaseNext` (becomes `TrackedComponentBase` at the cutover), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
+- **The v4 output path,** also in `Tracking/`:
+  - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
+  - `RenderEventFormatter` holds all the wording.
+  - `LoggerSink` and `TelemetrySink` are the logger and OpenTelemetry outputs.
+  - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
+  - `TrackingServiceCollectionExtensions.AddWhyDidYouRenderTracking` registers all of it. It's internal until the cutover.
+- **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
 - `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
 - **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.

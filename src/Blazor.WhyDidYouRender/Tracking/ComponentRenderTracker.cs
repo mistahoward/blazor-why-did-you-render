@@ -130,22 +130,11 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
-	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread: called from anywhere but
-	/// the component's renderer thread, it reports a warning once per component, because Blazor throws there, or
-	/// quietly ignores the call when a render is already queued.
+	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread. Called from anywhere but the
+	/// component's renderer thread, it isn't counted: Blazor throws there, or ignores the call when a render is
+	/// already queued, so it asks for nothing. It's reported instead, once per component.
 	/// </summary>
-	public void OnStateHasChanged()
-	{
-		Interlocked.Increment(ref _stateHasChangedCalls);
-		if (Volatile.Read(ref _context) is null)
-			return;
-
-		var isOnRendererThread = IsOnRendererThread(out var dispatcher);
-		if (isOnRendererThread == false)
-			WarnAboutRendererThread(dispatcher);
-		else if (_invokeAsyncDepth > 0)
-			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
-	}
+	public void OnStateHasChanged() => RecordStateHasChanged(isIntentional: false);
 
 	/// <summary>Whether WhyDidYouRender's services were found, so there's a point in marking <c>InvokeAsync</c> work.</summary>
 	internal bool IsConnected => Volatile.Read(ref _context) is not null;
@@ -172,10 +161,24 @@ public sealed class ComponentRenderTracker
 	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
 	/// avoidable. Call it just before <c>StateHasChanged</c>. Safe to call from any thread.
 	/// </summary>
-	public void OnStateHasChangedIntentionally()
+	public void OnStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
+
+	private void RecordStateHasChanged(bool isIntentional)
 	{
-		Interlocked.Exchange(ref _isIntentional, 1);
-		OnStateHasChanged();
+		Dispatcher? dispatcher = null;
+		var isConnected = Volatile.Read(ref _context) is not null;
+		var isOffRendererThread = isConnected && IsOnRendererThread(out dispatcher) == false;
+		if (isOffRendererThread)
+		{
+			WarnAboutRendererThread(dispatcher);
+			return;
+		}
+
+		if (isIntentional)
+			Interlocked.Exchange(ref _isIntentional, 1);
+		Interlocked.Increment(ref _stateHasChangedCalls);
+		if (isConnected && _invokeAsyncDepth > 0)
+			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
 	}
 
 	/// <summary>

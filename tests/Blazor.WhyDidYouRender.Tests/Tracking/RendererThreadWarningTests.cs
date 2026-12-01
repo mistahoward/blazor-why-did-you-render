@@ -56,6 +56,22 @@ public class RendererThreadWarningTests
 	}
 
 	[Fact]
+	public async Task A_background_call_asks_for_nothing_so_the_next_render_does_not_count_it()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Clock>();
+
+		await Task.Run(cut.Instance.TickWithoutInvokeAsync);
+		await Task.Run(cut.Instance.TickIntentionallyWithoutInvokeAsync);
+		cut.Find("#direct").Click();
+
+		var render = tracking.EventsFor<Clock>()[^1];
+		Assert.Equal(1, render.Triggers.StateHasChangedCalls);
+		Assert.False(render.Triggers.IsIntentional);
+	}
+
+	[Fact]
 	public async Task Calls_on_the_renderer_thread_are_never_reported()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
@@ -110,6 +126,18 @@ public class RendererThreadWarningTests
 			try
 			{
 				StateHasChanged();
+			}
+			catch (InvalidOperationException)
+			{
+				Interlocked.Increment(ref _failures);
+			}
+		}
+
+		public void TickIntentionallyWithoutInvokeAsync()
+		{
+			try
+			{
+				StateHasChangedIntentionally();
 			}
 			catch (InvalidOperationException)
 			{

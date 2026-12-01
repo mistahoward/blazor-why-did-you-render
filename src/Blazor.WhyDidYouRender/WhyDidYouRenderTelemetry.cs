@@ -25,7 +25,7 @@ public static class WhyDidYouRenderTelemetry
 	/// <summary>The component's type name, with generic arguments.</summary>
 	public const string ComponentTag = "blazor.component";
 
-	/// <summary>What asked for the render: first, parameters, event, state_has_changed, lifecycle or none.</summary>
+	/// <summary>What asked for the render: first, intentional, event, state_has_changed, parameters, lifecycle or none.</summary>
 	public const string TriggerTag = "whydidyourender.trigger";
 
 	/// <summary>The render's verdict: first_render, necessary, avoidable or undetermined.</summary>

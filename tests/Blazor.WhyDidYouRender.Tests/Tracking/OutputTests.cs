@@ -66,6 +66,20 @@ public class RenderEventFormatterTests
 	}
 
 	[Fact]
+	public void An_intentional_render_says_it_was_marked_and_is_not_judged()
+	{
+		var triggers = new RenderTriggers(false, [], [], 1, false) { IsIntentional = true };
+
+		var view = RenderEventFormatter.Format(Renders.Create(RenderVerdict.Necessary, RenderReason.Intentional, triggers), _normal);
+
+		Assert.Equal("necessary", view.Verdict);
+		Assert.Equal("asked for with StateHasChangedIntentionally, so it isn't judged", view.Headline);
+		Assert.Equal(["StateHasChanged", "marked intentional"], view.Triggers);
+		Assert.Null(view.Tip);
+		Assert.Equal(RenderSeverity.Info, view.Severity);
+	}
+
+	[Fact]
 	public void Batched_StateHasChanged_calls_read_as_one_render()
 	{
 		var view = RenderEventFormatter.Format(Renders.Create(triggers: Renders.Event("Click", stateHasChangedCalls: 3)), _normal);
@@ -412,6 +426,23 @@ public class TelemetryMetricsTests
 		Assert.Equal("Counter", measurement.Tags[WhyDidYouRenderTelemetry.ComponentTag]);
 		Assert.Equal("event", measurement.Tags[WhyDidYouRenderTelemetry.TriggerTag]);
 		Assert.Equal("avoidable", measurement.Tags[WhyDidYouRenderTelemetry.VerdictTag]);
+	}
+
+	[Fact]
+	public void An_intentional_render_has_its_own_trigger_tag()
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var renders = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.RendersInstrument
+		);
+		var triggers = new RenderTriggers(false, [], ["Click"], 1, false) { IsIntentional = true };
+
+		new TelemetrySink(meterFactory).Write(Renders.Create(triggers: triggers), new FakeSession("s"), _metricsOn);
+
+		Assert.Equal("intentional", Assert.Single(renders.GetMeasurementSnapshot()).Tags[WhyDidYouRenderTelemetry.TriggerTag]);
 	}
 
 	[Theory]

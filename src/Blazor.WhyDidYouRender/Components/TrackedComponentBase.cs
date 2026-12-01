@@ -56,6 +56,23 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 		base.StateHasChanged();
 	}
 
+	/// <summary>
+	/// Asks Blazor to render the component, like <see cref="StateHasChanged"/>, for a render you know is needed even
+	/// though nothing WhyDidYouRender tracks changed: the second call a component library sometimes needs to show
+	/// a refresh, say. That render is reported as intentional and never called avoidable.
+	/// </summary>
+	/// <remarks>
+	/// It's a separate method rather than a <c>StateHasChanged(bool)</c> overload, which would make
+	/// <c>OnSomething="StateHasChanged"</c> ambiguous for any <c>EventCallback&lt;bool&gt;</c>. If
+	/// <see cref="ComponentBase.ShouldRender"/> stops the render, the mark is dropped.
+	/// </remarks>
+	protected void StateHasChangedIntentionally()
+	{
+		_tracker.OnStateHasChangedIntentionally();
+		base.StateHasChanged();
+		_tracker.AfterStateHasChangedIntentionally();
+	}
+
 	private async Task RenderWhenHandlerCompletesAsync(Task task, EventCallbackWorkItem callback, object? arg)
 	{
 		try

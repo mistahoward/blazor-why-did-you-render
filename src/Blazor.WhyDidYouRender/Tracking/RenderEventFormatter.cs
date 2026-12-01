@@ -95,6 +95,8 @@ internal static class RenderEventFormatter
 		render.Verdict switch
 		{
 			RenderVerdict.FirstRender => "the baseline later renders are compared with",
+			RenderVerdict.Necessary when render.Reason == RenderReason.Intentional =>
+				"asked for with StateHasChangedIntentionally, so it isn't judged",
 			RenderVerdict.Necessary => $"{JoinNames(ChangedNames(render))} changed",
 			RenderVerdict.Avoidable when render.Reason == RenderReason.ParametersUnchanged =>
 				"the parent re-rendered and passed the same values",
@@ -138,6 +140,8 @@ internal static class RenderEventFormatter
 			triggers.Add("StateHasChanged");
 		else if (triggerSet.StateHasChangedCalls > 1)
 			triggers.Add($"{triggerSet.StateHasChangedCalls} StateHasChanged → 1 render");
+		if (triggerSet.IsIntentional)
+			triggers.Add("marked intentional");
 		if (triggerSet.IsLifecycleContinuation)
 			triggers.Add("async lifecycle");
 		return triggers;

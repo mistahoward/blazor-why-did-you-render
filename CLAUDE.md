@@ -35,7 +35,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 ## Layout
 
-- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
+- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches four private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
 - **The output path,** also in `Tracking/`:
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.

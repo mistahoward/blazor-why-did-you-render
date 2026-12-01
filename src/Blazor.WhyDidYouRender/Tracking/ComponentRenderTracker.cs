@@ -58,6 +58,7 @@ public sealed class ComponentRenderTracker
 	private List<ParameterChange>? _pendingParameterChanges;
 	private List<string>? _pendingEvents;
 	private int _stateHasChangedCalls;
+	private int _isIntentional;
 	private int _pendingLifecycleTasks;
 	private Dictionary<string, object?>? _previousUnmatchedValues;
 	private Dictionary<string, object?>? _previousParameterSnapshots;
@@ -128,6 +129,34 @@ public sealed class ComponentRenderTracker
 	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread.
 	/// </summary>
 	public void OnStateHasChanged() => Interlocked.Increment(ref _stateHasChangedCalls);
+
+	/// <summary>
+	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
+	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
+	/// avoidable. Call it just before <c>StateHasChanged</c>. Safe to call from any thread.
+	/// </summary>
+	public void OnStateHasChangedIntentionally()
+	{
+		Interlocked.Exchange(ref _isIntentional, 1);
+		OnStateHasChanged();
+	}
+
+	/// <summary>
+	/// Called right after <c>StateHasChanged</c> for an intentional request. If no render ran and none is queued,
+	/// <c>ShouldRender</c> said no, so the mark is dropped instead of landing on some later, unrelated render.
+	/// </summary>
+	internal void AfterStateHasChangedIntentionally()
+	{
+		try
+		{
+			if (!ComponentInternals.HasPendingQueuedRender(_component))
+				Interlocked.Exchange(ref _isIntentional, 0);
+		}
+		catch (Exception)
+		{
+			// Without the field, a declined render's mark carries over to the next render. That's all.
+		}
+	}
 
 	/// <summary>Records an event handler about to run.</summary>
 	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait)
@@ -286,6 +315,8 @@ public sealed class ComponentRenderTracker
 		var hasChangedParameter = triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.Changed);
 		if (hasChangedParameter || stateChanges.Count > 0)
 			return (RenderVerdict.Necessary, RenderReason.None);
+		if (triggers.IsIntentional)
+			return (RenderVerdict.Necessary, RenderReason.Intentional);
 
 		if (!options.DetectAvoidableRenders)
 			return (RenderVerdict.Undetermined, RenderReason.DetectionDisabled);
@@ -364,7 +395,10 @@ public sealed class ComponentRenderTracker
 			(IReadOnlyList<string>?)_pendingEvents ?? [],
 			Interlocked.Exchange(ref _stateHasChangedCalls, 0),
 			Volatile.Read(ref _pendingLifecycleTasks) > 0
-		);
+		)
+		{
+			IsIntentional = Interlocked.Exchange(ref _isIntentional, 0) != 0,
+		};
 
 		_parametersSet = false;
 		_pendingParameterChanges = null;
@@ -404,6 +438,7 @@ public sealed class ComponentRenderTracker
 		_pendingParameterChanges = null;
 		_pendingEvents = null;
 		Interlocked.Exchange(ref _stateHasChangedCalls, 0);
+		Interlocked.Exchange(ref _isIntentional, 0);
 	}
 
 	private void Fail(TrackingFailure failure, Exception exception)

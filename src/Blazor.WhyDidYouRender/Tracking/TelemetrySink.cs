@@ -108,6 +108,8 @@ internal sealed class TelemetrySink : IRenderEventSink
 		var triggers = renderEvent.Triggers;
 		if (renderEvent.Verdict == RenderVerdict.FirstRender)
 			return "first";
+		if (triggers.IsIntentional)
+			return "intentional";
 		if (triggers.Events.Count > 0)
 			return "event";
 		if (triggers.StateHasChangedCalls > 0)

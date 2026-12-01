@@ -47,6 +47,18 @@ public class ComponentInternalsTests
 	}
 
 	[Fact]
+	public void The_pending_render_flag_is_set_while_a_render_is_queued_and_cleared_when_it_runs()
+	{
+		using var context = new BunitContext();
+		var cut = context.Render<PendingRenderProbe>();
+
+		cut.Find("button").Click();
+
+		Assert.True(cut.Instance.WasQueuedDuringHandler);
+		Assert.False(ComponentInternals.HasPendingQueuedRender(cut.Instance));
+	}
+
+	[Fact]
 	public void Re_implementing_SetParametersAsync_keeps_ComponentBases_own_Attach()
 	{
 		using var context = new BunitContext();
@@ -83,6 +95,25 @@ public class ComponentInternalsTests
 			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => _clicks++));
 			builder.AddContent(2, _clicks);
 			builder.CloseElement();
+		}
+	}
+
+	/// <summary>Inside an event handler renders are batched, so StateHasChanged queues one instead of running it.</summary>
+	private sealed class PendingRenderProbe : ComponentBase
+	{
+		public bool WasQueuedDuringHandler { get; private set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, CheckWhileQueued));
+			builder.CloseElement();
+		}
+
+		private void CheckWhileQueued()
+		{
+			StateHasChanged();
+			WasQueuedDuringHandler = ComponentInternals.HasPendingQueuedRender(this);
 		}
 	}
 

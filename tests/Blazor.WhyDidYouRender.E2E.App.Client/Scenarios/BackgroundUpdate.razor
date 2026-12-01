@@ -1,0 +1,43 @@
+@*
+	Issue #6: StateHasChanged called from a background thread. The call is wrapped in try/catch and its outcome shown,
+	so a throw can't take the shared test host down. The delay lets the click's own render finish first, so on Server
+	the call reliably throws instead of returning early because a render is still queued. In single-threaded
+	WebAssembly there's only one thread, so the call simply works.
+*@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="background-thread">
+	<p>Outcome: <output data-testid="outcome">@_outcome</output></p>
+	<button data-testid="update-from-background" @onclick="UpdateFromBackgroundAsync">StateHasChanged from a background thread</button>
+	<button data-testid="update-through-invokeasync" @onclick="UpdateThroughInvokeAsyncAsync">InvokeAsync(StateHasChanged) from a background thread</button>
+</ScenarioFrame>
+
+@code {
+	private string _outcome = "not run";
+
+	private async Task UpdateFromBackgroundAsync()
+	{
+		_outcome = await Task.Run(async () =>
+		{
+			await Task.Delay(100);
+			try
+			{
+				StateHasChanged();
+				return "no exception";
+			}
+			catch (InvalidOperationException)
+			{
+				return "threw InvalidOperationException";
+			}
+		});
+	}
+
+	private Task UpdateThroughInvokeAsyncAsync() =>
+		Task.Run(() =>
+			InvokeAsync(() =>
+			{
+				_outcome = "updated through InvokeAsync";
+				StateHasChanged();
+			})
+		);
+}

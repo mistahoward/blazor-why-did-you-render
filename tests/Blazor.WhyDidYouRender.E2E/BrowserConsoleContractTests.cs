@@ -103,6 +103,88 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await AssertNoErrorsAsync();
 	}
 
+	[Theory]
+	[MemberData(nameof(InteractiveModes))]
+	public async Task A_render_asked_for_on_purpose_is_necessary_where_a_plain_refresh_is_avoidable(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "intentional");
+
+		await frame.GetByTestId("refresh").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("clicks")).ToHaveTextAsync("1");
+		var plain = await WaitForGroupAsync("IntentionalRefresh render #2");
+		await frame.GetByTestId("refresh-intentionally").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("clicks")).ToHaveTextAsync("2");
+		var intentional = await WaitForGroupAsync("IntentionalRefresh render #3");
+
+		Assert.Matches(@"^\[WhyDidYouRender\] IntentionalRefresh render #2 avoidable" + DurationSuffix, plain.Title);
+		Assert.Equal("Asked for by: event: Refresh, StateHasChanged", plain.Body[1].Text);
+		Assert.Matches(@"^\[WhyDidYouRender\] IntentionalRefresh render #3 necessary" + DurationSuffix, intentional.Title);
+		Assert.Equal(["log", "log", "log"], intentional.Types);
+		Assert.Equal("asked for with StateHasChangedIntentionally, so it isn't judged", intentional.Body[0].Text);
+		Assert.Equal("Asked for by: event: RefreshIntentionally, StateHasChanged, marked intentional", intentional.Body[1].Text);
+		await AssertNoErrorsAsync();
+	}
+
+	[Fact]
+	public async Task StateHasChanged_from_a_background_thread_on_Server_gives_one_warning_saying_what_to_do()
+	{
+		var frame = await OpenScenarioAsync("server", "background-thread");
+		var session = await frame.GetAttributeAsync("data-session-id");
+
+		await frame.GetByTestId("update-from-background").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("outcome")).ToHaveTextAsync("threw InvalidOperationException");
+		// A second time: still one warning, because it's once per component.
+		await frame.GetByTestId("update-from-background").ClickAsync();
+		await WaitForGroupAsync("BackgroundUpdate render #5");
+
+		var warning = Assert.Single(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		Assert.Equal(
+			"[WhyDidYouRender] BackgroundUpdate called StateHasChanged from a background thread\n"
+				+ "Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: "
+				+ "called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued.\n"
+				+ $"session {session} · Server",
+			warning.Text
+		);
+		if (App.CanReadServerLogs)
+			Assert.Single(
+				App.ServerLogs.GetSnapshot(),
+				r =>
+					r.Id.Id == 2100
+					&& r.Message.StartsWith("BackgroundUpdate called StateHasChanged from a background thread", StringComparison.Ordinal)
+			);
+		await AssertNoErrorsAsync();
+	}
+
+	[Fact]
+	public async Task In_WebAssembly_there_is_one_thread_so_the_call_works_and_nothing_is_reported()
+	{
+		var frame = await OpenScenarioAsync("wasm", "background-thread");
+
+		await frame.GetByTestId("update-from-background").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("outcome")).ToHaveTextAsync("no exception");
+		var afterTheWork = await WaitForGroupAsync("BackgroundUpdate render #4");
+
+		Assert.Equal("_outcome changed", afterTheWork.Body[0].Text);
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(PrerenderedModes))]
+	public async Task InvokeAsync_from_a_background_thread_is_fine_and_the_render_says_it_came_through_InvokeAsync(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "background-thread");
+
+		await frame.GetByTestId("update-through-invokeasync").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("outcome")).ToHaveTextAsync("updated through InvokeAsync");
+		var update = await WaitForGroupAsync("BackgroundUpdate render #3");
+
+		Assert.Equal("_outcome changed", update.Body[0].Text);
+		Assert.Equal("Asked for by: StateHasChanged (via InvokeAsync)", update.Body[1].Text);
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		await AssertNoErrorsAsync();
+	}
+
 	[Fact]
 	public async Task A_static_render_is_logged_on_the_server_and_puts_nothing_in_the_console()
 	{

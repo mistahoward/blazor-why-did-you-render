@@ -39,6 +39,27 @@ public class BrowserConsoleSinkTests
 	}
 
 	[Fact]
+	public async Task A_warning_goes_to_the_browser_in_order_with_the_renders_and_static_ones_are_skipped()
+	{
+		var (sink, js, _) = CreateSink();
+		var gate = js.Module.HoldCalls();
+		sink.Write(Render(1), _session, _browserOn);
+		await js.Module.WaitForCallsStartedAsync(1);
+
+		sink.WriteWarning(Warnings.OffRendererThread(isInteractive: false), _session, _browserOn);
+		sink.WriteWarning(Warnings.OffRendererThread(), _session, _browserOn);
+		sink.Write(Render(2), _session, _browserOn);
+		gate.SetResult();
+
+		var batch = (await js.Module.WaitForBatchesAsync(2))[1];
+		var warning = Assert.Single(batch.Warnings);
+		Assert.Equal("Ticker called StateHasChanged from a background thread", warning.Title);
+		Assert.Contains("await InvokeAsync(StateHasChanged)", warning.Advice);
+		Assert.Equal(("feedc0de", "Server"), (warning.Session, warning.Renderer));
+		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
+	}
+
+	[Fact]
 	public async Task The_message_carries_the_formatted_render_and_the_session()
 	{
 		var (sink, js, _) = CreateSink();

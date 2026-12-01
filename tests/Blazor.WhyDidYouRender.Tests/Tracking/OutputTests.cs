@@ -42,6 +42,19 @@ internal static class Renders
 	public static RenderTriggers Event(string name, int stateHasChangedCalls = 0) => new(false, [], [name], stateHasChangedCalls, false);
 }
 
+internal static class Warnings
+{
+	public static TrackingWarning OffRendererThread(bool? isInteractive = true) =>
+		new(
+			TrackingWarningKind.StateHasChangedOffRendererThread,
+			typeof(Warnings),
+			"Ticker",
+			"Server",
+			isInteractive,
+			DateTimeOffset.UtcNow
+		);
+}
+
 public class RenderEventFormatterTests
 {
 	private static readonly TrackingOptions _normal = new();
@@ -77,6 +90,16 @@ public class RenderEventFormatterTests
 		Assert.Equal(["StateHasChanged", "marked intentional"], view.Triggers);
 		Assert.Null(view.Tip);
 		Assert.Equal(RenderSeverity.Info, view.Severity);
+	}
+
+	[Fact]
+	public void A_background_thread_warning_says_what_happened_and_to_use_InvokeAsync()
+	{
+		var view = RenderEventFormatter.FormatWarning(Warnings.OffRendererThread());
+
+		Assert.Equal("Ticker called StateHasChanged from a background thread", view.Title);
+		Assert.Contains("await InvokeAsync(StateHasChanged)", view.Advice);
+		Assert.Contains("throws, or does nothing at all when a render is already queued", view.Advice);
 	}
 
 	[Fact]
@@ -225,6 +248,19 @@ public class LoggerSinkTests
 	private static readonly FakeSession _session = new("abcd1234");
 
 	[Fact]
+	public void A_background_thread_warning_logs_as_a_warning_with_its_own_event_id()
+	{
+		var (sink, logs) = CreateSink();
+
+		sink.WriteWarning(Warnings.OffRendererThread(), _session, new TrackingOptions());
+
+		var record = Assert.Single(logs.GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 2100, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
+		Assert.StartsWith("Ticker called StateHasChanged from a background thread. Blazor only renders", record.Message);
+		Assert.EndsWith("[session abcd1234]", record.Message);
+	}
+
+	[Fact]
 	public void Avoidable_renders_log_as_warnings_and_the_rest_as_information()
 	{
 		var (sink, logs) = CreateSink();
@@ -332,8 +368,24 @@ public class RenderTrackingSessionTests
 
 		session.Dispose();
 		session.Publish(Renders.Create());
+		session.PublishWarning(Warnings.OffRendererThread());
 
 		Assert.Equal(0, sink.Calls);
+	}
+
+	[Fact]
+	public void A_warning_reaches_every_output_and_a_failing_one_is_turned_off()
+	{
+		var failing = new RecordingSink("failing") { Throws = true };
+		var working = new RecordingSink("working");
+		var (session, logs) = CreateSession(failing, working);
+
+		session.PublishWarning(Warnings.OffRendererThread());
+		session.PublishWarning(Warnings.OffRendererThread());
+
+		Assert.Equal(1, failing.Calls);
+		Assert.Equal(2, working.Calls);
+		Assert.Single(logs.GetSnapshot(), r => r.Message.Contains("failing output failed"));
 	}
 
 	[Fact]
@@ -385,6 +437,13 @@ public class RenderTrackingSessionTests
 		public bool IsEnabled(TrackingOptions options) => Enabled;
 
 		public void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
+		{
+			Calls++;
+			if (Throws)
+				throw new InvalidOperationException("output down");
+		}
+
+		public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
 		{
 			Calls++;
 			if (Throws)
@@ -443,6 +502,24 @@ public class TelemetryMetricsTests
 		new TelemetrySink(meterFactory).Write(Renders.Create(triggers: triggers), new FakeSession("s"), _metricsOn);
 
 		Assert.Equal("intentional", Assert.Single(renders.GetMeasurementSnapshot()).Tags[WhyDidYouRenderTelemetry.TriggerTag]);
+	}
+
+	[Fact]
+	public void A_warning_is_counted_with_its_kind_and_component()
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var warnings = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.WarningsInstrument
+		);
+
+		new TelemetrySink(meterFactory).WriteWarning(Warnings.OffRendererThread(), new FakeSession("s"), _metricsOn);
+
+		var measurement = Assert.Single(warnings.GetMeasurementSnapshot());
+		Assert.Equal("Ticker", measurement.Tags[WhyDidYouRenderTelemetry.ComponentTag]);
+		Assert.Equal("state_has_changed_off_renderer_thread", measurement.Tags[WhyDidYouRenderTelemetry.WarningTag]);
 	}
 
 	[Theory]

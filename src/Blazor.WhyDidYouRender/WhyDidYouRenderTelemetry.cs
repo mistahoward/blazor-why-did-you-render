@@ -19,6 +19,9 @@ public static class WhyDidYouRenderTelemetry
 	/// <summary>Histogram of how long each render's <c>BuildRenderTree</c> took, in seconds, with the same tags.</summary>
 	public const string RenderDurationInstrument = "blazor.whydidyourender.render.duration";
 
+	/// <summary>Counter of warnings about what a component did, tagged with <see cref="ComponentTag"/> and <see cref="WarningTag"/>.</summary>
+	public const string WarningsInstrument = "blazor.whydidyourender.warnings";
+
 	/// <summary>The span name for a render.</summary>
 	public const string RenderSpanName = "WhyDidYouRender.Render";
 
@@ -30,4 +33,7 @@ public static class WhyDidYouRenderTelemetry
 
 	/// <summary>The render's verdict: first_render, necessary, avoidable or undetermined.</summary>
 	public const string VerdictTag = "whydidyourender.verdict";
+
+	/// <summary>What a warning is about. Today that's only state_has_changed_off_renderer_thread.</summary>
+	public const string WarningTag = "whydidyourender.warning";
 }

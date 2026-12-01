@@ -59,6 +59,8 @@ public sealed class ComponentRenderTracker
 	private List<string>? _pendingEvents;
 	private int _stateHasChangedCalls;
 	private int _isIntentional;
+	private int _hasWarnedAboutRendererThread;
+	private SynchronizationContext? _rendererContext;
 	private int _pendingLifecycleTasks;
 	private Dictionary<string, object?>? _previousUnmatchedValues;
 	private Dictionary<string, object?>? _previousParameterSnapshots;
@@ -126,9 +128,15 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
-	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread.
+	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread: called from anywhere but
+	/// the component's renderer thread, it reports a warning once per component, because Blazor throws there, or
+	/// quietly ignores the call when a render is already queued.
 	/// </summary>
-	public void OnStateHasChanged() => Interlocked.Increment(ref _stateHasChangedCalls);
+	public void OnStateHasChanged()
+	{
+		Interlocked.Increment(ref _stateHasChangedCalls);
+		WarnIfOffRendererThread();
+	}
 
 	/// <summary>
 	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
@@ -197,7 +205,10 @@ public sealed class ComponentRenderTracker
 	private void Bind(IServiceProvider services)
 	{
 		_isBound = true;
-		_context = ResolveContext(services);
+		// Bind runs on the renderer's thread: its context is what WarnIfOffRendererThread compares against if
+		// the dispatcher can't be read.
+		_rendererContext = SynchronizationContext.Current;
+		Volatile.Write(ref _context, ResolveContext(services));
 		if (_context is null)
 			return;
 
@@ -210,6 +221,87 @@ public sealed class ComponentRenderTracker
 		catch (Exception exception)
 		{
 			Fail(TrackingFailure.Setup, exception);
+		}
+	}
+
+	/// <summary>
+	/// Off the renderer's thread nothing but <see cref="Interlocked"/> flags is touched: the warning itself is
+	/// built and published on the renderer's thread, through its dispatcher.
+	/// </summary>
+	private void WarnIfOffRendererThread()
+	{
+		if (Volatile.Read(ref _context) is null || Volatile.Read(ref _hasWarnedAboutRendererThread) != 0)
+			return;
+
+		var isOnRendererThread = IsOnRendererThread(out var dispatcher);
+		if (isOnRendererThread != false || Interlocked.Exchange(ref _hasWarnedAboutRendererThread, 1) != 0)
+			return;
+
+		try
+		{
+			if (dispatcher is not null)
+				_ = dispatcher
+					.InvokeAsync(PublishRendererThreadWarning)
+					.ContinueWith(
+						static task => _ = task.Exception,
+						CancellationToken.None,
+						TaskContinuationOptions.OnlyOnFaulted,
+						TaskScheduler.Default
+					);
+			else
+				_rendererContext?.Post(static tracker => ((ComponentRenderTracker)tracker!).PublishRendererThreadWarning(), this);
+		}
+		catch (Exception)
+		{
+			// The renderer is shutting down; there's no one left to warn.
+		}
+	}
+
+	/// <summary>
+	/// Whether this is the component's renderer thread: its dispatcher says so, or failing that its synchronization
+	/// context matches the one seen when tracking started. Null when neither can tell, and then nothing is reported.
+	/// Single-threaded WebAssembly's dispatcher always says yes.
+	/// </summary>
+	private bool? IsOnRendererThread(out Dispatcher? dispatcher)
+	{
+		dispatcher = null;
+		try
+		{
+			var renderHandle = ComponentInternals.RenderHandle(_component);
+			if (!renderHandle.IsInitialized)
+				return null;
+			dispatcher = renderHandle.Dispatcher;
+			return dispatcher.CheckAccess();
+		}
+		catch (Exception)
+		{
+			var rendererContext = Volatile.Read(ref _rendererContext);
+			return rendererContext is null ? null : ReferenceEquals(SynchronizationContext.Current, rendererContext);
+		}
+	}
+
+	private void PublishRendererThreadWarning()
+	{
+		if (!IsTracking(out _))
+			return;
+
+		try
+		{
+			var renderer = RendererInfo();
+			_context!.PublishWarning(
+				new TrackingWarning(
+					TrackingWarningKind.StateHasChangedOffRendererThread,
+					_componentType,
+					_catalog.FriendlyName,
+					renderer.Name,
+					renderer.IsInteractive,
+					DateTimeOffset.UtcNow
+				)
+			);
+		}
+		catch (Exception exception)
+		{
+			ReportOnce(TrackingFailure.Publish, exception);
 		}
 	}
 

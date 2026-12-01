@@ -1,0 +1,156 @@
+using Blazor.WhyDidYouRender.Components;
+using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+
+namespace Blazor.WhyDidYouRender.Tests.Tracking;
+
+/// <summary>
+/// Issue #6: StateHasChanged called off the renderer's thread is reported once per component, with advice to use
+/// InvokeAsync. bUnit's dispatcher is single-threaded like Blazor Server's: off its thread StateHasChanged throws,
+/// or does nothing when a render is already queued.
+/// </summary>
+public class RendererThreadWarningTests
+{
+	[Fact]
+	public async Task StateHasChanged_from_a_background_thread_is_reported_once()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Clock>();
+
+		await Task.Run(cut.Instance.TickWithoutInvokeAsync);
+		await Task.Run(cut.Instance.TickWithoutInvokeAsync);
+		await WaitForRendererThreadAsync(cut);
+
+		var warning = Assert.Single(tracking.Warnings);
+		Assert.Equal(TrackingWarningKind.StateHasChangedOffRendererThread, warning.Kind);
+		Assert.Equal((typeof(Clock), "Clock"), (warning.ComponentType, warning.ComponentName));
+	}
+
+	[Fact]
+	public async Task The_call_still_fails_the_way_it_does_without_tracking()
+	{
+		var (bunit, _) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Clock>();
+
+		await Task.Run(cut.Instance.TickWithoutInvokeAsync);
+
+		Assert.Equal(1, cut.Instance.Failures);
+	}
+
+	[Fact]
+	public async Task A_background_call_Blazor_ignores_because_a_render_is_queued_is_still_reported()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Clock>();
+
+		cut.Find("#while-queued").Click();
+		await WaitForRendererThreadAsync(cut);
+
+		Assert.Equal(0, cut.Instance.Failures);
+		Assert.Single(tracking.Warnings);
+	}
+
+	[Fact]
+	public async Task Calls_on_the_renderer_thread_are_never_reported()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Clock>();
+
+		cut.Find("#direct").Click();
+		await Task.Run(cut.Instance.TickWithInvokeAsync);
+		await WaitForRendererThreadAsync(cut);
+
+		Assert.Empty(tracking.Warnings);
+		Assert.Equal(0, cut.Instance.Failures);
+	}
+
+	[Fact]
+	public async Task Nothing_is_reported_while_tracking_is_off()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = false });
+		using var _ = bunit;
+		var cut = bunit.Render<Clock>();
+
+		await Task.Run(cut.Instance.TickWithoutInvokeAsync);
+		await WaitForRendererThreadAsync(cut);
+
+		Assert.Empty(tracking.Warnings);
+	}
+
+	[Fact]
+	public async Task Without_WhyDidYouRender_registered_the_component_behaves_as_it_always_has()
+	{
+		using var bunit = new BunitContext();
+		var cut = bunit.Render<Clock>();
+
+		await Task.Run(cut.Instance.TickWithoutInvokeAsync);
+
+		Assert.Equal(1, cut.Instance.Failures);
+	}
+
+	/// <summary>The warning is posted to the renderer's thread; work queued after it runs once it has been published.</summary>
+	private static Task WaitForRendererThreadAsync(IRenderedComponent<Clock> cut) => cut.InvokeAsync(() => { });
+
+	private sealed class Clock : TrackedComponentBase
+	{
+		private int _ticks;
+		private int _failures;
+
+		public int Failures => Volatile.Read(ref _failures);
+
+		public void TickWithoutInvokeAsync()
+		{
+			Interlocked.Increment(ref _ticks);
+			try
+			{
+				StateHasChanged();
+			}
+			catch (InvalidOperationException)
+			{
+				Interlocked.Increment(ref _failures);
+			}
+		}
+
+		public Task TickWithInvokeAsync() =>
+			InvokeAsync(() =>
+			{
+				_ticks++;
+				StateHasChanged();
+			});
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "id", "direct");
+			builder.AddAttribute(2, "onclick", EventCallback.Factory.Create(this, TickDirectly));
+			builder.CloseElement();
+			builder.OpenElement(3, "button");
+			builder.AddAttribute(4, "id", "while-queued");
+			builder.AddAttribute(5, "onclick", EventCallback.Factory.Create(this, TickFromBackgroundWhileARenderIsQueued));
+			builder.CloseElement();
+			builder.AddContent(6, _ticks);
+		}
+
+		private void TickDirectly()
+		{
+			_ticks++;
+			StateHasChanged();
+		}
+
+		/// <summary>
+		/// Inside a handler the render is queued, so Blazor's StateHasChanged returns early on any thread without
+		/// throwing: the background call is lost without a word. Waiting here only blocks the handler, not the call.
+		/// </summary>
+		private void TickFromBackgroundWhileARenderIsQueued()
+		{
+			StateHasChanged();
+			Task.Run(TickWithoutInvokeAsync).Wait();
+		}
+	}
+}

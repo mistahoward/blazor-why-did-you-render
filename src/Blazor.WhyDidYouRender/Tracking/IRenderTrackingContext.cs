@@ -11,6 +11,9 @@ internal interface IRenderTrackingContext
 
 	void Publish(RenderEvent renderEvent);
 
+	/// <summary>Sends a warning about a component to every output. Called on the renderer's thread.</summary>
+	void PublishWarning(TrackingWarning warning);
+
 	/// <summary>
 	/// Reports a failure inside tracking. The tracker calls this at most once per component type and kind of
 	/// failure, and has already stopped tracking that instance.

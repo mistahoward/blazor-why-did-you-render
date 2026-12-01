@@ -38,6 +38,12 @@ AvoidableChild render #2: avoidable — the parent re-rendered and passed the sa
 Batched render #2: necessary — _clicks changed [event: ClickThreeTimesOver, 3 StateHasChanged → 1 render] (0.1 ms) [session 1a2b3c4d]
 ```
 
+A component that calls `StateHasChanged` from a background thread gets one warning, the first time (event id 2100):
+
+```text
+Ticker called StateHasChanged from a background thread. Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued. [session 1a2b3c4d]
+```
+
 `Verbosity` changes how much each line says:
 
 - **`Minimal`:** `Counter render #2: necessary [session 1a2b3c4d]`.
@@ -111,6 +117,14 @@ A render asked for with `StateHasChangedIntentionally()`:
     session 1a2b3c4d · Server
 ```
 
+The background-thread warning is a `console.warn` of its own, not a group:
+
+```text
+⚠ [WhyDidYouRender] Ticker called StateHasChanged from a background thread
+  Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued.
+  session 1a2b3c4d · Server
+```
+
 At `Minimal` verbosity, each render is one line instead of a group:
 
 ```text
@@ -138,6 +152,8 @@ Every name is a constant on `WhyDidYouRenderTelemetry`.
   - `blazor.whydidyourender.renders` counts renders, tagged with `blazor.component`, `whydidyourender.trigger`
     (`first`, `intentional`, `event`, `state_has_changed`, `parameters`, `lifecycle` or `none`) and `whydidyourender.verdict`.
   - `blazor.whydidyourender.render.duration` records render time in seconds.
+  - `blazor.whydidyourender.warnings` counts warnings, tagged with `blazor.component` and `whydidyourender.warning`
+    (`state_has_changed_off_renderer_thread`).
 - **ActivitySource `Blazor.WhyDidYouRender`:** a `WhyDidYouRender.Render` span per render, only when
   `OpenTelemetrySpans` asks for them (`Avoidable` or `All`). Each span is its own trace, linked to whatever was
   running when the render happened.

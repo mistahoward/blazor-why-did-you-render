@@ -40,12 +40,8 @@ public class InvokeAsyncTriggerTests
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<Poller>();
-		var resume = new TaskCompletionSource();
 
-		var work = Task.Run(() => cut.Instance.UpdateBeforeAndAfterAwaitAsync(resume.Task));
-		await cut.Instance.FirstUpdateDone.Task;
-		resume.SetResult();
-		await work;
+		await Task.Run(cut.Instance.UpdateBeforeAndAfterAwaitAsync);
 
 		var renders = tracking.EventsFor<Poller>();
 		Assert.Equal(1, renders[^2].Triggers.StateHasChangedViaInvokeAsync);
@@ -57,8 +53,6 @@ public class InvokeAsyncTriggerTests
 	private sealed class Poller : TrackedComponentBase
 	{
 		private int _readings;
-
-		public TaskCompletionSource FirstUpdateDone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public Task UpdateThroughInvokeAsync() =>
 			InvokeAsync(() =>
@@ -73,13 +67,17 @@ public class InvokeAsyncTriggerTests
 			StateHasChanged();
 		}
 
-		public Task UpdateBeforeAndAfterAwaitAsync(Task resume) =>
+		/// <summary>
+		/// Task.Yield on the renderer's synchronization context always posts the rest of the work behind the current
+		/// item, so the second call is never part of the synchronous start. An await of something already finished
+		/// would continue synchronously, and that part does count as InvokeAsync.
+		/// </summary>
+		public Task UpdateBeforeAndAfterAwaitAsync() =>
 			InvokeAsync(async () =>
 			{
 				_readings++;
 				StateHasChanged();
-				FirstUpdateDone.SetResult();
-				await resume;
+				await Task.Yield();
 				_readings++;
 				StateHasChanged();
 			});

@@ -104,7 +104,7 @@ A timer that calls `InvokeAsync(StateHasChanged)` after changing a field:
 ```text
 ▶ [WhyDidYouRender] Ticker render #5 necessary (0.1 ms)
     _ticks changed
-    Asked for by: StateHasChanged
+    Asked for by: StateHasChanged (via InvokeAsync)
     ...
 ```
 

@@ -81,6 +81,9 @@ internal sealed record RenderTriggers(
 	/// <summary>Whether one of the <c>StateHasChanged</c> calls was <c>StateHasChangedIntentionally</c>.</summary>
 	public bool IsIntentional { get; init; }
 
+	/// <summary>How many of the <see cref="StateHasChangedCalls"/> ran inside <c>InvokeAsync</c>.</summary>
+	public int StateHasChangedViaInvokeAsync { get; init; }
+
 	/// <summary>Whether something the tracker hooks asked for this render.</summary>
 	public bool HasObservedTrigger => ParametersSet || Events.Count > 0 || StateHasChangedCalls > 0;
 }

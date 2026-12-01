@@ -99,7 +99,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			.ToList();
 		Assert.True(ticks.Count >= 10, $"Expected a group for each of the 10 ticks, saw {ticks.Count}.");
 		Assert.All(ticks, tick => Assert.Matches(@"^\[WhyDidYouRender\] Ticker render #\d+ necessary", tick.Text));
-		Assert.Equal("Asked for by: StateHasChanged", tenthTick.Body[1].Text);
+		Assert.Equal("Asked for by: StateHasChanged (via InvokeAsync)", tenthTick.Body[1].Text);
 		await AssertNoErrorsAsync();
 	}
 

@@ -58,6 +58,8 @@ public sealed class ComponentRenderTracker
 	private List<ParameterChange>? _pendingParameterChanges;
 	private List<string>? _pendingEvents;
 	private int _stateHasChangedCalls;
+	private int _stateHasChangedViaInvokeAsync;
+	private int _invokeAsyncDepth;
 	private int _isIntentional;
 	private int _hasWarnedAboutRendererThread;
 	private SynchronizationContext? _rendererContext;
@@ -135,7 +137,34 @@ public sealed class ComponentRenderTracker
 	public void OnStateHasChanged()
 	{
 		Interlocked.Increment(ref _stateHasChangedCalls);
-		WarnIfOffRendererThread();
+		if (Volatile.Read(ref _context) is null)
+			return;
+
+		var isOnRendererThread = IsOnRendererThread(out var dispatcher);
+		if (isOnRendererThread == false)
+			WarnAboutRendererThread(dispatcher);
+		else if (_invokeAsyncDepth > 0)
+			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
+	}
+
+	/// <summary>Whether WhyDidYouRender's services were found, so there's a point in marking <c>InvokeAsync</c> work.</summary>
+	internal bool IsConnected => Volatile.Read(ref _context) is not null;
+
+	/// <summary>
+	/// Runs the synchronous part of an <c>InvokeAsync</c> work item, which the dispatcher has already moved to the
+	/// renderer's thread, so <c>StateHasChanged</c> calls in it are reported as "via InvokeAsync".
+	/// </summary>
+	internal TResult RunInvokeAsyncWork<TResult>(Func<TResult> workItem)
+	{
+		_invokeAsyncDepth++;
+		try
+		{
+			return workItem();
+		}
+		finally
+		{
+			_invokeAsyncDepth--;
+		}
 	}
 
 	/// <summary>
@@ -228,13 +257,9 @@ public sealed class ComponentRenderTracker
 	/// Off the renderer's thread nothing but <see cref="Interlocked"/> flags is touched: the warning itself is
 	/// built and published on the renderer's thread, through its dispatcher.
 	/// </summary>
-	private void WarnIfOffRendererThread()
+	private void WarnAboutRendererThread(Dispatcher? dispatcher)
 	{
-		if (Volatile.Read(ref _context) is null || Volatile.Read(ref _hasWarnedAboutRendererThread) != 0)
-			return;
-
-		var isOnRendererThread = IsOnRendererThread(out var dispatcher);
-		if (isOnRendererThread != false || Interlocked.Exchange(ref _hasWarnedAboutRendererThread, 1) != 0)
+		if (Interlocked.Exchange(ref _hasWarnedAboutRendererThread, 1) != 0)
 			return;
 
 		try
@@ -490,6 +515,7 @@ public sealed class ComponentRenderTracker
 		)
 		{
 			IsIntentional = Interlocked.Exchange(ref _isIntentional, 0) != 0,
+			StateHasChangedViaInvokeAsync = Interlocked.Exchange(ref _stateHasChangedViaInvokeAsync, 0),
 		};
 
 		_parametersSet = false;
@@ -530,6 +556,7 @@ public sealed class ComponentRenderTracker
 		_pendingParameterChanges = null;
 		_pendingEvents = null;
 		Interlocked.Exchange(ref _stateHasChangedCalls, 0);
+		Interlocked.Exchange(ref _stateHasChangedViaInvokeAsync, 0);
 		Interlocked.Exchange(ref _isIntentional, 0);
 	}
 

@@ -102,6 +102,20 @@ public class RenderEventFormatterTests
 		Assert.Contains("throws, or does nothing at all when a render is already queued", view.Advice);
 	}
 
+	[Theory]
+	[InlineData(1, 0, "StateHasChanged")]
+	[InlineData(1, 1, "StateHasChanged (via InvokeAsync)")]
+	[InlineData(3, 3, "3 StateHasChanged → 1 render (via InvokeAsync)")]
+	[InlineData(3, 1, "3 StateHasChanged → 1 render (1 via InvokeAsync)")]
+	public void StateHasChanged_calls_say_whether_they_came_through_InvokeAsync(int calls, int viaInvokeAsync, string expected)
+	{
+		var triggers = new RenderTriggers(false, [], [], calls, false) { StateHasChangedViaInvokeAsync = viaInvokeAsync };
+
+		var view = RenderEventFormatter.Format(Renders.Create(triggers: triggers), _normal);
+
+		Assert.Equal([expected], view.Triggers);
+	}
+
 	[Fact]
 	public void Batched_StateHasChanged_calls_read_as_one_render()
 	{

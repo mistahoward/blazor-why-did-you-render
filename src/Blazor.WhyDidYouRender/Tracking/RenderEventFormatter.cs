@@ -150,10 +150,16 @@ internal static class RenderEventFormatter
 		if (triggerSet.ParametersSet)
 			triggers.Add(triggerSet.Parameters.Count == 0 ? "parameters set" : $"parameters set ({triggerSet.Parameters.Count})");
 		triggers.AddRange(triggerSet.Events.Select(name => $"event: {name}"));
-		if (triggerSet.StateHasChangedCalls == 1)
-			triggers.Add("StateHasChanged");
-		else if (triggerSet.StateHasChangedCalls > 1)
-			triggers.Add($"{triggerSet.StateHasChangedCalls} StateHasChanged → 1 render");
+		var calls = triggerSet.StateHasChangedCalls;
+		var viaInvokeAsync = Math.Min(triggerSet.StateHasChangedViaInvokeAsync, calls);
+		var whereFrom =
+			viaInvokeAsync == 0 ? ""
+			: viaInvokeAsync == calls ? " (via InvokeAsync)"
+			: $" ({viaInvokeAsync} via InvokeAsync)";
+		if (calls == 1)
+			triggers.Add($"StateHasChanged{whereFrom}");
+		else if (calls > 1)
+			triggers.Add($"{calls} StateHasChanged → 1 render{whereFrom}");
 		if (triggerSet.IsIntentional)
 			triggers.Add("marked intentional");
 		if (triggerSet.IsLifecycleContinuation)

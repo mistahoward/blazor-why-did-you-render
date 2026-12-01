@@ -10,6 +10,7 @@ public sealed class HarnessSelfTests(E2EAppFixture app) : E2ETest(app)
 	[Fact]
 	public async Task Server_log_capture_sees_the_librarys_own_log_records()
 	{
+		Assert.SkipUnless(App.CanReadServerLogs, "The app runs in another process, so its log isn't captured here.");
 		var frame = await OpenScenarioAsync("server", "counter");
 		await frame.GetByTestId("increment").ClickAsync();
 		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("1");

@@ -1,5 +1,7 @@
 using System.Text;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -46,8 +48,8 @@ public class TrackingRegistrationTests
 	public void Registering_twice_adds_each_service_once()
 	{
 		var services = new ServiceCollection();
-		services.AddWhyDidYouRenderTracking(null, null);
-		services.AddWhyDidYouRenderTracking(null, null);
+		services.AddWhyDidYouRender();
+		services.AddWhyDidYouRender();
 
 		var sinks = services.Where(d => d.ServiceType == typeof(IRenderEventSink)).ToList();
 		Assert.Equal([typeof(LoggerSink), typeof(TelemetrySink), typeof(BrowserConsoleSink)], sinks.Select(d => d.ImplementationType));
@@ -57,20 +59,35 @@ public class TrackingRegistrationTests
 	}
 
 	[Fact]
-	public void Options_bind_from_a_configuration_section_and_the_configure_action_wins()
+	public void Settings_set_in_code_are_used()
 	{
-		var configuration = new ConfigurationBuilder()
-			.AddJsonStream(
-				new MemoryStream(Encoding.UTF8.GetBytes("""{ "Enabled": false, "Verbosity": "Verbose", "ExcludeComponents": ["Grid*"] }"""))
-			)
-			.Build();
-		using var provider = BuildProvider(configure: c => c.Enabled = true, configuration: configuration);
+		using var provider = BuildProvider(register: s => s.AddWhyDidYouRender(c => c.Verbosity = TrackingVerbosity.Minimal));
+
+		Assert.Equal(TrackingVerbosity.Minimal, provider.GetRequiredService<WhyDidYouRenderOptionsHolder>().Current.Verbosity);
+	}
+
+	[Fact]
+	public void Settings_bind_from_a_configuration_section()
+	{
+		var configuration = JsonConfiguration("""{ "Verbosity": "Verbose", "ExcludeComponents": ["Grid*"] }""");
+		using var provider = BuildProvider(register: s => s.AddWhyDidYouRender(configuration));
+
+		var options = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>().Current;
+
+		Assert.Equal(TrackingVerbosity.Verbose, options.Verbosity);
+		Assert.False(options.Components.Allows(typeof(GridWidget)));
+	}
+
+	[Fact]
+	public void Settings_set_in_code_win_over_the_configuration_section()
+	{
+		var configuration = JsonConfiguration("""{ "Enabled": false, "Verbosity": "Verbose" }""");
+		using var provider = BuildProvider(register: s => s.AddWhyDidYouRender(configuration, c => c.Enabled = true));
 
 		var options = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>().Current;
 
 		Assert.True(options.Enabled);
 		Assert.Equal(TrackingVerbosity.Verbose, options.Verbosity);
-		Assert.False(options.Components.Allows(typeof(GridWidget)));
 	}
 
 	[Fact]
@@ -78,7 +95,7 @@ public class TrackingRegistrationTests
 	{
 		using var bunit = new BunitContext();
 		bunit.Services.AddFakeLogging();
-		bunit.Services.AddWhyDidYouRenderTracking(null, null);
+		bunit.Services.AddWhyDidYouRender();
 		var cut = bunit.Render<Counter>();
 
 		cut.Find("button").Click();
@@ -92,22 +109,24 @@ public class TrackingRegistrationTests
 		Assert.Contains($"[session {session.Id}]", click.Message);
 	}
 
-	private static ServiceProvider BuildProvider(
-		bool validateScopes = false,
-		Action<WhyDidYouRenderConfig>? configure = null,
-		IConfiguration? configuration = null
-	)
+	private static ServiceProvider BuildProvider(bool validateScopes = false, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
-		services.AddWhyDidYouRenderTracking(configure, configuration);
+		if (register is null)
+			services.AddWhyDidYouRender();
+		else
+			register(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = validateScopes });
 	}
+
+	private static IConfiguration JsonConfiguration(string json) =>
+		new ConfigurationBuilder().AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json))).Build();
 
 	private sealed class GridWidget;
 
 	private sealed class EmptyComponent : ComponentBase;
 
-	private sealed class Counter : TrackedComponentBaseNext
+	private sealed class Counter : TrackedComponentBase
 	{
 		private int _count;
 

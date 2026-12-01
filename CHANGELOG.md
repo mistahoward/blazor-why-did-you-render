@@ -12,13 +12,15 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
-4.0.0 is a rebuild, landing one pull request at a time. The full list of breaking changes, and what to do about each one, will be in the 4.0.0 migration guide.
+4.0.0 is a rebuild, landing one pull request at a time. The [migration guide](docs/migrating-to-v4.md) lists every breaking change and what to do about it; it's finished for the release.
 
 ### Added
 
--   `ComponentRenderTracker`, for components that can't inherit `TrackedComponentBase` because they already inherit a component library's base class. Create one in the constructor and call `OnSetParameters` from `SetParametersAsync`. It does nothing until the 4.0.0 setup that registers WhyDidYouRender's services lands.
--   New output, switched on with the tracking engine at the 4.0.0 cutover:
+-   `ComponentRenderTracker`, for components that can't inherit `TrackedComponentBase` because they already inherit a component library's base class. Create one in the constructor and call `OnSetParameters` from `SetParametersAsync`.
+-   `AddWhyDidYouRender(IConfiguration, Action<WhyDidYouRenderConfig>)`, which reads settings from configuration and then lets code adjust them.
+-   New output:
     -   **One log line per render** through `ILogger`, saying whether the render was needed, why, and what asked for it: `Counter render #2: necessary — _count changed [event: Increment] (0.4 ms) [session 1a2b3c4d]`. Avoidable and frequent renders log as warnings, the rest as information.
+    -   **Readable values.** Simple values and records print as themselves, collections as their size, and other objects as their short type name, never a fully qualified one.
     -   **Two log categories,** so you can set their levels separately: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own problems. Event ids are stable.
     -   **One session per user.** Each circuit, SSR request, WebAssembly app or MAUI WebView gets its own short session id, and `IRenderTrackingSession` lets you show it.
     -   **Browser console output that works.** Each render shows in the user's own browser console as one collapsed group: a color-coded title with the verdict and timing, then what changed, what asked for the render, a table of the changes, a tip and the session.
@@ -31,24 +33,41 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   **OpenTelemetry metrics**, turned on with the new `TrackingOutput.OpenTelemetry`: a render counter and a render-time histogram, tagged by component, trigger and verdict. Spans are now opt-in through `OpenTelemetrySpans` (`None`, `Avoidable` or `All`), and each span is its own trace instead of a child of whatever trace was running. `WhyDidYouRenderTelemetry` has every name to register.
     -   **Settings are checked.** Values that can't mean anything (a negative count, a threshold that isn't a number) stop a Server app from starting, with a message saying which. In WebAssembly and MAUI they switch tracking off and log why. A reload with bad values keeps the previous settings.
     -   **No duplicates in WebAssembly.** There, `ILogger` already writes to the browser console, so `Output = Both` writes only to the browser console instead of printing every render twice.
--   A new tracking engine, built alongside 3.x's and switched on at the 4.0.0 cutover:
+-   A new tracking engine behind `TrackedComponentBase`:
     -   **Every render, with nothing to remember.** It judges every render exactly when it happens, including renders after `await`s and from timers, and in components that override `OnAfterRender` without calling `base`.
     -   **It sees base-class state.** It tracks private fields in intermediate base classes, and `[TrackState]` on computed properties.
     -   **It names the cause.** It reports what caused each render: changed parameters (cascading ones included), the event handler by name, batched `StateHasChanged` calls, or an async lifecycle method.
     -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see all the state involved. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of the fields it can't see into.
 
+### Changed
+
+-   **`AddWhyDidYouRender` is the whole setup,** on Server, WebAssembly, static SSR and MAUI Hybrid. The `Initialize...` calls (`InitializeSSRServices`, `InitializeAsync`, `InitializeServerAsync`, `InitializeWasmAsync`, `InitializeWhyDidYouRenderAsync`) still compile but do nothing, and are marked obsolete. Delete them.
+-   **`AddWhyDidYouRender(IConfiguration? configuration = null)` is now two overloads,** `AddWhyDidYouRender()` and `AddWhyDidYouRender(IConfiguration)`. Source that calls either form still compiles. On Server, settings read from configuration follow it when it reloads.
+-   **A child that its parent renders again with the same values is now avoidable.** 3.x called it necessary. 4.0 says so when it can see every parameter, and "can't tell" when it can't.
+-   **Output names changed.** Renders log under `Blazor.WhyDidYouRender.Renders`, not `Blazor.WhyDidYouRender.Logging.ServerWhyDidYouRenderLogger`. The `wdyrl.*` instruments are now `blazor.whydidyourender.renders` (tagged with the verdict, which replaces `wdyrl.rerenders.unnecessary`) and `blazor.whydidyourender.render.duration`, in seconds. The meter and activity source keep their names. The [migration guide](docs/migrating-to-v4.md#output-names-and-formats-changed) has the full table.
+-   `AddWhyDidYouRenderAspire` turns on OpenTelemetry output with metrics, plus a span for every render (`OpenTelemetrySpans.All`), as it did in 3.x.
+-   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
+
+### Deprecated
+
+-   **3.x settings that 4.0 doesn't use** still load, but do nothing and are marked obsolete: `EnableOtelLogs`, `IncludeSessionInfo`, `LogOnlyWhenParametersChange`, `HighlightUnnecessaryRerenders`, `LogStateChanges`, `LogDetailedStateChanges`, `MaxStateComparisonDepth`, `EnableCollectionContentTracking`, `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents`, `MinimumLogLevel`, `EnableStructuredLogging`, `EnableCorrelationIds`, `ComponentWhitelist`, `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode`, `TrackDuringPrerendering`, `TrackDuringHydration`, `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes`, `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes`, `AutoDetectEnvironment` and `ForceHostingModel`. If any is set, startup logs one warning naming them. The [migration guide](docs/migrating-to-v4.md#settings-that-do-nothing) says what to use instead. They're removed in 5.0, with `BlazorHostingModel` and `Logging.LogLevel`.
+-   **`EnableOpenTelemetry`, `EnableOtelTraces` and `TrackingOutput.Logger` still work, but are obsolete.** Use `Output |= TrackingOutput.OpenTelemetry`, `OpenTelemetrySpans` and `TrackingOutput.Console`. Startup logs a warning while they're in use. `EnableOtelTraces` now defaults to `false`, because spans are opt-in.
+-   **`WhyDidYouRenderConfig.Validate`, `ValidateAndThrow`, `AdaptForEnvironment` and `GetConfigurationSummary` are obsolete.** 4.0 checks settings at startup by itself. `Validate` returns 4.0's errors, and `AdaptForEnvironment` does nothing.
+-   **Attribute properties 4.0 doesn't read are obsolete:** `TrackState.UseCustomComparer`, `IgnoreState.LogExclusion`, `IgnoreState.ApplyToInheritedClasses`, `IgnoreStateTracking.LogExclusion`, `IgnoreStateTracking.ApplyToInheritedClasses`, `StateTrackingOptions.LogStateChanges` and `StateTrackingOptions.MaxComparisonDepth`.
+
 ### Removed
 
+-   **`RenderTrackerService` and the rest of the 3.x tracking pipeline,** about 70 public types in all, listed in the [migration guide](docs/migrating-to-v4.md#removed-types). Code that used `RenderTrackerService` gets a compile error pointing at the guide. A component that can't inherit `TrackedComponentBase` hosts a `ComponentRenderTracker` instead.
+-   **The library no longer registers `IHttpContextAccessor`.** If your app relied on that, call `builder.Services.AddHttpContextAccessor()` yourself. The package no longer depends on the `Microsoft.AspNetCore.Http` 2.2 packages.
 -   Public types that nothing in the library ever called: `AlertSeverity`, `AlertType`, `AttributeSummary`, `BenchmarkResults`, `ComponentKey`, `ComponentTrackingInfo`, `ComprehensiveStressTestResults`, `HealthSeverity`, `MemoryHealthStatus`, `MemoryInfo`, `MemoryManagementConfiguration`, `MemoryUsageResults`, `MemoryUsageStatistics`, `PerformanceAlert`, `PerformanceThresholds`, `SessionContext`, `StateChangeResult`, `StateTrackingStressTester`, `StressTestConfiguration`, `StressTestResult`, `TestComponent`, `ThreadSafeSnapshotEntry`, `ThreadSafeStateTracker`, `ThreadingConfiguration`, `ThreadingHealthSeverity`, `ThreadingHealthSeverityExtensions`, `ThreadingHealthStatus`, `ThreadingInfo`, `ThreadingStatistics`, and `TypeHelper.IsCollectionType`
 -   The v3 sample apps. New samples come with 4.0.0.
 
 ### Fixed
 
--   `ServerSessionContextService` no longer throws when the app hasn't set up session middleware. It falls back to the request's trace identifier, as it already did when the response had started.
-
-### Changed
-
--   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
+-   **No more session errors in Interactive Server** ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)). Sessions don't touch `HttpContext` at all now, so nothing breaks once the circuit outlives its request, and the library never clears the app's own session.
+-   **No more frozen circuits.** 3.x's error tracker looped forever, on the render thread, once it had seen 1,000 errors.
+-   **No more background loops piling up.** Every `InitializeServerAsync` call started another endless cleanup loop. 4.0 has none.
+-   **Server apps no longer start up as WebAssembly.** 3.x guessed the hosting model at startup and could guess wrong in Production. 4.0 doesn't need to know it.
 
 ### Repository
 
@@ -58,8 +77,13 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Tests use bUnit, and tests that share process-wide state no longer run in parallel.
 -   `CLAUDE.md` describes how to work in the repo.
 -   Unit tests now render real components through bUnit on net8.0, net9.0 and net10.0. They include a parity suite that runs each scenario on `ComponentBase` and on the tracked base class and expects the same result.
--   Playwright tests check the new browser console output in real Chromium, for Interactive Server, WebAssembly and Auto: one console group per render, nothing from prerendering, and each browser seeing only its own session's renders.
+-   The end-to-end test app runs every scenario on the 4.0 setup alone.
+-   The libraries can't use `Console`: an analyzer fails the build (`src/BannedSymbols.txt`).
+-   The unit tests no longer depend on Moq; nothing used it after the 3.x tests went.
+-   CI runs the Playwright tests a second time against a published build of the test app, whose WebAssembly client is trimmed the way apps ship it, and fails if that app logs a warning from the library.
+-   Playwright tests pin the browser console output in real Chromium, for Interactive Server, WebAssembly and Auto: the exact wording and change table of a click, an avoidable child render and three batched `StateHasChanged` calls, a timer that's never called avoidable, nothing from static or prerendered renders, each browser seeing only its own session's renders, and a paused and resumed circuit starting a new session. `docs/output.md` shows the same output.
 -   Playwright end-to-end tests run a test app in static, Interactive Server, Interactive WebAssembly and Auto render modes on every pull request. They cover clicks, a timer that re-renders every second (the scenario behind [#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)), batched `StateHasChanged` calls and parent re-renders. They fail on any page error, console error or library warning in the server log.
+-   The browser console script is written in TypeScript (`Scripts/whydidyourender.ts`). It's type-checked strictly and compiled by the normal `dotnet build`, so there's no separate npm step, and a type error fails the build. The package still ships the compiled JavaScript.
 
 ## [3.3.1] - 2026-11-29
 

@@ -122,11 +122,73 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The same Playwright tests against a published build, whose WebAssembly client is trimmed the way apps ship it.
+  # The tests can't read this app's log from another process, so the last step checks it for library problems.
+  e2e-published:
+    name: E2E (Playwright, published and trimmed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      E2E_APP_URL: http://127.0.0.1:5280
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Publish the test app
+        run: dotnet publish tests/Blazor.WhyDidYouRender.E2E.App -c Release -o e2e-app
+
+      - name: Build the tests
+        run: dotnet build tests/Blazor.WhyDidYouRender.E2E -c Release
+
+      - name: Install Chromium
+        run: pwsh tests/Blazor.WhyDidYouRender.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Start the published app
+        working-directory: e2e-app
+        run: |
+          nohup dotnet Blazor.WhyDidYouRender.E2E.App.dll --urls "$E2E_APP_URL" > ../e2e-app.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -sf "$E2E_APP_URL/e2e/static/counter" > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat ../e2e-app.log
+          echo "::error::The published app didn't start within 30 seconds."
+          exit 1
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.E2E -c Release --no-build
+
+      # What AssertNoErrorsAsync checks in the in-process run. Render lines (Blazor.WhyDidYouRender.Renders) are left
+      # out, because an avoidable render logs as a warning on purpose.
+      - name: Check the app logged no library problems
+        run: |
+          if grep -E -A2 '^(warn|fail|crit): Blazor\.WhyDidYouRender\[' e2e-app.log; then
+            echo "::error::The published app logged warnings from WhyDidYouRender itself (above)."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces-published
+          path: |
+            tests/Blazor.WhyDidYouRender.E2E/bin/Release/net10.0/playwright-traces/
+            e2e-app.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The one required status check for main. Add new jobs to `needs` so they gate merges too.
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e]
+    needs: [build-test, e2e, e2e-published]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

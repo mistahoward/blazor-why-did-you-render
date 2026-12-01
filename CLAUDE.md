@@ -5,7 +5,7 @@
 ## Where things stand (Jay, 2026-11-29)
 
 - **4.0.0 is a rebuild, one PR per step.** The approved plan is `C:\Users\Alex\.claude\plans\so-this-tool-was-zany-wind-of-e914f3fc-c59b-4e2c-b39a-1eafcf0c365c.md`, outside the repo. Read the step you're on before starting it.
-- **Don't extend the v3 pipeline.** `RenderTrackerService`, `UnnecessaryRerenderDetector`, `Core/StateTracking/**`, `Logging/**`, `Services/**` and `Abstractions/**` are all deleted at the cutover (step 7). Until then, fix them only to keep `main` green. New code goes in `Blazor.WhyDidYouRender.Tracking`, side by side, and the cutover switches over to it in one PR.
+- **v3's pipeline is gone** since step 7 (the cutover). What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
 - **The top-level docs describe v3, and much of what they say is wrong.** Don't trust them for behavior: read the code. They're rewritten in step 11.
 
 ## Working the way Jay wants
@@ -31,26 +31,28 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 ```
 
 - **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
-- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, and packs the two libraries. It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`.
+- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`.
 
 ## Layout
 
-- `src/Blazor.WhyDidYouRender/Tracking/` is the v4 tracking core: `ComponentRenderTracker` (one per component instance), `TrackedComponentBaseNext` (becomes `TrackedComponentBase` at the cutover), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
-- **The v4 output path,** also in `Tracking/`:
+- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
+- **The output path,** also in `Tracking/`:
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.
   - `LoggerSink` and `TelemetrySink` are the logger and OpenTelemetry outputs.
-  - `BrowserConsoleSink` (scoped) is the browser console output. It formats on the render thread, queues, and sends batches to `src/Blazor.WhyDidYouRender/wwwroot/whydidyourender.js` (served at `_content/Blazor.WhyDidYouRender/`) with one `logBatch` call per batch.
-    - **The JS only draws.** All wording comes from `RenderEventFormatter`.
+  - `BrowserConsoleSink` (scoped) is the browser console output. It formats on the render thread, queues, and sends batches to the browser script with one `logBatch` call per batch.
+    - **The script is TypeScript:** `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts`, compiled by `Microsoft.TypeScript.MSBuild` during the normal build into `wwwroot/whydidyourender.js`, which is gitignored. The Razor SDK serves it at `_content/Blazor.WhyDidYouRender/` and packs it. `tsconfig.json` is strict, and a type error fails the build. Never commit or hand-edit the `.js`. Only the net10.0 build runs the compiler, before the SDK lists static web assets (see the csproj), so a clean checkout packs the script and the three framework builds never write it at once.
+    - **The script only draws.** All wording comes from `RenderEventFormatter`, and its interfaces mirror the records in `BrowserConsoleSink.cs`, so change both together.
     - **Text from .NET goes in as `%s` arguments,** never as the format string.
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
-  - `TrackingServiceCollectionExtensions.AddWhyDidYouRenderTracking` registers all of it. It's internal until the cutover.
+- `Extensions/ServiceCollectionExtensions.AddWhyDidYouRender` registers all of it, and is the whole setup: no `Initialize...` calls on any hosting model.
 - **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.
 - `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
-- `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit, bUnit (`BunitContext`, `Render<T>()`) and Moq.
+- `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit and bUnit (`BunitContext`, `Render<T>()`). Fakes are small hand-written classes, such as `RecordingTrackingContext` and `TestOptionsMonitor`.
 - **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
   - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
   - Every test waits for `data-interactive="true"` before clicking, and ends with `AssertNoErrorsAsync`.
+  - `BrowserConsoleContractTests` pins the browser console output word for word, and `docs/output.md` shows the same output. Change the formatter, the script, the tests and the doc together.
   - New scenarios go in that app, never in the samples.
   - To look at the app yourself (the browser console, say), start the `e2e-app` config in `.claude/launch.json` with the browser pane's `preview_start`, then read the console with `read_console_messages`.
 - `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.
@@ -72,8 +74,8 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - Tracking never throws into user code.
   - Off the renderer's thread, touch only `Interlocked` counters and flags.
   - Every option has a test that shows its effect.
-  - No `Console.*` in `src/`.
-- **Tests that touch process-wide state** (the static `RenderTrackerService.Instance`, `ActivityListener`, `MeterListener`) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
+  - No `Console.*` in `src/`. `src/BannedSymbols.txt` makes it a build error (RS0030); add other APIs the libraries must never call there.
+- **Tests that touch process-wide state** (`ActivityListener`, `MeterListener`, or the type-metadata caches that Hot Reload clears) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
 
 ## Commits and PRs
 

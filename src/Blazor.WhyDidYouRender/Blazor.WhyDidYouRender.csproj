@@ -13,12 +13,66 @@
     <SupportedPlatform Include="browser" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- The package's own default turns source maps on whatever tsconfig.json says; the shipped script has none. -->
+    <TypeScriptSourceMap>false</TypeScriptSourceMap>
+  </PropertyGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />
-    <!-- The E2E app registers the v4 services before the cutover makes that public. Removed at the cutover. -->
-    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.E2E.App" />
-    <InternalsVisibleTo Include="Blazor.WhyDidYouRender.E2E.App.Client" />
   </ItemGroup>
+
+  <!--
+    Scripts/*.ts compile to wwwroot/*.js during the build (tsconfig.json), and the Razor SDK ships wwwroot as
+    static web assets. PrivateAssets keeps the compiler out of the package's dependencies.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.TypeScript.MSBuild" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    The three framework builds run in parallel and would all write the same wwwroot file, so only one of them
+    runs the compiler and the others ask it for the result.
+  -->
+  <PropertyGroup>
+    <_BrowserScriptsTargetFramework>net10.0</_BrowserScriptsTargetFramework>
+    <TypeScriptCompileBlocked
+      Condition="'$(TargetFramework)' != '$(_BrowserScriptsTargetFramework)'"
+      >true</TypeScriptCompileBlocked
+    >
+  </PropertyGroup>
+
+  <!--
+    The Razor SDK lists wwwroot's static web assets before AssignTargetPaths, long before the compile step
+    where the TypeScript package runs the compiler. On a clean checkout (CI, every release) the script would be
+    missing from the package. So compile first, then list what's in wwwroot again. Removing before including
+    keeps an incremental build, where the evaluation glob already found the file, from listing it twice.
+  -->
+  <Target
+    Name="CompileBrowserScriptsBeforeStaticWebAssets"
+    BeforeTargets="ResolveProjectStaticWebAssets"
+    Condition="'$(TargetFramework)' != '' AND '$(NoBuild)' != 'true'"
+  >
+    <CallTarget
+      Targets="RunTscCompile"
+      Condition="'$(TargetFramework)' == '$(_BrowserScriptsTargetFramework)'"
+    />
+    <MSBuild
+      Projects="$(MSBuildProjectFullPath)"
+      Targets="RunTscCompile"
+      Properties="TargetFramework=$(_BrowserScriptsTargetFramework)"
+      Condition="'$(TargetFramework)' != '$(_BrowserScriptsTargetFramework)'"
+    />
+    <ItemGroup>
+      <_CompiledBrowserScript Include="wwwroot\**\*.js" />
+      <Content Remove="@(_CompiledBrowserScript)" />
+      <Content
+        Include="@(_CompiledBrowserScript)"
+        ExcludeFromSingleFile="true"
+        CopyToPublishDirectory="PreserveNewest"
+      />
+    </ItemGroup>
+  </Target>
 
   <!-- Versions live in Directory.Packages.props, one set per target framework. -->
   <ItemGroup>
@@ -33,9 +87,5 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <!-- Removed at the v4 cutover (step 7), together with the HttpContext session code. -->
-    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" />
-    <PackageReference Include="Microsoft.AspNetCore.Http.Extensions" />
-    <PackageReference Include="Microsoft.AspNetCore.Http" />
   </ItemGroup>
 </Project>

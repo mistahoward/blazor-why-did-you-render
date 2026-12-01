@@ -84,7 +84,7 @@ internal static class RenderEventFormatter
 			Delegate handler => handler.Method.Name.StartsWith('<') ? "(lambda)" : handler.Method.Name,
 			IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
 			bool b => b ? "true" : "false",
-			_ when ValueComparer.IsImmutable(value.GetType()) => SafeToString(value),
+			_ when ValueComparer.IsImmutable(value.GetType()) && HasOwnToString(value.GetType()) => SafeToString(value),
 			_ => $"({TrackedFieldCatalog.For(value.GetType()).FriendlyName})",
 		};
 
@@ -214,6 +214,13 @@ internal static class RenderEventFormatter
 			2 => $"{list[0]} and {list[1]}",
 			_ => $"{string.Join(", ", list.Take(list.Count - 1))} and {list[^1]}",
 		};
+	}
+
+	/// <summary>Records and types that override <c>ToString</c> say something useful; the default just repeats the full type name.</summary>
+	private static bool HasOwnToString(Type type)
+	{
+		var toString = type.GetMethod(nameof(ToString), Type.EmptyTypes);
+		return toString is not null && toString.DeclaringType != typeof(object) && toString.DeclaringType != typeof(ValueType);
 	}
 
 	private static string SafeToString(object value)

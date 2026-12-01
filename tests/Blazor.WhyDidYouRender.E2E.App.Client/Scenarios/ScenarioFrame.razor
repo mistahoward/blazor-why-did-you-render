@@ -1,13 +1,20 @@
 @*
-	Wraps every scenario with the attributes the E2E tests wait on: which renderer drew it, and whether
-	it's interactive yet. Tests never click before data-interactive is "true".
+	Wraps every scenario with the attributes the E2E tests wait on: which renderer drew it, whether it's
+	interactive yet, and the WhyDidYouRender session its renders are reported under. Tests never click
+	before data-interactive is "true".
 *@
-<section data-scenario="@Name" data-renderer="@RendererInfo.Name" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")">
+<section data-scenario="@Name"
+		 data-renderer="@RendererInfo.Name"
+		 data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")"
+		 data-session-id="@Session.Id">
 	<h1>@Name</h1>
 	@ChildContent
 </section>
 
 @code {
+	[Inject]
+	private Blazor.WhyDidYouRender.IRenderTrackingSession Session { get; set; } = default!;
+
 	[Parameter, EditorRequired]
 	public string Name { get; set; } = "";
 

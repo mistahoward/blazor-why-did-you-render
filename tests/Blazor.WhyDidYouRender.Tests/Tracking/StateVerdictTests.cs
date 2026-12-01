@@ -1,4 +1,5 @@
 using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -188,7 +189,7 @@ public class StateVerdictTests
 		Assert.Equal(RenderReason.UnobservedState, render.Reason);
 	}
 
-	internal sealed class Counter : TrackedComponentBaseNext
+	internal sealed class Counter : TrackedComponentBase
 	{
 		private int _currentCount;
 
@@ -221,7 +222,7 @@ public class StateVerdictTests
 		public string Name { get; set; } = "";
 	}
 
-	private sealed class FormComponent : TrackedComponentBaseNext
+	private sealed class FormComponent : TrackedComponentBase
 	{
 		private readonly FormModel _model = new();
 
@@ -241,7 +242,7 @@ public class StateVerdictTests
 		}
 	}
 
-	private sealed class TodoList : TrackedComponentBaseNext
+	private sealed class TodoList : TrackedComponentBase
 	{
 		[TrackState(TrackCollectionContents = true)]
 		private readonly List<string> _items = [];
@@ -256,7 +257,7 @@ public class StateVerdictTests
 
 	internal sealed record Forecast(string Summary, int Temperature);
 
-	private sealed class RecordHolder : TrackedComponentBaseNext
+	private sealed class RecordHolder : TrackedComponentBase
 	{
 		private Forecast _forecast = new("sunny", 20);
 
@@ -268,7 +269,7 @@ public class StateVerdictTests
 		}
 	}
 
-	private sealed class LoadingComponent : TrackedComponentBaseNext
+	private sealed class LoadingComponent : TrackedComponentBase
 	{
 		private readonly TaskCompletionSource<string[]?> _load = new();
 		private string[]? _forecasts;

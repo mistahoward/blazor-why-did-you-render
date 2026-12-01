@@ -10,7 +10,7 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>TrackedComponentBase</c> hosts one of these for you. A component that has to inherit from another base
+/// <see cref="Components.TrackedComponentBase"/> hosts one of these for you. A component that has to inherit from another base
 /// class (a component library's, for example) can host one itself:
 /// </para>
 /// <code>

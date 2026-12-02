@@ -164,7 +164,7 @@ internal sealed class TrackedFieldCatalog
 
 	private FieldPlan BuildPlan(TrackingOptions options)
 	{
-		var candidates = Members.Where(m => m.Ignore is null && !IsStatelessService(m.ValueType)).ToList();
+		var candidates = Members.Where(m => m.Ignore is null && !NeverHoldsWhatItShows(m.ValueType)).ToList();
 		var stateMembers = candidates.Where(m => m.Kind == MemberKind.State).ToList();
 		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && CouldHoldWhatItShows(m)).ToList();
 		var services = candidates
@@ -264,6 +264,9 @@ internal sealed class TrackedFieldCatalog
 		"Microsoft.JSInterop.IJSInProcessRuntime",
 		"Microsoft.JSInterop.IJSRuntime",
 	];
+
+	/// <summary>A component that hosts its own tracker keeps it in a field; that's no state of the component's.</summary>
+	private static bool NeverHoldsWhatItShows(Type type) => type == typeof(ComponentRenderTracker) || IsStatelessService(type);
 
 	private static bool IsStatelessService(Type type)
 	{

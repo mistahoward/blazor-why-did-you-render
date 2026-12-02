@@ -30,7 +30,7 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// }
 /// </code>
 /// <para>
-/// A hosted tracker can't see event handlers, so renders after an event are reported as "couldn't tell",
+/// A hosted tracker can't see event handlers, so renders after an event are reported as "can't tell",
 /// never as avoidable. Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to
 /// have them counted.
 /// </para>

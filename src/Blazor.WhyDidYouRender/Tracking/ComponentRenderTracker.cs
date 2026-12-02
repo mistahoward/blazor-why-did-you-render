@@ -446,6 +446,9 @@ public sealed class ComponentRenderTracker
 			return (RenderVerdict.Undetermined, reason);
 		}
 
+		var areParametersUnseen = triggers.ParametersSet && !options.TrackParameterChanges;
+		if (areParametersUnseen)
+			return (RenderVerdict.Undetermined, RenderReason.ParametersNotTracked);
 		if (triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.CannotCompare))
 			return (RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared);
 

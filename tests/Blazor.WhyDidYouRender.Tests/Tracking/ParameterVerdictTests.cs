@@ -182,7 +182,7 @@ public class ParameterVerdictTests
 	}
 
 	[Fact]
-	public void Parameter_changes_are_not_recorded_when_turned_off()
+	public void With_parameter_tracking_off_a_render_parameters_asked_for_is_never_called_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { TrackParameterChanges = false });
 		using var _ = bunit;
@@ -193,6 +193,7 @@ public class ParameterVerdictTests
 		var render = tracking.LastFor<SettingsChild>();
 		Assert.True(render.Triggers.ParametersSet);
 		Assert.Empty(render.Triggers.Parameters);
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParametersNotTracked), (render.Verdict, render.Reason));
 	}
 
 	internal sealed record Settings(int Level);

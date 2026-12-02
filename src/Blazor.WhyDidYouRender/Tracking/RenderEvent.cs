@@ -44,6 +44,9 @@ internal enum RenderReason
 
 	/// <summary>The component asked for the render with <c>StateHasChangedIntentionally</c>, so it isn't judged.</summary>
 	Intentional,
+
+	/// <summary>Parameters were set, but parameter tracking is off, so a changed one wouldn't show.</summary>
+	ParametersNotTracked,
 }
 
 /// <summary>How one parameter compares with the value the component had before.</summary>

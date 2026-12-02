@@ -123,6 +123,7 @@ internal static class RenderEventFormatter
 				RenderReason.ParameterCannotBeCompared => $"{JoinNames(UncomparableParameters(render))} can't be compared",
 				RenderReason.UnobservedState => $"it can't see inside {JoinNames(render.UnobservedFields)}",
 				RenderReason.DetectionDisabled => "avoidable-render detection is off",
+				RenderReason.ParametersNotTracked => "parameter tracking is off, so it can't see whether a parameter changed",
 				_ => "no reason recorded",
 			},
 		};

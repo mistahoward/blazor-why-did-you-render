@@ -50,6 +50,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   **`AddWhyDidYouRender(IConfiguration? configuration = null)` is now two overloads,** `AddWhyDidYouRender()` and `AddWhyDidYouRender(IConfiguration)`. Source that calls either form still compiles. On Server, settings read from configuration follow it when it reloads.
 -   **A child that its parent renders again with the same values is now avoidable.** 3.x called it necessary. 4.0 says so when it can see every parameter, and "can't tell" when it can't.
 -   **Output names changed.** Renders log under `Blazor.WhyDidYouRender.Renders`, not `Blazor.WhyDidYouRender.Logging.ServerWhyDidYouRenderLogger`. The `wdyrl.*` instruments are now `blazor.whydidyourender.renders` (tagged with the verdict, which replaces `wdyrl.rerenders.unnecessary`) and `blazor.whydidyourender.render.duration`, in seconds. The meter and activity source keep their names. The [migration guide](docs/migrating-to-v4.md#output-names-and-formats-changed) has the full table.
+-   Blazor.WhyDidYouRender.Aspire has its own README on nuget.org, about setting up OpenTelemetry, instead of a copy of the main package's.
 -   **Blazor.WhyDidYouRender.Aspire depends on OpenTelemetry now,** through `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later: the oldest version without the OpenTelemetry.Api propagation-header advisory (GHSA-g94r-2vxg-569j). It doesn't bring in the OpenTelemetry SDK.
 -   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
 

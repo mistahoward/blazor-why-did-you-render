@@ -4,6 +4,8 @@
     <PackageId>Blazor.WhyDidYouRender.Aspire</PackageId>
     <Description>OpenTelemetry setup for Blazor.WhyDidYouRender: one call sends its render metrics and spans to OpenTelemetry, for the Aspire dashboard or any OTLP backend.</Description>
     <PackageTags>blazor;aspire;opentelemetry;otel;metrics;tracing;performance;rendering</PackageTags>
+    <!-- Its own README, in place of the main package's (see src/Directory.Build.props). -->
+    <PackageReadmeSource>$(MSBuildThisFileDirectory)README.md</PackageReadmeSource>
   </PropertyGroup>
 
   <ItemGroup>

@@ -6,7 +6,7 @@
 
 - **4.0.0 is a rebuild, one PR per step.** The approved plan is `C:\Users\Alex\.claude\plans\so-this-tool-was-zany-wind-of-e914f3fc-c59b-4e2c-b39a-1eafcf0c365c.md`, outside the repo. Read the step you're on before starting it.
 - **v3's pipeline is gone** since step 7 (the cutover). What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
-- **The top-level docs describe v3, and much of what they say is wrong.** Don't trust them for behavior: read the code. They're rewritten in step 11.
+- **The docs describe 4.0** since step 11 (the docs). The 3.x guides are gone; they're at the `v3.3.1` tag.
 
 ## Working the way Jay wants
 
@@ -35,7 +35,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 ## Layout
 
-- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`, which hides `StateHasChanged` and both `InvokeAsync` overloads and adds `StateHasChangedIntentionally`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches four private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
+- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`, which hides `StateHasChanged` and both `InvokeAsync` overloads and adds `StateHasChangedIntentionally`), `TrackedFieldCatalog` (each component type's fields, parameters and injected services, and the plan of what to compare), `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches four private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
 - **The output path,** also in `Tracking/`:
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.
@@ -60,6 +60,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `BrowserConsoleContractTests` pins the browser console output word for word, and `docs/output.md` shows the same output. Change the formatter, the script, the tests and the doc together.
   - New scenarios go in that app, never in the samples.
   - To look at the app yourself (the browser console, say), start the `e2e-app` config in `.claude/launch.json` with the browser pane's `preview_start`, then read the console with `read_console_messages`.
+- **Docs:** `README.md` is packed into the nupkg, so its links are absolute github.com URLs (nuget.org breaks relative ones). The rest live in `docs/`: `getting-started.md`, `how-it-works.md`, `configuration.md`, `output.md` and `migrating-to-v4.md`. Two tests check them against the code: `ConfigurationDocsTests` (every setting, attribute and attribute property is in `configuration.md`) and `MigrationGuideTests` (every `[Obsolete]` member is named in the guide, and its message links to a heading there). `CONTRIBUTING.md` is for outside contributors.
 - **Samples:** every page lives in `samples/Shared`, a Razor class library, and says what to look for in the console. The hosts add only their startup: `samples/BlazorWebApp` (+ `.Client`; `?mode=wasm` runs the pages in WebAssembly), `samples/StandaloneWasm` and `samples/MauiHybrid`. [samples/README.md](samples/README.md) says how to run each.
   - A new user-facing feature gets a sample page, in `Shared`, so every host shows it.
   - `MauiHybrid` needs the MAUI workload, so it's not in the solution; `maui.yml` builds it.
@@ -78,11 +79,11 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 - **Anything the library talks to** (JS interop, `ILogger`, OpenTelemetry) sits behind something a test can fake.
 - **v4 invariants**, checked in review:
   - No static mutable state, except caches of type metadata keyed weakly by `Type` (`TrackedFieldCatalog`, the per-type caches in `ValueComparer`), which Hot Reload clears.
-  - A render is only called avoidable when the tracker can see everything that could have changed. Anything it can't see into (a mutable object compared by reference, the same mutable parameter instance, a new `RenderFragment`) makes the verdict "can't tell", never "avoidable". The rules are in `ComponentRenderTracker.Judge`; keep them and their tests in step.
+  - A render is only called avoidable when the tracker can see everything that could have changed. Anything it can't see into makes the verdict "can't tell", never "avoidable". The rules are in `ComponentRenderTracker.Judge` and `TrackedFieldCatalog.BuildPlan`, and [docs/how-it-works.md](docs/how-it-works.md) describes them: what's compared, the verdict order, and every case that makes it "can't tell". Keep the code, its tests and that page in step.
   - No global cache keyed by component: per-component state lives on the component's own tracker.
   - Tracking never throws into user code.
   - Off the renderer's thread, touch only `Interlocked` counters and flags.
-  - Every option has a test that shows its effect.
+  - Every option has a test that shows its effect, and a row in `docs/configuration.md`.
   - No `Console.*` in `src/`. `src/BannedSymbols.txt` makes it a build error (RS0030); add other APIs the libraries must never call there.
 - **Tests that touch process-wide state** (`ActivityListener`, `MeterListener`, or the type-metadata caches that Hot Reload clears) go in `[Collection(SharedGlobalStateCollection.Name)]`, which never runs in parallel.
 

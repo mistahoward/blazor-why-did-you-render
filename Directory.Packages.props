@@ -19,6 +19,14 @@
       Version="8.0.2"
     />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.1" />
+    <!-- Tests only: a real HostApplicationBuilder for the Aspire package's IHostApplicationBuilder overload. -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <!--
+      1.15.3 is the last OpenTelemetry with real net8.0 and net9.0 builds (later ones fall back to netstandard2.0
+      with Microsoft.Extensions 11.0), and it's Blazor.WhyDidYouRender.Aspire's floor, so the tests run against that here.
+    -->
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.15.3" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics" Version="8.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="8.0.1" />
@@ -40,6 +48,14 @@
       Version="9.0.2"
     />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.2" />
+    <!-- Tests only: a real HostApplicationBuilder for the Aspire package's IHostApplicationBuilder overload. -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="9.0.2" />
+    <!--
+      1.15.3 is the last OpenTelemetry with real net8.0 and net9.0 builds (later ones fall back to netstandard2.0
+      with Microsoft.Extensions 11.0), and it's Blazor.WhyDidYouRender.Aspire's floor, so the tests run against that here.
+    -->
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.15.3" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.2" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics" Version="9.0.2" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.2" />
@@ -61,6 +77,13 @@
       Version="10.0.1"
     />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.1" />
+    <!-- Tests only: a real HostApplicationBuilder for the Aspire package's IHostApplicationBuilder overload. -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.1" />
+    <!--
+      The dev host's OpenTelemetry, for its service defaults and for the tests on net10.0.
+    -->
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics" Version="10.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.1" />
@@ -86,6 +109,14 @@
     <!-- Fails the build when src/ uses an API listed in src/BannedSymbols.txt. Build-time only. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
 
+    <!--
+      Blazor.WhyDidYouRender.Aspire's one OpenTelemetry dependency, and the floor every app using it gets. It's the
+      oldest version that doesn't bring in OpenTelemetry.Api's propagation-header advisory (GHSA-g94r-2vxg-569j,
+      fixed in 1.15.3), so apps on slightly older Aspire templates aren't forced up to the newest OpenTelemetry.
+      The tests run on the dev host's newer SDK.
+    -->
+    <PackageVersion Include="OpenTelemetry.Api.ProviderBuilderExtensions" Version="1.15.3" />
+
     <!-- Tests -->
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="coverlet.collector" Version="6.0.2" />
@@ -101,7 +132,6 @@
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.11.1" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />

@@ -46,11 +46,7 @@ public static class Extensions
 			.Services.AddOpenTelemetry()
 			.WithMetrics(metrics =>
 			{
-				metrics
-					.AddAspNetCoreInstrumentation()
-					.AddHttpClientInstrumentation()
-					.AddRuntimeInstrumentation()
-					.AddMeter("Blazor.WhyDidYouRender");
+				metrics.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation();
 			})
 			.WithTracing(tracing =>
 			{
@@ -58,8 +54,7 @@ public static class Extensions
 					.AddAspNetCoreInstrumentation()
 					// Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
 					//.AddGrpcClientInstrumentation()
-					.AddHttpClientInstrumentation()
-					.AddSource("Blazor.WhyDidYouRender");
+					.AddHttpClientInstrumentation();
 			});
 
 		builder.AddOpenTelemetryExporters();
@@ -69,8 +64,10 @@ public static class Extensions
 
 	private static IHostApplicationBuilder AddOpenTelemetryExporters(this IHostApplicationBuilder builder)
 	{
-		// Always register the OTLP exporter. Aspire/DOTNET_* or OTEL_* environment variables will configure the endpoint.
-		builder.Services.AddOpenTelemetry().UseOtlpExporter();
+		// Only export when there's somewhere to send it: the AppHost sets OTEL_EXPORTER_OTLP_ENDPOINT for its resources.
+		var useOtlpExporter = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+		if (useOtlpExporter)
+			builder.Services.AddOpenTelemetry().UseOtlpExporter();
 
 		// Uncomment the following lines to enable the Azure Monitor exporter (requires the Azure.Monitor.OpenTelemetry.AspNetCore package)
 		//if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))

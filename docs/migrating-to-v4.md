@@ -122,6 +122,21 @@ These attribute properties still compile, but 4.0 doesn't read them. They're rem
 | `[StateTrackingOptions(LogStateChanges = ...)]` | Use the `Verbosity` setting. |
 | `[StateTrackingOptions(MaxComparisonDepth = ...)]` | Values are compared one level deep. |
 
+## AddWhyDidYouRenderAspire
+
+`services.AddWhyDidYouRenderAspire()` from `Blazor.WhyDidYouRender.Aspire` still works in 4.0: it turns on
+OpenTelemetry output with a span for every render, as in 3.x. It's obsolete, and removed in 5.0. Use this instead:
+
+```csharp
+builder.AddWhyDidYouRenderTelemetry();          // or builder.Services.AddWhyDidYouRenderTelemetry()
+```
+
+It adds WhyDidYouRender if the app hasn't, keeps its OpenTelemetry output on whatever `Output` says, and adds its
+source and meter to the tracing and metrics the app sets up with `services.AddOpenTelemetry()`, as the Aspire
+service defaults do. Spans are opt-in in 4.0: set `OpenTelemetrySpans` to `Avoidable` or `All` to get them. For an
+OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumentation()` adds WhyDidYouRender to a
+`TracerProviderBuilder` or a `MeterProviderBuilder`.
+
 ## Removed types
 
 These public types were internal plumbing. 4.0 removes them without an obsolete step.

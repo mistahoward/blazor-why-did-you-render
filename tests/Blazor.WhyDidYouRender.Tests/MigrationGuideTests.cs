@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Blazor.WhyDidYouRender.Aspire;
 using Blazor.WhyDidYouRender.Components;
 
 namespace Blazor.WhyDidYouRender.Tests;
@@ -22,7 +23,10 @@ public partial class MigrationGuideTests
 			member =>
 			{
 				var link = GuideLink().Match(member.Attribute.Message ?? "");
-				Assert.True(link.Success, $"{member.Name}'s [Obsolete] message doesn't link to {ObsoleteMessages.MigrationGuide}.");
+				Assert.True(
+					link.Success,
+					$"{member.Name}'s [Obsolete] message doesn't link to {WhyDidYouRender.ObsoleteMessages.MigrationGuide}."
+				);
 				Assert.True(
 					sections.Contains(link.Groups["anchor"].Value),
 					$"{member.Name} links to #{link.Groups["anchor"].Value}, which isn't a heading in docs/migrating-to-v4.md."
@@ -45,7 +49,8 @@ public partial class MigrationGuideTests
 	private static IEnumerable<(string Name, ObsoleteAttribute Attribute)> ObsoleteMembers()
 	{
 		const BindingFlags declaredPublic = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-		foreach (var type in typeof(TrackedComponentBase).Assembly.GetExportedTypes())
+		var packages = new[] { typeof(TrackedComponentBase).Assembly, typeof(WhyDidYouRenderTelemetryExtensions).Assembly };
+		foreach (var type in packages.SelectMany(package => package.GetExportedTypes()))
 		{
 			if (type.GetCustomAttribute<ObsoleteAttribute>() is { } onType)
 				yield return (type.FullName!, onType);

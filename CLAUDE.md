@@ -48,7 +48,11 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
 - `Extensions/ServiceCollectionExtensions.AddWhyDidYouRender` registers all of it, and is the whole setup: no `Initialize...` calls on any hosting model.
 - **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.
-- `src/Blazor.WhyDidYouRender/` is the library. `src/Blazor.WhyDidYouRender.Aspire/` is the Aspire/OpenTelemetry add-on. `src/Directory.Build.props` holds the package metadata for both.
+- `src/Blazor.WhyDidYouRender/` is the library. `src/Directory.Build.props` holds the package metadata for both packages, and packs the repository README unless a project sets `PackageReadmeSource`.
+- `src/Blazor.WhyDidYouRender.Aspire/` is the OpenTelemetry add-on: `AddWhyDidYouRenderTelemetry` (on `IServiceCollection` and `IHostApplicationBuilder`) and `AddWhyDidYouRenderInstrumentation` (on the tracer and meter provider builders).
+  - Its one OpenTelemetry dependency is `OpenTelemetry.Api.ProviderBuilderExtensions`, at the oldest version without a known advisory. Never the SDK.
+  - It packs its own README, and has its own copy of `ObsoleteMessages`.
+  - Its tests live in `tests/Blazor.WhyDidYouRender.Tests/Aspire/`. They run the OpenTelemetry SDK 1.15.3 on net8.0 and net9.0, the last release with real builds for them, and the dev host's version on net10.0.
 - `tests/Blazor.WhyDidYouRender.Tests/` uses xUnit and bUnit (`BunitContext`, `Render<T>()`). Fakes are small hand-written classes, such as `RecordingTrackingContext` and `TestOptionsMonitor`.
 - **E2E tests:** `tests/Blazor.WhyDidYouRender.E2E/` holds the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App{,.Client}/` is the app they drive. Its [README](tests/Blazor.WhyDidYouRender.E2E/README.md) covers how they work and how to read a failure's trace.
   - Every scenario component lives in the `.Client` project and runs at `/e2e/{static|server|wasm|auto}/{scenario}`.
@@ -56,7 +60,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `BrowserConsoleContractTests` pins the browser console output word for word, and `docs/output.md` shows the same output. Change the formatter, the script, the tests and the doc together.
   - New scenarios go in that app, never in the samples.
   - To look at the app yourself (the browser console, say), start the `e2e-app` config in `.claude/launch.json` with the browser pane's `preview_start`, then read the console with `read_console_messages`.
-- `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped.
+- `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped. Its service defaults stay as Aspire's template has them: apps add WhyDidYouRender with `AddWhyDidYouRenderTelemetry`, not by naming its source and meter there.
 - **Shared settings:**
   - `Directory.Build.props` sets nullable, implicit usings, warnings as errors, `AnalysisLevel` latest, and `IsPackable=false` unless a project opts in.
   - `Directory.Packages.props` holds every package version, with one framework set per target framework band. Add versions there, never in a csproj.

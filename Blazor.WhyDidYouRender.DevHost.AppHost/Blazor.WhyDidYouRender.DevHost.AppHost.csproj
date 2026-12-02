@@ -12,10 +12,4 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
   </ItemGroup>
-  <ItemGroup>
-    <ProjectReference
-      Include="..\src\Blazor.WhyDidYouRender.Aspire\Blazor.WhyDidYouRender.Aspire.csproj"
-      IsAspireProjectResource="false"
-    />
-  </ItemGroup>
 </Project>

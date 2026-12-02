@@ -81,6 +81,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   CI builds, tests (net8.0, net9.0, net10.0), checks formatting and packs every pull request. Publishing reuses it, so only packages CI built and tested are pushed, with the version taken from the release tag.
 -   Build settings and package versions live in one place each (`Directory.Build.props`, `Directory.Packages.props`), warnings are errors, and only the two library projects can be packed.
 -   The Aspire dev host moved to Aspire 13.6.5 and OpenTelemetry 1.21.0 for security advisories in the versions it used. It isn't part of either package.
+-   The Aspire dev host no longer references the library it never used, and its service defaults are back to Aspire's template: no WhyDidYouRender names hard-coded, and OTLP export only when an endpoint is set. The samples call `AddWhyDidYouRenderTelemetry` instead, from step 10.
 -   Tests use bUnit, and tests that share process-wide state no longer run in parallel.
 -   `CLAUDE.md` describes how to work in the repo.
 -   Unit tests now render real components through bUnit on net8.0, net9.0 and net10.0. They include a parity suite that runs each scenario on `ComponentBase` and on the tracked base class and expects the same result.

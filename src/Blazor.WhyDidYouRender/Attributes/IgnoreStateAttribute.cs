@@ -22,6 +22,14 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// [IgnoreState("This field is for internal caching only")]
 /// private Dictionary&lt;string, object&gt; _cache = new();
 /// </code>
+///
+/// On an <c>[Inject]</c> property, it says the service doesn't change what the component shows, so the service
+/// doesn't keep the component's own renders from being called avoidable:
+/// <code>
+/// [Inject, IgnoreState]
+/// private NavigationManager Navigation { get; set; } = default!;
+/// </code>
+/// On a <c>[Parameter]</c>, it leaves the parameter out of what the tracker watches between renders.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
 public sealed partial class IgnoreStateAttribute : Attribute

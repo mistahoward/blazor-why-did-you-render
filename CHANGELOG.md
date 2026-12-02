@@ -42,7 +42,10 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   **Every render, with nothing to remember.** It judges every render exactly when it happens, including renders after `await`s and from timers, and in components that override `OnAfterRender` without calling `base`.
     -   **It sees base-class state.** It tracks private fields in intermediate base classes, and `[TrackState]` on computed properties.
     -   **It names the cause.** It reports what caused each render: changed parameters (cascading ones included), the event handler by name, batched `StateHasChanged` calls, or an async lifecycle method.
-    -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see all the state involved. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of the fields it can't see into.
+    -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see everything that could have changed. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of what it can't see into: fields, parameters, and injected services.
+        -   **Injected services count.** A component's own renders say "can't tell" while it has an injected service, because the service could hold what it shows. Services that never do (`ILogger`, `IJSRuntime`, `IServiceProvider`, `IConfiguration`, `HttpClient`, string localizers) don't count. Mark one `[Inject, IgnoreState]` to say it doesn't change what the component shows. Services taken through a constructor count too.
+        -   **Parameters a component sets itself count.** A component that sets its own parameter, as two-way binding does (`Value = x; await ValueChanged.InvokeAsync(x)`), shows that as a change, even when the parent passes the same value back. A mutable parameter object the component changes in place gets "can't tell".
+        -   **With `TrackParameterChanges` off, parameters can't be seen,** so renders the parent asks for, and events in a component with parameters, get "can't tell".
 
 ### Changed
 

@@ -408,6 +408,7 @@ public sealed class ComponentRenderTracker
 		_hasBaseline = true;
 
 		var triggers = TakeTriggers();
+		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers));
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
 			: Judge(options, plan, triggers, stateChanges);
@@ -453,7 +454,7 @@ public sealed class ComponentRenderTracker
 			return (RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared);
 
 		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
-		if (isAskedForByTheComponentItself && plan.UnobservedFields.Length > 0)
+		if (isAskedForByTheComponentItself && plan.HasUnobservedMembers)
 			return (RenderVerdict.Undetermined, RenderReason.UnobservedState);
 		if (triggers.IsLifecycleContinuation)
 			return (RenderVerdict.Undetermined, RenderReason.LifecycleContinuation);
@@ -463,6 +464,17 @@ public sealed class ComponentRenderTracker
 			isAskedForByTheComponentItself ? RenderReason.NoTrackedStateChanged : RenderReason.ParametersUnchanged
 		);
 	}
+
+	/// <summary>
+	/// A parameter that differs from the last render because the parent passed something new is reported by the
+	/// parameter diff, so it isn't a change of the component's own. One the diff calls unchanged was assigned by the
+	/// component itself before the parent passed the same value back, as two-way binding does.
+	/// </summary>
+	private static bool IsExplainedByTheParent(FieldChange change, RenderTriggers triggers) =>
+		change.IsParameter
+		&& triggers.Parameters.Any(p =>
+			p.Kind != ParameterChangeKind.Unchanged && string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase)
+		);
 
 	private FieldPlan PlanFor(TrackingOptions options)
 	{
@@ -503,7 +515,7 @@ public sealed class ComponentRenderTracker
 
 			_currentState[i] = captured;
 			if (compare && !ValueComparer.AreEqual(_previousState[i], captured, mode))
-				changes.Add(new(member.DisplayName, _previousState[i], captured));
+				changes.Add(new(member.DisplayName, _previousState[i], captured, member.Kind == MemberKind.Parameter));
 		}
 
 		(_previousState, _currentState) = (_currentState, _previousState);
@@ -637,6 +649,7 @@ public sealed class ComponentRenderTracker
 			)
 			{
 				IsInteractive = renderer.IsInteractive,
+				UnobservedServices = Plan.UnobservedServices,
 			};
 		}
 	}

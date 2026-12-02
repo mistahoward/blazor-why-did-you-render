@@ -1,6 +1,8 @@
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -17,14 +19,15 @@ public class TrackedFieldCatalogTests
 	}
 
 	[Fact]
-	public void Leaves_parameters_injected_services_and_compiler_generated_fields_out_of_state()
+	public void Tells_parameters_and_injected_services_from_state_and_leaves_compiler_generated_fields_out()
 	{
-		var names = TrackedFieldCatalog.For(typeof(StatefulComponent)).Members.Select(m => m.DisplayName).ToList();
+		var members = TrackedFieldCatalog.For(typeof(StatefulComponent)).Members;
 
-		Assert.DoesNotContain("Value", names);
-		Assert.DoesNotContain("Theme", names);
-		Assert.DoesNotContain("Navigation", names);
-		Assert.DoesNotContain(names, n => n.StartsWith('<'));
+		Assert.Equal(MemberKind.Parameter, Assert.Single(members, m => m.DisplayName == "Value").Kind);
+		Assert.Equal(MemberKind.Parameter, Assert.Single(members, m => m.DisplayName == "Theme").Kind);
+		Assert.Equal(MemberKind.InjectedService, Assert.Single(members, m => m.DisplayName == "Navigation").Kind);
+		Assert.Equal(MemberKind.State, Assert.Single(members, m => m.DisplayName == "Title").Kind);
+		Assert.DoesNotContain(members, m => m.DisplayName.StartsWith('<'));
 	}
 
 	[Fact]
@@ -125,29 +128,30 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { AutoTrackFields = false });
 
-		Assert.All(plan.Members, m => Assert.NotNull(m.Track));
-		Assert.NotEmpty(plan.Members);
+		var state = plan.Members.Where(m => m.Kind == MemberKind.State).ToList();
+		Assert.All(state, m => Assert.NotNull(m.Track));
+		Assert.NotEmpty(state);
 	}
 
 	[Fact]
-	public void Plan_is_empty_when_state_tracking_is_off_or_the_component_opts_out()
+	public void Plan_tracks_no_state_when_state_tracking_is_off_or_the_component_opts_out()
 	{
-		Assert.True(
-			TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { EnableStateTracking = false }).IsEmpty
-		);
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { EnableStateTracking = false });
+		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.State);
+		Assert.Contains("_count", plan.UnobservedFields);
 		Assert.True(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(new TrackingOptions()).IsEmpty);
 		Assert.True(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(new TrackingOptions()).IsEmpty);
 	}
 
 	[Fact]
-	public void Plan_is_empty_for_components_the_state_filter_excludes()
+	public void Plan_tracks_no_state_for_components_the_state_filter_excludes()
 	{
 		var options = new TrackingOptions
 		{
 			StateTrackedComponents = new ComponentFilter(null, [nameof(StatefulComponent)], namePatternsMatchFullNames: true),
 		};
 
-		Assert.True(TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(options).IsEmpty);
+		Assert.DoesNotContain(TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(options).Members, m => m.Kind == MemberKind.State);
 	}
 
 	[Fact]
@@ -163,8 +167,11 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { MaxTrackedFieldsPerComponent = 4 });
 
-		Assert.Equal(4, plan.Members.Length);
-		Assert.All(plan.Members.Take(4), m => Assert.NotNull(m.Track));
+		var state = plan.Members.Where(m => m.Kind == MemberKind.State).ToList();
+		Assert.Equal(4, state.Count);
+		Assert.All(state, m => Assert.NotNull(m.Track));
+		// Parameters aren't state, so the cap leaves them alone.
+		Assert.Contains(plan.Members, m => m.Kind == MemberKind.Parameter);
 	}
 
 	[Fact]
@@ -180,6 +187,47 @@ public class TrackedFieldCatalogTests
 		Assert.DoesNotContain("_tags", plan.UnobservedFields);
 		Assert.DoesNotContain("_model", plan.UnobservedFields);
 		Assert.DoesNotContain("_ignored", plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Plan_watches_parameters_and_lists_the_ones_it_cannot_see_inside()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(new TrackingOptions());
+
+		var watched = plan.Members.Where(m => m.Kind == MemberKind.Parameter).Select(m => m.DisplayName);
+		Assert.Equal(["Basket", "Label", "Position"], watched.Order());
+		// A mutable object can change in place. Strings and immutable records can't, and handlers and fragments
+		// are left to the parameter diff.
+		Assert.Equal(["Basket"], plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Plan_lists_injected_services_it_cannot_see_inside_but_not_ones_that_never_hold_render_state()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(new TrackingOptions());
+
+		// Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Services.
+		Assert.Equal(["Cart"], plan.UnobservedServices);
+		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.InjectedService);
+	}
+
+	[Fact]
+	public void Plan_lists_every_parameter_as_unobserved_when_parameter_tracking_is_off()
+	{
+		var plan = TrackedFieldCatalog
+			.For(typeof(ParameterAndServiceComponent))
+			.GetPlan(new TrackingOptions { TrackParameterChanges = false });
+
+		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.Parameter);
+		Assert.Equal(["Basket", "Label", "Position"], plan.UnobservedFields.Order());
+	}
+
+	[Fact]
+	public void Finds_services_captured_from_a_primary_constructor()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(ConstructorInjectedComponent)).GetPlan(new TrackingOptions());
+
+		Assert.Equal(["cart"], plan.UnobservedFields);
 	}
 
 	[Fact]
@@ -260,6 +308,58 @@ public class TrackedFieldCatalogTests
 	}
 
 	private sealed record Point(int X, int Y);
+
+	internal sealed class Cart
+	{
+		public int Count { get; set; }
+	}
+
+	private sealed class ParameterAndServiceComponent : ComponentBase
+	{
+		[Parameter]
+		public string Label { get; set; } = "";
+
+		[Parameter]
+		public Point Position { get; set; } = new(0, 0);
+
+		[Parameter]
+		public Cart Basket { get; set; } = default!;
+
+		[Parameter, IgnoreState]
+		public Cart IgnoredBasket { get; set; } = default!;
+
+		[Parameter]
+		public EventCallback OnSave { get; set; }
+
+		[Parameter]
+		public RenderFragment? ChildContent { get; set; }
+
+		[Inject]
+		private Cart Cart { get; set; } = default!;
+
+		[Inject, IgnoreState]
+		private Cart IgnoredCart { get; set; } = default!;
+
+		[Inject]
+		private ILogger<ParameterAndServiceComponent> Logger { get; set; } = default!;
+
+		[Inject]
+		private IJSRuntime JS { get; set; } = default!;
+
+		[Inject]
+		private HttpClient Http { get; set; } = default!;
+
+		[Inject]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public int Touch() =>
+			Cart.Count + IgnoredCart.Count + Logger.GetHashCode() + JS.GetHashCode() + Http.GetHashCode() + Services.GetHashCode();
+	}
+
+	private sealed class ConstructorInjectedComponent(Cart cart, ILogger<ConstructorInjectedComponent> logger) : ComponentBase
+	{
+		public int Touch() => cart.Count + logger.GetHashCode();
+	}
 
 	private abstract class IntermediateBase : ComponentBase
 	{

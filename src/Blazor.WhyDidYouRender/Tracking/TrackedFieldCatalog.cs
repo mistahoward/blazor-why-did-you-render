@@ -20,6 +20,19 @@ internal enum TrackingFailure
 	Publish = 32,
 }
 
+/// <summary>What a member of a component is to Blazor, which decides how the tracker watches it.</summary>
+internal enum MemberKind
+{
+	/// <summary>A field or auto-property the component keeps for itself.</summary>
+	State,
+
+	/// <summary>A <c>[Parameter]</c> or cascading parameter, watched between renders for values the component assigns itself.</summary>
+	Parameter,
+
+	/// <summary>An <c>[Inject]</c> property. The tracker can't see inside a service, so it's never compared.</summary>
+	InjectedService,
+}
+
 /// <summary>
 /// A field or property that can hold a component's state. <c>DisplayName</c> is the name output shows
 /// (the property's name for an auto-property's backing field). <c>InheritanceDepth</c> is 0 for the
@@ -34,7 +47,8 @@ internal sealed record TrackedMember(
 	int InheritanceDepth,
 	bool IsReadOnly,
 	TrackStateAttribute? Track,
-	IgnoreStateAttribute? Ignore
+	IgnoreStateAttribute? Ignore,
+	MemberKind Kind = MemberKind.State
 )
 {
 	public object? Read(object component) => Field is not null ? Field.GetValue(component) : Property!.GetValue(component);
@@ -53,19 +67,24 @@ internal sealed record ParameterMember(
 }
 
 /// <summary>The members one component type tracks under one set of options, in the order they're compared.</summary>
-internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes, string[] unobservedFields)
+internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes, string[] unobservedFields, string[] unobservedServices)
 {
-	public static FieldPlan Empty { get; } = new([], [], []);
+	public static FieldPlan Empty { get; } = new([], [], [], []);
 
 	public TrackedMember[] Members { get; } = members;
 
 	public ComparisonMode[] Modes { get; } = modes;
 
 	/// <summary>
-	/// Members that could change without the tracker seeing it: mutable objects compared only by reference,
-	/// and members the options leave out. While there are any, an event can't be called avoidable.
+	/// Fields and parameters that could change without the tracker seeing it: mutable objects compared only by
+	/// reference, and members the options leave out. While there are any, an event can't be called avoidable.
 	/// </summary>
 	public string[] UnobservedFields { get; } = unobservedFields;
+
+	/// <summary>Injected services that could hold what the component shows. They count like <see cref="UnobservedFields"/>.</summary>
+	public string[] UnobservedServices { get; } = unobservedServices;
+
+	public bool HasUnobservedMembers => UnobservedFields.Length > 0 || UnobservedServices.Length > 0;
 
 	public bool IsEmpty => Members.Length == 0;
 }
@@ -145,14 +164,44 @@ internal sealed class TrackedFieldCatalog
 
 	private FieldPlan BuildPlan(TrackingOptions options)
 	{
-		var candidates = Members.Where(m => m.Ignore is null).ToList();
+		var candidates = Members.Where(m => m.Ignore is null && !IsStatelessService(m.ValueType)).ToList();
+		var stateMembers = candidates.Where(m => m.Kind == MemberKind.State).ToList();
+		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && CouldHoldWhatItShows(m)).ToList();
+		var services = candidates
+			.Where(m => m.Kind == MemberKind.InjectedService && !ValueComparer.IsImmutable(m.ValueType))
+			.Select(m => m.DisplayName)
+			.ToArray();
+
+		// A component can assign its own parameters, as two-way binding does, so they're compared between renders like state.
+		var watchedParameters = options.TrackParameterChanges
+			? parameters.Select(p => (Member: p, Mode: p.Track is not null ? ModeFor(p.Track) : DefaultModeFor(p.ValueType))).ToList()
+			: [];
+		var kept = TrackedState(options, stateMembers).Concat(watchedParameters).ToArray();
+
+		// Only a collection copy or an immutable type shows every change; same-instance changes inside anything else are invisible.
+		var fullyObserved = kept.Where(k => k.Mode == ComparisonMode.Collection || ValueComparer.IsImmutable(k.Member.ValueType))
+			.Select(k => k.Member)
+			.ToHashSet();
+		var unobserved = stateMembers
+			.Concat(parameters)
+			.Where(m => !fullyObserved.Contains(m) && !IsImmutableAndNeverReassigned(m))
+			.Select(m => m.DisplayName)
+			.ToArray();
+
+		return kept.Length == 0 && unobserved.Length == 0 && services.Length == 0
+			? FieldPlan.Empty
+			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved, services);
+	}
+
+	private List<(TrackedMember Member, ComparisonMode Mode)> TrackedState(TrackingOptions options, List<TrackedMember> stateMembers)
+	{
 		var isStateTrackingOff =
 			!options.EnableStateTracking
 			|| IgnoresStateTracking
 			|| StateOptions?.EnableStateTracking == false
 			|| !options.StateTrackedComponents.Allows(ComponentType);
 		if (isStateTrackingOff)
-			return candidates.Count == 0 ? FieldPlan.Empty : new FieldPlan([], [], [.. candidates.Select(m => m.DisplayName)]);
+			return [];
 
 		// [StateTrackingOptions] values win when the attribute is present: a bool attribute property can't say "not set".
 		var autoTrackFields = StateOptions?.AutoTrackSimpleTypes ?? options.AutoTrackFields;
@@ -161,7 +210,7 @@ internal sealed class TrackedFieldCatalog
 
 		var explicitlyTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
 		var autoTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
-		foreach (var member in candidates)
+		foreach (var member in stateMembers)
 		{
 			if (member.Track is not null)
 			{
@@ -173,24 +222,55 @@ internal sealed class TrackedFieldCatalog
 			if (!autoTrackFields || member.IsReadOnly || isInheritedAndExcluded)
 				continue;
 
-			// Simple types compare by value. Anything else is tracked by reference: a new instance is a change.
-			var mode = ValueComparer.IsSimpleType(member.ValueType) ? ComparisonMode.Value : ComparisonMode.Reference;
-			autoTracked.Add((member, mode));
+			autoTracked.Add((member, DefaultModeFor(member.ValueType)));
 		}
 
-		var kept = explicitlyTracked.Concat(autoTracked.Take(Math.Max(0, maxFields - explicitlyTracked.Count))).ToArray();
-		// Only a collection copy or an immutable type shows every change; same-instance changes inside anything else are invisible.
-		var fullyObserved = kept.Where(k => k.Mode == ComparisonMode.Collection || ValueComparer.IsImmutable(k.Member.ValueType))
-			.Select(k => k.Member)
-			.ToHashSet();
-		var unobserved = candidates
-			.Where(m => !fullyObserved.Contains(m) && !IsImmutableAndNeverReassigned(m))
-			.Select(m => m.DisplayName)
-			.ToArray();
+		return [.. explicitlyTracked.Concat(autoTracked.Take(Math.Max(0, maxFields - explicitlyTracked.Count)))];
+	}
 
-		return kept.Length == 0 && unobserved.Length == 0
-			? FieldPlan.Empty
-			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved);
+	/// <summary>Simple types compare by value. Anything else is tracked by reference: a new instance is a change.</summary>
+	private static ComparisonMode DefaultModeFor(Type type) =>
+		ValueComparer.IsSimpleType(type) ? ComparisonMode.Value : ComparisonMode.Reference;
+
+	/// <summary>
+	/// Handlers and render fragments are left to the parameter diff: Blazor hands a component a new instance of
+	/// them whenever its parent renders. So are unmatched attributes, which Blazor builds afresh on every call.
+	/// </summary>
+	private bool CouldHoldWhatItShows(TrackedMember parameter)
+	{
+		var type = parameter.ValueType;
+		var isHandlerOrFragment =
+			typeof(Delegate).IsAssignableFrom(type)
+			|| type == typeof(EventCallback)
+			|| (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
+		var isUnmatchedValues = string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
+		return !isHandlerOrFragment && !isUnmatchedValues;
+	}
+
+	/// <summary>
+	/// Services that never hold what a component shows, so a component that has one can still be judged.
+	/// Matched by name, so the library doesn't need their packages.
+	/// </summary>
+	private static readonly HashSet<string> _statelessServiceNames =
+	[
+		"System.IServiceProvider",
+		"System.Net.Http.HttpClient",
+		"System.Net.Http.IHttpClientFactory",
+		"Microsoft.Extensions.Configuration.IConfiguration",
+		"Microsoft.Extensions.Localization.IStringLocalizer",
+		"Microsoft.Extensions.Localization.IStringLocalizer`1",
+		"Microsoft.Extensions.Localization.IStringLocalizerFactory",
+		"Microsoft.Extensions.Logging.ILogger",
+		"Microsoft.Extensions.Logging.ILogger`1",
+		"Microsoft.Extensions.Logging.ILoggerFactory",
+		"Microsoft.JSInterop.IJSInProcessRuntime",
+		"Microsoft.JSInterop.IJSRuntime",
+	];
+
+	private static bool IsStatelessService(Type type)
+	{
+		var name = type.IsGenericType ? type.GetGenericTypeDefinition().FullName : type.FullName;
+		return name is not null && _statelessServiceNames.Contains(name);
 	}
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
@@ -273,24 +353,33 @@ internal sealed class TrackedFieldCatalog
 			);
 		}
 
-		// Auto-property backing fields are state like any other field, shown under the property's name.
-		// Parameters and injected services aren't state: parameters are diffed on their own.
+		// A primary constructor parameter the class uses after construction, such as an injected service, is a field too.
+		var capturedParameterName = TryGetPrimaryConstructorParameterName(field.Name);
+		if (capturedParameterName is not null)
+			return new(capturedParameterName, field, null, field.FieldType, declaringType, depth, field.IsInitOnly, null, null);
+
+		// Auto-property backing fields are shown under the property's name.
 		var propertyName = TryGetBackingFieldPropertyName(field.Name);
 		var property = propertyName is null ? null : declaringType.GetProperty(propertyName, DeclaredInstanceMembers);
-		var isState = property is not null && !IsParameter(property) && property.GetCustomAttribute<InjectAttribute>() is null;
-		return isState
-			? new(
-				property!.Name,
-				field,
-				null,
-				field.FieldType,
-				declaringType,
-				depth,
-				field.IsInitOnly,
-				property.GetCustomAttribute<TrackStateAttribute>() ?? field.GetCustomAttribute<TrackStateAttribute>(),
-				property.GetCustomAttribute<IgnoreStateAttribute>() ?? field.GetCustomAttribute<IgnoreStateAttribute>()
-			)
-			: null;
+		if (property is null)
+			return null;
+
+		var kind =
+			IsParameter(property) ? MemberKind.Parameter
+			: property.GetCustomAttribute<InjectAttribute>() is not null ? MemberKind.InjectedService
+			: MemberKind.State;
+		return new(
+			property.Name,
+			field,
+			null,
+			field.FieldType,
+			declaringType,
+			depth,
+			field.IsInitOnly,
+			property.GetCustomAttribute<TrackStateAttribute>() ?? field.GetCustomAttribute<TrackStateAttribute>(),
+			property.GetCustomAttribute<IgnoreStateAttribute>() ?? field.GetCustomAttribute<IgnoreStateAttribute>(),
+			kind
+		);
 	}
 
 	private static TrackedMember[] DisambiguateNames(List<TrackedMember> members)
@@ -340,6 +429,13 @@ internal sealed class TrackedFieldCatalog
 		|| property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
 
 	private static string BackingFieldName(string propertyName) => $"<{propertyName}>k__BackingField";
+
+	/// <summary>The C# compiler names the field that holds a captured primary constructor parameter <c>&lt;name&gt;P</c>.</summary>
+	private static string? TryGetPrimaryConstructorParameterName(string fieldName)
+	{
+		var isCapturedParameter = fieldName.Length > 3 && fieldName[0] == '<' && fieldName.EndsWith(">P", StringComparison.Ordinal);
+		return isCapturedParameter ? fieldName[1..^2] : null;
+	}
 
 	private static string? TryGetBackingFieldPropertyName(string fieldName)
 	{

@@ -67,8 +67,11 @@ internal enum ParameterChangeKind
 
 internal sealed record ParameterChange(string Name, object? Previous, object? Current, ParameterChangeKind Kind, bool IsCascading);
 
-/// <summary>A tracked field or property whose value differs from the previous render.</summary>
-internal sealed record FieldChange(string Name, object? Previous, object? Current);
+/// <summary>
+/// A tracked field or property whose value differs from the previous render. <c>IsParameter</c> marks a parameter
+/// the component assigned itself, which the parameter diff didn't explain.
+/// </summary>
+internal sealed record FieldChange(string Name, object? Previous, object? Current, bool IsParameter = false);
 
 /// <summary>Everything that asked for a render since the previous one.</summary>
 internal sealed record RenderTriggers(
@@ -114,4 +117,7 @@ internal sealed record RenderEvent(
 	/// prerendered render, so the browser console skips those.
 	/// </summary>
 	public bool? IsInteractive { get; init; }
+
+	/// <summary>Injected services the tracker can't see inside. Like <see cref="UnobservedFields"/>, they keep an event from being called avoidable.</summary>
+	public IReadOnlyList<string> UnobservedServices { get; init; } = [];
 }

@@ -174,6 +174,47 @@ public class RenderEventFormatterTests
 		Assert.Contains("TrackCollectionContents", view.Tip);
 	}
 
+	[Theory]
+	[InlineData(new string[0], "it can't see inside Cart", false, true)]
+	[InlineData(new[] { "_items" }, "it can't see inside _items and Cart", true, true)]
+	public void Can_t_tell_names_injected_services_and_says_how_to_leave_them_out(
+		string[] fields,
+		string expectedHeadline,
+		bool mentionsCollections,
+		bool mentionsIgnoreState
+	)
+	{
+		var render = Renders.Create(RenderVerdict.Undetermined, RenderReason.UnobservedState, Renders.Event("Add"), unobserved: fields) with
+		{
+			UnobservedServices = ["Cart"],
+		};
+
+		var view = RenderEventFormatter.Format(render, _normal);
+
+		Assert.Equal(expectedHeadline, view.Headline);
+		Assert.Equal(mentionsCollections, view.Tip!.Contains("TrackCollectionContents", StringComparison.Ordinal));
+		Assert.Equal(mentionsIgnoreState, view.Tip.Contains("[Inject, IgnoreState]", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void A_parameter_the_component_assigned_itself_is_one_row_marked_as_set_by_the_component()
+	{
+		var passedBack = new ParameterChange("Value", "b", "b", ParameterChangeKind.Unchanged, false);
+		var render = Renders.Create(
+			triggers: new RenderTriggers(true, [passedBack], ["TypeAsync"], 0, false),
+			stateChanges: [new("Value", "a", "b", IsParameter: true)]
+		);
+
+		var view = RenderEventFormatter.Format(render, _normal);
+
+		Assert.Equal(" — Value changed [parameters set (1), event: TypeAsync]", view.Details);
+		var change = Assert.Single(view.Changes);
+		Assert.Equal(
+			("parameter", "Value", "\"a\"", "\"b\"", "set by the component"),
+			(change.Kind, change.Name, change.Previous, change.Current, change.Note)
+		);
+	}
+
 	[Fact]
 	public void A_frequent_render_is_a_warning_and_says_how_frequent()
 	{

@@ -3,36 +3,19 @@ using System;
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Marks a component class to be completely excluded from state tracking during render analysis.
-/// When applied to a component, no fields or properties will be tracked for state changes,
-/// regardless of their types or other attributes.
+/// Don't compare this component's fields. Its parameters are still compared, and its renders still reported, but the
+/// renders it asks for itself (events, <c>StateHasChanged</c>) are never called avoidable.
 /// </summary>
 /// <remarks>
-/// Use this attribute on components where state tracking is not needed or would cause
-/// performance issues. Parameter tracking and other WhyDidYouRender features will still work.
-///
-/// Example usage:
 /// <code>
-/// [IgnoreStateTracking]
-/// public class PerformanceCriticalComponent : ComponentBase
-/// {
-///     // No state tracking will occur for any fields in this component
-/// }
-///
-/// [IgnoreStateTracking("This component has complex state that doesn't affect rendering")]
-/// public class DataProcessingComponent : ComponentBase
-/// {
-///     // State changes won't be tracked
-/// }
+/// [IgnoreStateTracking("Holds a large cache that doesn't change what it shows")]
+/// public partial class ReportViewer : TrackedComponentBase
 /// </code>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed partial class IgnoreStateTrackingAttribute : Attribute
 {
-	/// <summary>
-	/// Gets the reason why state tracking is disabled for this component.
-	/// This is used for documentation and diagnostic purposes.
-	/// </summary>
+	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>
 	public string? Reason { get; }
 
 	/// <summary>

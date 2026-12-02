@@ -3,28 +3,17 @@ using System;
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Marks a field or property to be explicitly excluded from state tracking during render analysis.
-/// This attribute can be applied to any field or property to opt it out of state change detection,
-/// even if it would normally be auto-tracked (like simple value types) or explicitly tracked.
+/// Leaves a field, property or parameter out: the tracker doesn't compare it, and doesn't count it as something it
+/// can't see into. Use it for members that don't change what the component shows.
 /// </summary>
 /// <remarks>
-/// Use this attribute when you have fields that change frequently but don't affect rendering,
-/// or when you want to exclude performance-sensitive fields from tracking.
-///
-/// Example usage:
 /// <code>
-/// [IgnoreState]
-/// private string _internalDebugId; // Excluded even though string is normally auto-tracked
-///
-/// [IgnoreState]
-/// private DateTime _lastAccessTime; // Performance-sensitive field
-///
-/// [IgnoreState("This field is for internal caching only")]
-/// private Dictionary&lt;string, object&gt; _cache = new();
+/// [IgnoreState("Only a cache")]
+/// private readonly Dictionary&lt;int, Order&gt; _cache = [];
 /// </code>
-///
 /// On an <c>[Inject]</c> property, it says the service doesn't change what the component shows, so the service
-/// doesn't keep the component's own renders from being called avoidable:
+/// doesn't keep the component's own renders from being called avoidable. An <c>@inject</c> directive can't take an
+/// attribute, so declare the service in <c>@code</c>:
 /// <code>
 /// [Inject, IgnoreState]
 /// private NavigationManager Navigation { get; set; } = default!;
@@ -34,10 +23,7 @@ namespace Blazor.WhyDidYouRender.Attributes;
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
 public sealed partial class IgnoreStateAttribute : Attribute
 {
-	/// <summary>
-	/// Gets the reason why this field is excluded from state tracking.
-	/// This is used for documentation and diagnostic purposes.
-	/// </summary>
+	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>
 	public string? Reason { get; }
 
 	/// <summary>

@@ -4,25 +4,19 @@ using System.Collections;
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Marks a field or property to be explicitly tracked for state changes during render analysis.
-/// This attribute is required for complex types (classes, custom structs, collections) to opt them into state tracking.
-/// Simple value types (string, int, bool, DateTime, etc.) are tracked automatically without this attribute.
+/// Always compares this field or property between renders, ahead of <c>MaxTrackedFieldsPerComponent</c> and even with
+/// <c>AutoTrackSimpleTypes</c> off. It's compared by value, with the type's own <c>Equals</c>, so a new record with the
+/// same values isn't a change.
 /// </summary>
 /// <remarks>
-/// Use this attribute when you want to track changes to complex objects that affect component rendering.
-/// The state tracking system will monitor changes to the decorated field/property and include them
-/// in unnecessary render detection analysis.
-///
-/// Example usage:
+/// Fields that aren't <c>readonly</c> are tracked without it: simple types by value, everything else by reference.
+/// It also works on a computed property with no backing field, and on a <c>[Parameter]</c>.
 /// <code>
 /// [TrackState]
-/// private MyCustomStateObject _complexState = new();
-///
-/// [TrackState]
-/// private List&lt;string&gt; _items = new();
+/// private Filter _filter = new("all");
 ///
 /// [TrackState(TrackCollectionContents = true)]
-/// private Dictionary&lt;string, object&gt; _data = new();
+/// private readonly List&lt;string&gt; _tags = [];
 /// </code>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
@@ -35,22 +29,17 @@ public sealed partial class TrackStateAttribute : Attribute
 	public int MaxComparisonDepth { get; set; } = 1;
 
 	/// <summary>
-	/// Gets or sets whether to track changes to collection contents (for IEnumerable types).
-	/// When true, changes to collection items will trigger state change detection.
-	/// When false (default), only collection reference changes are detected.
+	/// Copies the collection's elements at every render and compares the copies, so items added, removed or replaced
+	/// in place are changes. It copies up to 1,000 elements, from lists, arrays, sets and dictionaries; it never
+	/// enumerates a lazy sequence such as an <c>IQueryable</c>.
 	/// </summary>
 	/// <remarks>
-	/// Enabling this for large collections can significantly impact performance.
-	/// Consider using this only for small collections or when collection content changes
-	/// are critical for render analysis.
+	/// The copy holds the elements themselves, so a change inside a mutable element looks the same. Keep the elements
+	/// immutable, such as records, for the tracker to see every change. The copy costs time at every render.
 	/// </remarks>
 	public bool TrackCollectionContents { get; set; } = false;
 
-	/// <summary>
-	/// Gets or sets a custom description for this tracked state field.
-	/// This description will be included in diagnostic output to help identify
-	/// which state changes triggered renders.
-	/// </summary>
+	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>
 	public string? Description { get; set; }
 
 	/// <summary>

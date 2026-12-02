@@ -201,6 +201,7 @@ public class ValueComparerTests
 	[InlineData(typeof(Action))]
 	[InlineData(typeof(System.Collections.Immutable.ImmutableList<int>))]
 	[InlineData(typeof(System.Collections.Immutable.ImmutableArray<string>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableList<PointRecord>))]
 	[InlineData(typeof(Uri))]
 	[InlineData(typeof(Node))]
 	public void Types_that_cannot_change_in_place_are_immutable(Type type) => Assert.True(ValueComparer.IsImmutable(type));
@@ -213,7 +214,28 @@ public class ValueComparerTests
 	[InlineData(typeof(SettableRecord))]
 	[InlineData(typeof(RecordHoldingAList))]
 	[InlineData(typeof(IReadOnlyList<int>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableList<SettableField>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableArray<SettableRecord>))]
 	public void Types_that_can_change_in_place_are_mutable(Type type) => Assert.False(ValueComparer.IsImmutable(type));
+
+	[Theory]
+	[InlineData(typeof(List<string>))]
+	[InlineData(typeof(string[]))]
+	[InlineData(typeof(Dictionary<string, int>))]
+	[InlineData(typeof(HashSet<PointRecord>))]
+	[InlineData(typeof(ICollection<string>))]
+	[InlineData(typeof(IReadOnlyList<int>))]
+	public void A_copy_of_a_collection_of_immutable_elements_shows_every_change(Type type) =>
+		Assert.True(ValueComparer.CollectionCopyShowsEveryChange(type));
+
+	[Theory]
+	[InlineData(typeof(List<SettableField>))]
+	[InlineData(typeof(SettableRecord[]))]
+	[InlineData(typeof(Dictionary<string, SettableField>))]
+	[InlineData(typeof(ArrayList))]
+	[InlineData(typeof(IEnumerable<string>))]
+	public void A_copy_misses_changes_inside_mutable_or_unknown_elements_and_lazy_sequences_are_never_copied(Type type) =>
+		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(type));
 
 	private sealed class PlainClass;
 

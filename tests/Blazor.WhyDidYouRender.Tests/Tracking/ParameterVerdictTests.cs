@@ -281,6 +281,23 @@ public class ParameterVerdictTests
 		Assert.Equal(["Label"], render.UnobservedFields);
 	}
 
+	[Fact]
+	public void A_collection_tracked_parameter_of_mutable_items_cannot_be_compared()
+	{
+		// The parent changed an item in place; the copy holds the same item, so it looks unchanged.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<MutableSettings> { new() };
+		var cut = bunit.Render<SettingsListChild>(p => p.Add(c => c.Items, items));
+
+		items[0].Level = 5;
+		cut.Render(p => p.Add(c => c.Items, items));
+
+		var render = tracking.LastFor<SettingsListChild>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		Assert.Equal(ParameterChangeKind.CannotCompare, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
 	internal sealed record Settings(int Level);
 
 	internal sealed class MutableSettings
@@ -420,6 +437,15 @@ public class ParameterVerdictTests
 			builder.AddMultipleAttributes(1, Attributes);
 			builder.CloseElement();
 		}
+	}
+
+	private sealed class SettingsListChild : TrackedComponentBase
+	{
+		[Parameter]
+		[Blazor.WhyDidYouRender.Attributes.TrackState(TrackCollectionContents = true)]
+		public List<MutableSettings> Items { get; set; } = [];
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Items.Sum(i => i.Level));
 	}
 
 	private sealed class ListChild : TrackedComponentBase

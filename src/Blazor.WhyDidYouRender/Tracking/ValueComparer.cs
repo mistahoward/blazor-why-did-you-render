@@ -39,6 +39,7 @@ internal static class ValueComparer
 	private static readonly ConditionalWeakTable<Type, Func<object, object, bool>> _valueEqualityByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isMaterializedCollectionByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isImmutableByType = new();
+	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _copyShowsEveryChangeByType = new();
 
 	/// <summary>
 	/// Types compared by value with no opt-in: they can't change without being replaced, and a replacement
@@ -79,7 +80,10 @@ internal static class ValueComparer
 			|| type == typeof(Version)
 			|| (type.Namespace == "System.Collections.Immutable" && !type.IsInterface);
 		if (isKnownImmutable)
-			return true;
+		{
+			// An immutable list can still hold objects that change in place.
+			return !type.IsGenericType || type.GetGenericArguments().All(argument => ComputeIsImmutable(argument, visiting));
+		}
 
 		var couldHoldAnything =
 			type == typeof(object) || type.IsInterface || type.IsArray || (type.IsAbstract && !type.IsSealed) || type.IsPointer;
@@ -110,6 +114,29 @@ internal static class ValueComparer
 		}
 
 		return true;
+	}
+
+	/// <summary>
+	/// Whether a copy of a collection of this type shows every change to it: <see cref="Capture"/> copies it (it's
+	/// materialized, not a lazy sequence) and its elements can't change in place. The copy holds the elements
+	/// themselves, so a mutable element changed in place looks the same, and so does an element type it can't
+	/// know, as in a non-generic collection.
+	/// </summary>
+	public static bool CollectionCopyShowsEveryChange(Type collectionType) =>
+		_copyShowsEveryChangeByType.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
+
+	private static bool ComputeCollectionCopyShowsEveryChange(Type type)
+	{
+		if (type.IsArray)
+			return IsImmutable(type.GetElementType()!);
+
+		var genericInterfaces = type.GetInterfaces().Append(type).Where(t => t.IsGenericType).ToList();
+		bool IsA(Type candidate, Type definition) => candidate.GetGenericTypeDefinition() == definition;
+		var isMaterialized =
+			typeof(ICollection).IsAssignableFrom(type)
+			|| genericInterfaces.Any(t => IsA(t, typeof(ICollection<>)) || IsA(t, typeof(IReadOnlyCollection<>)));
+		var elementTypes = genericInterfaces.Where(t => IsA(t, typeof(IEnumerable<>))).Select(t => t.GetGenericArguments()[0]).ToList();
+		return isMaterialized && elementTypes.Count > 0 && elementTypes.All(IsImmutable);
 	}
 
 	/// <summary>

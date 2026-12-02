@@ -74,9 +74,16 @@ internal static class ParameterDiff
 			(collectionSnapshots ??= new(StringComparer.OrdinalIgnoreCase))[member.Name] = snapshot;
 			object? previousSnapshot = null;
 			var hasPrevious = previousCollectionSnapshots?.TryGetValue(member.Name, out previousSnapshot) == true;
-			return hasPrevious && ValueComparer.AreEqual(previousSnapshot, snapshot, ComparisonMode.Collection)
-				? ParameterChangeKind.Unchanged
-				: ParameterChangeKind.Changed;
+			if (!hasPrevious || !ValueComparer.AreEqual(previousSnapshot, snapshot, ComparisonMode.Collection))
+				return ParameterChangeKind.Changed;
+
+			// Equal copies only mean nothing changed when the copy covers every element and none can change in place.
+			var copyShowsEveryChange =
+				current is null
+				|| (
+					snapshot is CollectionSnapshot { IsTruncated: false } && ValueComparer.CollectionCopyShowsEveryChange(current.GetType())
+				);
+			return copyShowsEveryChange ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
 
 		return ClassifyValue(member, previous, current);

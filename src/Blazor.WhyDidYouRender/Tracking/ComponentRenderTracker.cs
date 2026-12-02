@@ -404,14 +404,15 @@ public sealed class ComponentRenderTracker
 
 		var plan = PlanFor(options);
 		var isFirstRender = !_hasBaseline;
-		var stateChanges = CaptureState(plan, compare: !isFirstRender);
+		var stateChanges = CaptureState(plan, compare: !isFirstRender, out var cutShort);
+		var unobservedFields = cutShort is null ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(cutShort)];
 		_hasBaseline = true;
 
 		var triggers = TakeTriggers();
 		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers));
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
-			: Judge(options, plan, triggers, stateChanges);
+			: Judge(options, plan.HasUnobservedMembers || cutShort is not null, triggers, stateChanges);
 		var rendersInLastSecond = RecordRenderTime(options);
 
 		return new PendingRender(
@@ -421,6 +422,7 @@ public sealed class ComponentRenderTracker
 			triggers,
 			stateChanges,
 			plan,
+			unobservedFields,
 			rendersInLastSecond,
 			options.FrequentRenderThreshold > 0 && rendersInLastSecond > options.FrequentRenderThreshold
 		);
@@ -428,7 +430,7 @@ public sealed class ComponentRenderTracker
 
 	private static (RenderVerdict Verdict, RenderReason Reason) Judge(
 		TrackingOptions options,
-		FieldPlan plan,
+		bool hasUnobservedMembers,
 		RenderTriggers triggers,
 		List<FieldChange> stateChanges
 	)
@@ -454,7 +456,7 @@ public sealed class ComponentRenderTracker
 			return (RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared);
 
 		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
-		if (isAskedForByTheComponentItself && plan.HasUnobservedMembers)
+		if (isAskedForByTheComponentItself && hasUnobservedMembers)
 			return (RenderVerdict.Undetermined, RenderReason.UnobservedState);
 		if (triggers.IsLifecycleContinuation)
 			return (RenderVerdict.Undetermined, RenderReason.LifecycleContinuation);
@@ -494,9 +496,13 @@ public sealed class ComponentRenderTracker
 		return plan;
 	}
 
-	private List<FieldChange> CaptureState(FieldPlan plan, bool compare)
+	/// <param name="plan">The members to capture.</param>
+	/// <param name="compare">Whether to compare with the previous render's values.</param>
+	/// <param name="cutShort">Collections too long to copy whole, so a change past the copied elements goes unseen.</param>
+	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string>? cutShort)
 	{
 		var changes = new List<FieldChange>();
+		cutShort = null;
 		for (var i = 0; i < plan.Members.Length; i++)
 		{
 			var member = plan.Members[i];
@@ -514,6 +520,8 @@ public sealed class ComponentRenderTracker
 			}
 
 			_currentState[i] = captured;
+			if (captured is CollectionSnapshot { IsTruncated: true })
+				(cutShort ??= []).Add(member.DisplayName);
 			if (compare && !ValueComparer.AreEqual(_previousState[i], captured, mode))
 				changes.Add(new(member.DisplayName, _previousState[i], captured, member.Kind == MemberKind.Parameter));
 		}
@@ -624,6 +632,7 @@ public sealed class ComponentRenderTracker
 		RenderTriggers Triggers,
 		List<FieldChange> StateChanges,
 		FieldPlan Plan,
+		string[] UnobservedFields,
 		int RendersInLastSecond,
 		bool IsFrequent
 	)
@@ -640,7 +649,7 @@ public sealed class ComponentRenderTracker
 				Triggers,
 				StateChanges,
 				!Plan.IsEmpty,
-				Plan.UnobservedFields,
+				UnobservedFields,
 				duration,
 				RendersInLastSecond,
 				IsFrequent,

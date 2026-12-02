@@ -178,10 +178,8 @@ internal sealed class TrackedFieldCatalog
 			: [];
 		var kept = TrackedState(options, stateMembers).Concat(watchedParameters).ToArray();
 
-		// Only a collection copy or an immutable type shows every change; same-instance changes inside anything else are invisible.
-		var fullyObserved = kept.Where(k => k.Mode == ComparisonMode.Collection || ValueComparer.IsImmutable(k.Member.ValueType))
-			.Select(k => k.Member)
-			.ToHashSet();
+		// Only an immutable type, or a copy of a collection of them, shows every change; anything else can change in place.
+		var fullyObserved = kept.Where(k => IsFullyObserved(k.Member, k.Mode)).Select(k => k.Member).ToHashSet();
 		var unobserved = stateMembers
 			.Concat(parameters)
 			.Where(m => !fullyObserved.Contains(m) && !IsImmutableAndNeverReassigned(m))
@@ -272,6 +270,15 @@ internal sealed class TrackedFieldCatalog
 		var name = type.IsGenericType ? type.GetGenericTypeDefinition().FullName : type.FullName;
 		return name is not null && _statelessServiceNames.Contains(name);
 	}
+
+	/// <summary>
+	/// Whether comparing a member this way sees every change to it. A collection copy holds the elements, not
+	/// copies of them, so it only sees changes when the elements can't change in place.
+	/// </summary>
+	private static bool IsFullyObserved(TrackedMember member, ComparisonMode mode) =>
+		mode == ComparisonMode.Collection
+			? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
+			: ValueComparer.IsImmutable(member.ValueType);
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
 	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>

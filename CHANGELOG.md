@@ -46,6 +46,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
         -   **Injected services count.** A component's own renders say "can't tell" while it has an injected service, because the service could hold what it shows. Services that never do (`ILogger`, `IJSRuntime`, `IServiceProvider`, `IConfiguration`, `HttpClient`, string localizers) don't count. Mark one `[Inject, IgnoreState]` to say it doesn't change what the component shows. Services taken through a constructor count too.
         -   **Parameters a component sets itself count.** A component that sets its own parameter, as two-way binding does (`Value = x; await ValueChanged.InvokeAsync(x)`), shows that as a change, even when the parent passes the same value back. A mutable parameter object the component changes in place gets "can't tell".
         -   **With `TrackParameterChanges` off, parameters can't be seen,** so renders the parent asks for, and events in a component with parameters, get "can't tell".
+        -   **Collection copies count only when they can see everything.** `[TrackState(TrackCollectionContents = true)]` copies a collection's elements, not the objects inside them, so a list of mutable items changed in place gets "can't tell". So does a collection longer than the 1,000 elements it copies, when it looks unchanged. `ImmutableList<T>` and the other immutable collections count as immutable only when their items are.
 
 ### Changed
 

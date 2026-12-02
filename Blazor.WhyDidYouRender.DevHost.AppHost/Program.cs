@@ -1,6 +1,9 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
-// The v3 samples were removed during the v4 rebuild. The new samples/BlazorWebApp
-// is added back here as a resource in step 10 of the rebuild plan.
+// The Blazor Web App sample, with WhyDidYouRender's telemetry on. Open the dashboard's Metrics page for
+// blazor.whydidyourender.renders, and Traces for a span per avoidable render.
+builder
+	.AddProject<Projects.Blazor_WhyDidYouRender_Samples_BlazorWebApp>("samples-web")
+	.WithEnvironment("WhyDidYouRender__OpenTelemetrySpans", "Avoidable");
 
 builder.Build().Run();

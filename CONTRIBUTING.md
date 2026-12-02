@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Bug reports, fixes and ideas are all welcome.
+Thanks for helping out! Bug reports, fixes and ideas are all welcome here.
 
 ## Reporting a bug
 
@@ -11,12 +11,13 @@ Thanks for helping. Bug reports, fixes and ideas are all welcome.
 - the smallest component that shows the problem;
 - what WhyDidYouRender printed for it, with `Verbosity` set to `Verbose`, and what you expected.
 
-A verdict you think is wrong is a bug worth reporting, especially an "avoidable" that wasn't. WhyDidYouRender should
-say "can't tell" before it guesses. [How it works](docs/how-it-works.md) has the rules it follows.
+If you think a verdict is wrong, that's a bug worth reporting - especially an "avoidable" that wasn't.
+WhyDidYouRender should say "can't tell" before it ever guesses. [How it works](docs/how-it-works.md) has the rules it
+follows.
 
 ## Setting up
 
-You need the .NET 10 SDK, and the .NET 8 and 9 runtimes to run the tests on every framework the package supports.
+You'll need the .NET 10 SDK, plus the .NET 8 and 9 runtimes to run the tests on every framework the package supports.
 On Windows, with [Chocolatey](https://chocolatey.org/), from Command Prompt:
 
 ```cmd
@@ -24,7 +25,7 @@ sudo choco install dotnet-10.0-sdk dotnet-8.0-runtime dotnet-8.0-aspnetruntime d
 ```
 
 `sudo` needs Windows' sudo turned on once (Settings › System › For developers › Enable sudo). On macOS and Linux,
-install the same SDK and runtimes from [dot.net](https://dot.net).
+grab the same SDK and runtimes from [dot.net](https://dot.net).
 
 Then build and test. These `dotnet` commands work the same in any shell:
 
@@ -36,8 +37,8 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 | Command | What it does |
 | --- | --- |
 | `dotnet build BlazorRenderTracker.sln` | Builds everything. Warnings are errors. |
-| `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. A few seconds. |
-| `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, as CI runs them. |
+| `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. Takes a few seconds. |
+| `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
 | `dotnet tool restore && dotnet csharpier format .` | Formats the code. CI runs `dotnet csharpier check .` |
 | `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
@@ -47,22 +48,22 @@ test's trace.
 
 ## Where things are
 
-- `src/Blazor.WhyDidYouRender/` is the library. `Tracking/` is the core: `ComponentRenderTracker` (one per
+- `src/Blazor.WhyDidYouRender/` is the library. `Tracking/` is the core of it: `ComponentRenderTracker` (one per
   component), `TrackedFieldCatalog` (what each component type has), `ParameterDiff` and `ValueComparer`, and the
   outputs (`LoggerSink`, `BrowserConsoleSink`, `TelemetrySink`). `RenderEventFormatter` holds all the wording.
-- `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts` is the browser console script. The build compiles it; never
-  edit or commit the `.js`.
+- `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts` is the browser console script. The build compiles it, so
+  never edit or commit the `.js`.
 - `src/Blazor.WhyDidYouRender.Aspire/` is the OpenTelemetry add-on.
 - `tests/Blazor.WhyDidYouRender.Tests/` has the unit tests (xUnit and bUnit). `tests/Blazor.WhyDidYouRender.E2E/`
   has the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App*` the app they drive.
 - `samples/` has the sample apps. Every page lives in `samples/Shared`.
 
-[CLAUDE.md](CLAUDE.md) goes into more detail, and is what the AI assistant working on this repo reads.
+[CLAUDE.md](CLAUDE.md) goes into more detail, and it's what the AI assistant working on this repo reads.
 
 ## The rules
 
-- **No false "avoidable".** A render is only called avoidable when the tracker can see everything that could have
-  changed. Anything it can't see into makes it "can't tell". The rules are in `ComponentRenderTracker.Judge`, and
+- **No false "avoidable".** A render only gets called avoidable when the tracker can see everything that could have
+  changed. Anything it can't see into makes it "can't tell". The rules live in `ComponentRenderTracker.Judge`, and
   [How it works](docs/how-it-works.md#the-verdict) describes them. Change both together, with tests.
 - **Tracking never throws into the app's code,** and never holds up a render.
 - **No static mutable state,** except caches of type information keyed by `Type`, which Hot Reload clears. What a
@@ -73,15 +74,15 @@ test's trace.
 - **No `Console.*` in `src`.** The build bans it.
 - **Public API has XML docs.** A missing one fails the build.
 - **Tests catch real mistakes.** Check that a new test fails without your change. Never skip a test, weaken a check
-  or add a suppression to get to green.
+  or add a suppression just to get to green.
 
 Changing what the browser console prints means changing four things together: `RenderEventFormatter`, the script,
 `BrowserConsoleContractTests` (which pins the output word for word) and [output.md](docs/output.md).
 
 ## Code style
 
-Tabs, file-scoped namespaces and `_camelCase` private fields. CSharpier decides formatting, so run it rather than
-formatting by hand. Prefer names to comments: `var isFirstRender = ...; if (isFirstRender)`. A comment says why,
+Tabs, file-scoped namespaces and `_camelCase` private fields. CSharpier decides formatting, so run it instead of
+formatting by hand. Prefer names over comments: `var isFirstRender = ...; if (isFirstRender)`. A comment says why,
 not what.
 
 ## Commits and pull requests
@@ -94,8 +95,8 @@ not what.
   package. Changes to tests, CI, samples or the dev host go under `### Repository` at the end.
 - **Say what you verified** in the pull request: what you ran, and what you didn't.
 
-CI checks formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two packages, and runs the E2E
-tests against the app in-process and published with trimming.
+CI checks formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two packages, and runs the E2E tests
+against the app in-process and published with trimming.
 
 ## Releases
 

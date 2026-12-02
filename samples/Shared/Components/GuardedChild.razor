@@ -1,0 +1,19 @@
+@inherits TrackedComponentBase
+
+<div class="child">
+	<h3>GuardedChild</h3>
+	<p>@Badge.Level, @Badge.Stars stars</p>
+</div>
+
+@code {
+	// Bookkeeping, not something this component shows, so the tracker leaves it out.
+	[IgnoreState]
+	private Badge? _lastRendered;
+
+	[Parameter, EditorRequired]
+	public Badge Badge { get; set; } = default!;
+
+	protected override bool ShouldRender() => Badge != _lastRendered;
+
+	protected override void OnAfterRender(bool firstRender) => _lastRendered = Badge;
+}

@@ -1,0 +1,27 @@
+@page "/"
+@inherits TrackedComponentBase
+
+<PageTitle>WhyDidYouRender samples</PageTitle>
+
+<h1>WhyDidYouRender samples</h1>
+
+<p>
+	Every page here inherits <code>TrackedComponentBase</code>, so each of its renders is reported: in the browser
+	console as a collapsed group, and through <code>ILogger</code>. Each report says whether the render was needed, why,
+	and what asked for it.
+</p>
+
+<h2>How to read a report</h2>
+<ul>
+	<li><strong>first render</strong>: the baseline later renders are compared with.</li>
+	<li><strong>necessary</strong>: a parameter or a field the component shows changed.</li>
+	<li><strong>avoidable</strong>: nothing it tracks changed, and it could see everything that could have.</li>
+	<li><strong>can't tell</strong>: it can't see inside something that might have changed, so it won't guess.</li>
+</ul>
+
+<p>Pick a page on the left, open the console, and click around.</p>
+
+<p>
+	In the Blazor Web App sample the pages run on the server. Open any of them with <code>?mode=wasm</code> on the end,
+	<a href="?mode=wasm" data-enhance-nav="false">like this</a>, to run them in WebAssembly instead.
+</p>

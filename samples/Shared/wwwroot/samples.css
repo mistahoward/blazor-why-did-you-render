@@ -1,0 +1,130 @@
+/* The samples' only styles: enough to be readable, nothing to learn. */
+:root {
+	--accent: #7c3aed;
+	--muted: #6b7280;
+	--line: #e5e7eb;
+	--panel: #f9fafb;
+	font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+	line-height: 1.5;
+	color: #111827;
+}
+
+body {
+	margin: 0;
+}
+
+.sample {
+	display: grid;
+	grid-template-columns: 17rem 1fr;
+	grid-template-rows: 1fr auto;
+	min-height: 100vh;
+}
+
+.sample-nav {
+	grid-row: 1 / 3;
+	background: var(--panel);
+	border-right: 1px solid var(--line);
+	padding: 1rem;
+}
+
+.sample-brand {
+	display: block;
+	font-weight: 700;
+	color: var(--accent);
+	text-decoration: none;
+	margin-bottom: 1rem;
+}
+
+.sample-links {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.sample-links a {
+	display: block;
+	padding: 0.35rem 0.5rem;
+	border-radius: 0.375rem;
+	color: inherit;
+	text-decoration: none;
+}
+
+.sample-links a.active {
+	background: #ede9fe;
+	color: var(--accent);
+}
+
+.sample-main {
+	padding: 1.5rem 2rem;
+	max-width: 52rem;
+}
+
+.sample-footer {
+	padding: 0.75rem 2rem;
+	border-top: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
+button {
+	font: inherit;
+	padding: 0.4rem 0.8rem;
+	margin: 0 0.5rem 0.5rem 0;
+	border: 1px solid var(--accent);
+	border-radius: 0.375rem;
+	background: white;
+	color: var(--accent);
+	cursor: pointer;
+}
+
+button:hover {
+	background: #ede9fe;
+}
+
+.children {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin: 1rem 0;
+}
+
+.child {
+	flex: 1 1 14rem;
+	border: 1px solid var(--line);
+	border-radius: 0.5rem;
+	padding: 0.75rem 1rem;
+}
+
+.child h3 {
+	margin: 0 0 0.5rem;
+	font-size: 1rem;
+}
+
+.explain {
+	margin-top: 1.5rem;
+	padding: 0.75rem 1rem;
+	border-left: 3px solid var(--accent);
+	background: var(--panel);
+}
+
+#blazor-error-ui {
+	display: none;
+	position: fixed;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	padding: 0.75rem 1.5rem;
+	background: #fef3c7;
+}
+
+@media (max-width: 40rem) {
+	.sample {
+		grid-template-columns: 1fr;
+	}
+
+	.sample-nav {
+		grid-row: auto;
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+}

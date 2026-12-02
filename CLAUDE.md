@@ -31,7 +31,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 ```
 
 - **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
-- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`.
+- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`. The one exception is `.github/workflows/maui.yml`, which builds the MAUI sample on Windows behind a path filter; a required check behind a path filter would sit pending on pull requests it skips.
 
 ## Layout
 
@@ -60,7 +60,11 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - `BrowserConsoleContractTests` pins the browser console output word for word, and `docs/output.md` shows the same output. Change the formatter, the script, the tests and the doc together.
   - New scenarios go in that app, never in the samples.
   - To look at the app yourself (the browser console, say), start the `e2e-app` config in `.claude/launch.json` with the browser pane's `preview_start`, then read the console with `read_console_messages`.
-- `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped. Its service defaults stay as Aspire's template has them: apps add WhyDidYouRender with `AddWhyDidYouRenderTelemetry`, not by naming its source and meter there.
+- **Samples:** every page lives in `samples/Shared`, a Razor class library, and says what to look for in the console. The hosts add only their startup: `samples/BlazorWebApp` (+ `.Client`; `?mode=wasm` runs the pages in WebAssembly), `samples/StandaloneWasm` and `samples/MauiHybrid`. [samples/README.md](samples/README.md) says how to run each.
+  - A new user-facing feature gets a sample page, in `Shared`, so every host shows it.
+  - `MauiHybrid` needs the MAUI workload, so it's not in the solution; `maui.yml` builds it.
+  - The browser pane can start `samples-web` and `samples-wasm` from `.claude/launch.json`.
+- `Blazor.WhyDidYouRender.DevHost.*` is an Aspire dev host for trying the telemetry. It's dev-only and never shipped. It runs the Blazor Web App sample as `samples-web`, with spans for avoidable renders. Its service defaults stay as Aspire's template has them: apps add WhyDidYouRender with `AddWhyDidYouRenderTelemetry`, not by naming its source and meter there.
 - **Shared settings:**
   - `Directory.Build.props` sets nullable, implicit usings, warnings as errors, `AnalysisLevel` latest, and `IsPackable=false` unless a project opts in.
   - `Directory.Packages.props` holds every package version, with one framework set per target framework band. Add versions there, never in a csproj.

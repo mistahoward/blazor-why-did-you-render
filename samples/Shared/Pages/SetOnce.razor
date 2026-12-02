@@ -1,0 +1,49 @@
+@page "/set-once"
+@inherits TrackedComponentBase
+@implements IDisposable
+
+<PageTitle>A parameter set once</PageTitle>
+
+<h1>A parameter set once (#13)</h1>
+
+<p>The parent's clock: <strong>@_now.ToString("HH:mm:ss")</strong></p>
+
+<BoardSettingsView Settings="_settings" />
+
+<div class="explain">
+	<p>
+		The parent sets <code>Settings</code> once, in <code>OnInitialized</code>, and never touches it again. Yet every
+		time the parent's clock ticks, <code>BoardSettingsView</code> renders, and a breakpoint on its
+		<code>Settings</code> setter is hit.
+	</p>
+	<p>
+		That's Blazor, not a bug: when a parent renders, it passes its children their parameters again, and a child
+		whose parameters include an object always renders. The child's report says exactly that:
+		<em>avoidable — the parent re-rendered and passed the same values</em>, asked for by
+		<em>parameters set (1)</em>, with <code>Settings</code> marked <em>unchanged</em>, and a tip to override
+		<code>ShouldRender</code> if the render is expensive.
+	</p>
+</div>
+
+@code {
+	private BoardSettings _settings = default!;
+	private DateTime _now = DateTime.Now;
+	private Timer? _clock;
+
+	protected override void OnInitialized() => _settings = new BoardSettings("Compact", ShowArchived: false);
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		var isFirstInteractiveRender = firstRender && RendererInfo.IsInteractive;
+		if (isFirstInteractiveRender)
+			_clock = new Timer(_ => _ = InvokeAsync(Tick), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+	}
+
+	private void Tick()
+	{
+		_now = DateTime.Now;
+		StateHasChanged();
+	}
+
+	public void Dispose() => _clock?.Dispose();
+}

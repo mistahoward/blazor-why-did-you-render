@@ -1,0 +1,55 @@
+name: MAUI sample
+
+# Builds the MAUI Hybrid sample (#13) on Windows, only when something it's built from changes. It isn't part of the
+# required `ci` check: the MAUI workload makes it slow, and a path filter would leave a required check pending forever
+# on pull requests it skips.
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "samples/MauiHybrid/**"
+      - "samples/Shared/**"
+      - "samples/Directory.Build.props"
+      - "Directory.Build.props"
+      - "Directory.Packages.props"
+      - "global.json"
+      - ".github/workflows/maui.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "samples/MauiHybrid/**"
+      - "samples/Shared/**"
+      - "samples/Directory.Build.props"
+      - "Directory.Build.props"
+      - "Directory.Packages.props"
+      - "global.json"
+      - ".github/workflows/maui.yml"
+
+concurrency:
+  group: maui-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the MAUI Hybrid sample (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install the MAUI workload
+        run: dotnet workload install maui
+
+      - name: Build
+        run: dotnet build samples/MauiHybrid/Blazor.WhyDidYouRender.Samples.MauiHybrid.csproj -c Release -f net10.0-windows10.0.19041.0

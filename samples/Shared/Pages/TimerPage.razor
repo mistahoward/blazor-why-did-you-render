@@ -1,0 +1,40 @@
+@page "/timer"
+@inherits TrackedComponentBase
+@implements IDisposable
+
+<PageTitle>A timer</PageTitle>
+
+<h1>A timer (#10)</h1>
+
+<p>Ticks: <strong>@_ticks</strong></p>
+
+<div class="explain">
+	<p>
+		A timer re-renders this page every second from a background thread, through <code>InvokeAsync</code>. Each tick
+		is <em>necessary</em>, <code>_ticks</code> changed, asked for by <em>StateHasChanged (via InvokeAsync)</em>.
+	</p>
+	<p>
+		In 3.x on Interactive Server, every tick logged a session error, because the library read
+		<code>HttpContext.Session</code> long after the request that started the circuit had finished.
+	</p>
+</div>
+
+@code {
+	private Timer? _timer;
+	private int _ticks;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		var isFirstInteractiveRender = firstRender && RendererInfo.IsInteractive;
+		if (isFirstInteractiveRender)
+			_timer = new Timer(_ => _ = InvokeAsync(Tick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+	}
+
+	private void Tick()
+	{
+		_ticks++;
+		StateHasChanged();
+	}
+
+	public void Dispose() => _timer?.Dispose();
+}

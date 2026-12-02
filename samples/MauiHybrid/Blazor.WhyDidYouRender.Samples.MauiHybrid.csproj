@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!--
+    The MAUI Hybrid sample (#13): the shared pages in a BlazorWebView. Windows only, unpackaged, so it runs with a plain
+    `dotnet run`. It needs the MAUI workload, so it's not in BlazorRenderTracker.sln; .github/workflows/maui.yml builds it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+    <RootNamespace>Blazor.WhyDidYouRender.Samples.MauiHybrid</RootNamespace>
+
+    <ApplicationTitle>WhyDidYouRender samples</ApplicationTitle>
+    <ApplicationId>com.mistahoward.whydidyourender.samples</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+
+    <!-- MAUI's own build warnings aren't this repo's to fix, so warnings stay warnings here, and only here. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\Blazor.WhyDidYouRender.Samples.Shared.csproj" />
+  </ItemGroup>
+</Project>

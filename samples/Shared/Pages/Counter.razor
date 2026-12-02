@@ -1,0 +1,27 @@
+@page "/counter"
+@inherits TrackedComponentBase
+
+<PageTitle>Counter</PageTitle>
+
+<h1>Counter</h1>
+
+<p>Count: <strong>@_count</strong></p>
+<button @onclick="Increment">Increment</button>
+<button @onclick="Refresh">StateHasChanged, changing nothing</button>
+
+<div class="explain">
+	<p><strong>Increment</strong> changes <code>_count</code>: the render is necessary, and the report shows <code>0 → 1</code>.</p>
+	<p>
+		<strong>StateHasChanged, changing nothing</strong> asks for a render that shows exactly what's on screen
+		already: it's avoidable. An event handler re-renders on its own, so it never needs to call
+		<code>StateHasChanged</code> itself.
+	</p>
+</div>
+
+@code {
+	private int _count;
+
+	private void Increment() => _count++;
+
+	private void Refresh() => StateHasChanged();
+}

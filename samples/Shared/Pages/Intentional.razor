@@ -1,0 +1,45 @@
+@page "/intentional"
+@inherits TrackedComponentBase
+
+<PageTitle>Intentional renders</PageTitle>
+
+<h1>Intentional renders (#2)</h1>
+
+<p>Version: <strong>@_version</strong></p>
+<label><input type="checkbox" @bind="_markIntentional" /> Mark the second render intentional</label>
+<p><button @onclick="ValueChangedAsync">Change the value</button></p>
+
+<div class="explain">
+	<p>
+		This is the "StateHasChanged sandwich" from the issue: render, let a component library refresh itself, render
+		again. The second render shows nothing new as far as the tracker can see, so it's <em>avoidable</em>.
+	</p>
+	<p>
+		Tick the box and the second call is <code>StateHasChangedIntentionally()</code> instead: that render reads
+		<em>necessary — asked for with StateHasChangedIntentionally, so it isn't judged</em>, and it's never called
+		avoidable.
+	</p>
+	<p>
+		Blazor renders once more when an async handler finishes, so there's a third render, and it's avoidable too.
+		That one's real: override <code>ShouldRender</code>, or make the handler synchronous, to skip it.
+	</p>
+</div>
+
+@code {
+	private int _version;
+
+	[IgnoreState]
+	private bool _markIntentional;
+
+	private async Task ValueChangedAsync()
+	{
+		_version++;
+		StateHasChanged();
+		// A component library's Refresh() goes here; the yield stands in for the work it does.
+		await Task.Yield();
+		if (_markIntentional)
+			StateHasChangedIntentionally();
+		else
+			StateHasChanged();
+	}
+}

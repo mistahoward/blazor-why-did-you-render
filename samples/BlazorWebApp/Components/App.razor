@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<base href="/" />
+	<link rel="icon" href="data:," />
+	<link rel="stylesheet" href="@Assets["_content/Blazor.WhyDidYouRender.Samples.Shared/samples.css"]" />
+	<ResourcePreloader />
+	<ImportMap />
+	<HeadOutlet @rendermode="_renderMode" />
+</head>
+
+<body>
+	<SampleRoutes @rendermode="_renderMode" />
+	<script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>
+
+@code {
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
+
+	// ?mode=wasm runs every page in WebAssembly; without it they run on the server.
+	private IComponentRenderMode _renderMode =>
+		HttpContext.Request.Query["mode"] == "wasm" ? InteractiveWebAssembly : InteractiveServer;
+}

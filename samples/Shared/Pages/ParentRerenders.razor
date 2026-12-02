@@ -1,0 +1,35 @@
+@page "/parent-rerenders"
+@inherits TrackedComponentBase
+
+<PageTitle>A parent re-renders its children</PageTitle>
+
+<h1>A parent re-renders its children</h1>
+
+<p>The parent has rendered <strong>@_parentRenders</strong> times because of this button.</p>
+<button @onclick="RenderParent">Re-render the parent</button>
+
+<div class="children">
+	<RecordChild Badge="_badge" />
+	<MutableChild Label="_label" />
+	<GuardedChild Badge="_badge" />
+</div>
+
+<div class="explain">
+	<p>
+		The parent passes each child the same object every time. Blazor re-renders a child whenever its parent renders
+		if any parameter is an object, so every click re-renders all three, and each says so differently:
+	</p>
+	<ul>
+		<li><strong>RecordChild</strong> takes an immutable record, so the tracker can compare it: <em>avoidable</em>, with a tip.</li>
+		<li><strong>MutableChild</strong> takes a mutable class. The same instance could have changed inside: <em>can't tell</em>.</li>
+		<li><strong>GuardedChild</strong> overrides <code>ShouldRender</code>, so it doesn't render at all after the first time.</li>
+	</ul>
+</div>
+
+@code {
+	private readonly Badge _badge = new("Gold", 3);
+	private readonly MutableLabel _label = new() { Text = "Editable" };
+	private int _parentRenders;
+
+	private void RenderParent() => _parentRenders++;
+}

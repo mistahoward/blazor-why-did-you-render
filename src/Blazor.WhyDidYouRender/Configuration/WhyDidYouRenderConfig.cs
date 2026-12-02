@@ -27,8 +27,8 @@ public partial class WhyDidYouRenderConfig
 
 	/// <summary>
 	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values
-	/// the component sets itself. With it off, renders the parent asks for, and events in a component that has
-	/// parameters, are "can't tell". Default: <c>true</c>.
+	/// the component sets itself. With it off, renders the parent asks for are "can't tell", and so are events in a
+	/// component with any parameter besides handlers and <c>RenderFragment</c>s. Default: <c>true</c>.
 	/// </summary>
 	public bool TrackParameterChanges { get; set; } = true;
 

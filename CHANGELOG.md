@@ -58,6 +58,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Blazor.WhyDidYouRender.Aspire has its own README on nuget.org, about setting up OpenTelemetry, instead of a copy of the main package's.
 -   **Blazor.WhyDidYouRender.Aspire depends on OpenTelemetry now,** through `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later: the oldest version without the OpenTelemetry.Api propagation-header advisory (GHSA-g94r-2vxg-569j). It doesn't bring in the OpenTelemetry SDK.
 -   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
+-   The package description and tags describe 4.0. They no longer mention automatic environment detection, which 4.0 doesn't need.
 
 ### Deprecated
 

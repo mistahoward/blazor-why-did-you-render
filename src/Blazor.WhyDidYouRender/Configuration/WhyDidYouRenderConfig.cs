@@ -16,9 +16,11 @@ public partial class WhyDidYouRenderConfig
 	public TrackingVerbosity Verbosity { get; set; } = TrackingVerbosity.Normal;
 
 	/// <summary>
-	/// Gets or sets the output destinations for tracking logs.
+	/// Where renders are reported. The default, <see cref="TrackingOutput.Both"/>, is <c>ILogger</c> and the user's
+	/// browser console. In WebAssembly, <c>ILogger</c> already writes to the browser console, so each render shows
+	/// there once.
 	/// </summary>
-	public TrackingOutput Output { get; set; } = TrackingOutput.Console;
+	public TrackingOutput Output { get; set; } = TrackingOutput.Both;
 
 	/// <summary>
 	/// Gets or sets whether to track parameter changes.

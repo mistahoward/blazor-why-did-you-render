@@ -46,6 +46,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ### Changed
 
+-   **Renders show in the browser console by default.** `Output` now defaults to `Both`, `ILogger` and the user's browser console, instead of `ILogger` alone, so the two-line setup shows renders where most people look. In WebAssembly each render still shows once. Set `Output = TrackingOutput.Console` for the old behavior.
 -   **`AddWhyDidYouRender` is the whole setup,** on Server, WebAssembly, static SSR and MAUI Hybrid. The `Initialize...` calls (`InitializeSSRServices`, `InitializeAsync`, `InitializeServerAsync`, `InitializeWasmAsync`, `InitializeWhyDidYouRenderAsync`) still compile but do nothing, and are marked obsolete. Delete them.
 -   **`AddWhyDidYouRender(IConfiguration? configuration = null)` is now two overloads,** `AddWhyDidYouRender()` and `AddWhyDidYouRender(IConfiguration)`. Source that calls either form still compiles. On Server, settings read from configuration follow it when it reloads.
 -   **A child that its parent renders again with the same values is now avoidable.** 3.x called it necessary. 4.0 says so when it can see every parameter, and "can't tell" when it can't.

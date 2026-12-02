@@ -5,18 +5,12 @@ namespace Blazor.WhyDidYouRender.Configuration;
 /// </summary>
 public enum TrackingVerbosity
 {
-	/// <summary>
-	/// Minimal output - only component name and method.
-	/// </summary>
+	/// <summary>The verdict alone: one line per render.</summary>
 	Minimal,
 
-	/// <summary>
-	/// Normal output - includes timing and session info.
-	/// </summary>
+	/// <summary>Why, what asked for the render and how long it took. The browser console adds a table of the changes.</summary>
 	Normal,
 
-	/// <summary>
-	/// Verbose output - includes all available information including parameter changes.
-	/// </summary>
+	/// <summary><see cref="Normal"/>, and each log line also lists the changes with their values.</summary>
 	Verbose,
 }

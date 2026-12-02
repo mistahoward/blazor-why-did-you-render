@@ -6,6 +6,7 @@ using Blazor.WhyDidYouRender.Extensions;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -16,12 +17,14 @@ namespace Blazor.WhyDidYouRender.Tests.Aspire;
 /// <summary>
 /// Renders reach a real OpenTelemetry SDK and its in-memory exporter, both through the providers an app registers with
 /// services.AddOpenTelemetry() (as Aspire's service defaults do) and through a provider the app builds itself.
+/// Clicks are awaited: with the browser console output on, its first send can keep bUnit's dispatcher busy, and
+/// Click() then queues the event and returns before the click's render has happened.
 /// </summary>
 [Collection(SharedGlobalStateCollection.Name)]
 public class TelemetryRoundTripTests
 {
 	[Fact]
-	public void Render_metrics_reach_the_providers_the_app_registers_without_naming_the_meter()
+	public async Task Render_metrics_reach_the_providers_the_app_registers_without_naming_the_meter()
 	{
 		var exported = new List<Metric>();
 		using var bunit = new BunitContext();
@@ -30,7 +33,7 @@ public class TelemetryRoundTripTests
 		var meterProvider = bunit.Services.GetRequiredService<MeterProvider>();
 
 		var cut = bunit.Render<Counter>();
-		cut.Find("button").Click();
+		await cut.Find("button").ClickAsync(new MouseEventArgs());
 		meterProvider.ForceFlush();
 
 		var renders = Assert.Single(
@@ -41,7 +44,7 @@ public class TelemetryRoundTripTests
 	}
 
 	[Fact]
-	public void Render_spans_reach_the_providers_the_app_registers_when_spans_are_asked_for()
+	public async Task Render_spans_reach_the_providers_the_app_registers_when_spans_are_asked_for()
 	{
 		var exported = new List<Activity>();
 		using var bunit = new BunitContext();
@@ -51,7 +54,7 @@ public class TelemetryRoundTripTests
 		var tracerProvider = bunit.Services.GetRequiredService<TracerProvider>();
 
 		var cut = bunit.Render<Counter>();
-		cut.Find("button").Click();
+		await cut.Find("button").ClickAsync(new MouseEventArgs());
 		tracerProvider.ForceFlush();
 
 		var spans = exported.Where(a => a.Source.Name == WhyDidYouRenderTelemetry.ActivitySourceName).ToList();
@@ -61,7 +64,7 @@ public class TelemetryRoundTripTests
 	}
 
 	[Fact]
-	public void A_provider_the_app_builds_itself_collects_render_metrics_through_the_instrumentation_hook()
+	public async Task A_provider_the_app_builds_itself_collects_render_metrics_through_the_instrumentation_hook()
 	{
 		var exported = new List<Metric>();
 		using var meterProvider = Sdk.CreateMeterProviderBuilder()
@@ -72,7 +75,7 @@ public class TelemetryRoundTripTests
 		bunit.Services.AddWhyDidYouRender(config => config.Output |= TrackingOutput.OpenTelemetry);
 
 		var cut = bunit.Render<Counter>();
-		cut.Find("button").Click();
+		await cut.Find("button").ClickAsync(new MouseEventArgs());
 		meterProvider.ForceFlush();
 
 		var renders = Assert.Single(

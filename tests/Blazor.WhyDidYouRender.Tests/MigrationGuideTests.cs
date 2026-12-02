@@ -7,7 +7,8 @@ namespace Blazor.WhyDidYouRender.Tests;
 
 /// <summary>
 /// Everything v4 keeps only so v3 code compiles carries an [Obsolete] message that links to a section of
-/// docs/migrating-to-v4.md. These tests fail when a message has no link, or links to a section that isn't there.
+/// docs/migrating-to-v4.md, and the guide names it. These tests fail when a message has no link, links to a section
+/// that isn't there, or the guide doesn't say what became of it.
 /// </summary>
 public partial class MigrationGuideTests
 {
@@ -36,6 +37,21 @@ public partial class MigrationGuideTests
 	}
 
 	[Fact]
+	public void The_migration_guide_names_every_obsolete_member()
+	{
+		var guide = RepositoryFiles.Read("docs", "migrating-to-v4.md");
+
+		Assert.All(
+			ObsoleteMembers(),
+			member =>
+				Assert.True(
+					Regex.IsMatch(guide, $@"\b{Regex.Escape(member.NameInGuide)}\b"),
+					$"docs/migrating-to-v4.md doesn't mention {member.NameInGuide} ({member.Name})."
+				)
+		);
+	}
+
+	[Fact]
 	public void The_v3_entry_point_is_a_compile_error_not_a_warning()
 	{
 		var renderTrackerService = typeof(TrackedComponentBase).Assembly.GetType("Blazor.WhyDidYouRender.Core.RenderTrackerService");
@@ -46,37 +62,40 @@ public partial class MigrationGuideTests
 		Assert.True(attribute.IsError);
 	}
 
-	private static IEnumerable<(string Name, ObsoleteAttribute Attribute)> ObsoleteMembers()
+	/// <summary>
+	/// Every obsolete type and member in both packages. <c>NameInGuide</c> is what the guide calls it: the member's
+	/// name, or <c>Type.Value</c> for an enum value, whose bare name (<c>Logger</c>) would match ordinary words.
+	/// </summary>
+	private static IEnumerable<(string Name, string NameInGuide, ObsoleteAttribute Attribute)> ObsoleteMembers()
 	{
 		const BindingFlags declaredPublic = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 		var packages = new[] { typeof(TrackedComponentBase).Assembly, typeof(WhyDidYouRenderTelemetryExtensions).Assembly };
 		foreach (var type in packages.SelectMany(package => package.GetExportedTypes()))
 		{
 			if (type.GetCustomAttribute<ObsoleteAttribute>() is { } onType)
-				yield return (type.FullName!, onType);
+				yield return (type.FullName!, type.Name, onType);
 
 			foreach (var member in type.GetMembers(declaredPublic))
-				if (member.GetCustomAttribute<ObsoleteAttribute>() is { } onMember)
-					yield return ($"{type.Name}.{member.Name}", onMember);
+			{
+				if (member.GetCustomAttribute<ObsoleteAttribute>() is not { } onMember)
+					continue;
+				var nameInGuide = type.IsEnum ? $"{type.Name}.{member.Name}" : member.Name;
+				yield return ($"{type.Name}.{member.Name}", nameInGuide, onMember);
+			}
 		}
 	}
 
-	private static HashSet<string> ReadGuideSectionAnchors()
-	{
-		var guide = Path.Combine(FindRepositoryRoot(), "docs", "migrating-to-v4.md");
-		return [.. File.ReadLines(guide).Where(line => line.StartsWith('#')).Select(line => GitHubAnchor(line.TrimStart('#').Trim()))];
-	}
+	private static HashSet<string> ReadGuideSectionAnchors() =>
+		[
+			.. RepositoryFiles
+				.Read("docs", "migrating-to-v4.md")
+				.Split('\n')
+				.Where(line => line.StartsWith('#'))
+				.Select(line => GitHubAnchor(line.TrimStart('#').Trim())),
+		];
 
 	/// <summary>The anchor GitHub gives a heading: lowercase, punctuation dropped, spaces turned into hyphens.</summary>
 	private static string GitHubAnchor(string heading) => NotAnchorCharacter().Replace(heading.ToLowerInvariant(), "").Replace(' ', '-');
-
-	private static string FindRepositoryRoot()
-	{
-		for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-			if (File.Exists(Path.Combine(directory.FullName, "BlazorRenderTracker.sln")))
-				return directory.FullName;
-		throw new DirectoryNotFoundException($"No BlazorRenderTracker.sln above {AppContext.BaseDirectory}.");
-	}
 
 	[GeneratedRegex(@"docs/migrating-to-v4\.md#(?<anchor>[a-z0-9_-]+)")]
 	private static partial Regex GuideLink();

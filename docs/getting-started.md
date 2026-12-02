@@ -1,0 +1,155 @@
+# Getting started
+
+```bash
+dotnet add package Blazor.WhyDidYouRender
+```
+
+Whatever your hosting model, it's two things: register WhyDidYouRender with `AddWhyDidYouRender`, and have the
+components you want to watch inherit `TrackedComponentBase`. There's nothing to initialize.
+
+## Track a component
+
+```razor
+@inherits TrackedComponentBase
+```
+
+Drop it in an `_Imports.razor` and every component in that folder (and below) gets tracked. `TrackedComponentBase` is
+a `ComponentBase`, so nothing else about the component changes. Your overrides don't have to call their `base`
+methods for tracking to work, either.
+
+## Blazor Web App
+
+Register it in the server's `Program.cs`:
+
+```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
+builder.Services.AddWhyDidYouRender();
+```
+
+Got a `.Client` project (Interactive WebAssembly or Auto)? Register it there too. Those components run in the browser
+with their own services:
+
+```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
+builder.Services.AddWhyDidYouRender();
+```
+
+By default, renders go to `ILogger` and to the user's own browser console. In WebAssembly, `ILogger` already writes to
+the browser console, so each render still only shows up there once.
+
+Static SSR renders and prerendered renders happen before there's a browser connection. Those are logged on the server
+only, and the browser console picks up at the first interactive render.
+
+## Blazor Server
+
+Same as the server half of a Blazor Web App: `builder.Services.AddWhyDidYouRender();` in `Program.cs`. Each circuit
+gets its own session, so each user's browser console only shows that user's renders.
+
+## Standalone WebAssembly
+
+```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
+var builder = WebAssemblyHostBuilder.CreateDefault(args);
+builder.RootComponents.Add<App>("#app");
+builder.Services.AddWhyDidYouRender();
+```
+
+## MAUI Hybrid
+
+Register it in `MauiProgram.cs`, right next to the `BlazorWebView`:
+
+```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
+builder.Services.AddMauiBlazorWebView();
+builder.Services.AddBlazorWebViewDeveloperTools();
+builder.Logging.AddDebug();
+
+builder.Services.AddWhyDidYouRender();
+```
+
+Both outputs are on by default, and in MAUI they end up in two different places. `ILogger` output goes to the
+debugger's Output window, thanks to `AddDebug`. The browser console output lives in the WebView's own developer tools,
+which `AddBlazorWebViewDeveloperTools` turns on - just press F12 in the app's window.
+
+## Settings
+
+Pass settings in code, read them from configuration, or both. If they disagree, the code wins:
+
+```csharp
+builder.Services.AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"), config =>
+{
+    config.Verbosity = TrackingVerbosity.Verbose;
+});
+```
+
+```json
+{
+  "WhyDidYouRender": {
+    "Output": "Console, BrowserConsole",
+    "ExcludeComponents": ["*Layout", "NavMenu"]
+  }
+}
+```
+
+On Server, settings read from configuration follow along when it reloads. In WebAssembly, `builder.Configuration` reads
+`wwwroot/appsettings.json`. [Configuration](configuration.md) has every setting.
+
+## Only in development
+
+WhyDidYouRender is a development tool, so only register it where you want it:
+
+```csharp
+if (builder.Environment.IsDevelopment())
+    builder.Services.AddWhyDidYouRender();
+```
+
+In WebAssembly that's `builder.HostEnvironment.IsDevelopment()`. `TrackedComponentBase` is fine with nothing
+registered - it just doesn't track. Or you can keep it registered and switch it off with `"Enabled": false`.
+
+## Components that already have a base class
+
+Some components have to inherit from a component library's base class (MudBlazor's or Telerik's, say), and those
+can't also inherit `TrackedComponentBase`. No worries - they can host a `ComponentRenderTracker` themselves:
+
+```csharp
+public class OrderGrid : SomeLibraryComponentBase
+{
+    private readonly ComponentRenderTracker _tracker;
+
+    [Inject]
+    private IServiceProvider Services { get; set; } = default!;
+
+    public OrderGrid() => _tracker = ComponentRenderTracker.Attach(this);
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        _tracker.OnSetParameters(parameters, Services);
+        return base.SetParametersAsync(parameters);
+    }
+}
+```
+
+Call `_tracker.OnStateHasChanged()` right before your own `StateHasChanged()` calls to get them counted, and
+`_tracker.OnStateHasChangedIntentionally()` for a render you mean to make. A hosted tracker can't see event handlers,
+so a render after an event gets "can't tell", never avoidable.
+
+## OpenTelemetry and the Aspire dashboard
+
+[Blazor.WhyDidYouRender.Aspire](https://www.nuget.org/packages/Blazor.WhyDidYouRender.Aspire) sends render metrics to
+OpenTelemetry, plus spans if you ask for them:
+
+```csharp
+builder.AddWhyDidYouRenderTelemetry();
+```
+
+Its [README](../src/Blazor.WhyDidYouRender.Aspire/README.md) has the details.
+
+## Next
+
+- [How it works](how-it-works.md): what the verdicts mean, and what WhyDidYouRender can't see.
+- [What it prints](output.md): the reports, word for word.
+- [Samples](../samples): a page for each thing it reports.

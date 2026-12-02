@@ -6,107 +6,101 @@ namespace Blazor.WhyDidYouRender.Configuration;
 public partial class WhyDidYouRenderConfig
 {
 	/// <summary>
-	/// Gets or sets whether tracking is enabled.
+	/// Turns tracking on and off. On Server, a change in configuration takes effect without a restart, and each
+	/// component's next render is reported as a first render. Default: <c>true</c>.
 	/// </summary>
 	public bool Enabled { get; set; } = true;
 
 	/// <summary>
-	/// Gets or sets the verbosity level for tracking output.
+	/// How much each render says. <see cref="TrackingVerbosity.Minimal"/> is the verdict alone;
+	/// <see cref="TrackingVerbosity.Normal"/> adds why, what asked for it and how long it took;
+	/// <see cref="TrackingVerbosity.Verbose"/> also lists the changes in each log line. Default: <c>Normal</c>.
 	/// </summary>
 	public TrackingVerbosity Verbosity { get; set; } = TrackingVerbosity.Normal;
 
 	/// <summary>
-	/// Gets or sets the output destinations for tracking logs.
+	/// Where renders are reported. The default, <see cref="TrackingOutput.Both"/>, is <c>ILogger</c> and the user's
+	/// browser console. In WebAssembly, <c>ILogger</c> already writes to the browser console, so each render shows
+	/// there once.
 	/// </summary>
-	public TrackingOutput Output { get; set; } = TrackingOutput.Console;
+	public TrackingOutput Output { get; set; } = TrackingOutput.Both;
 
 	/// <summary>
-	/// Gets or sets whether to track parameter changes.
+	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values
+	/// the component sets itself. With it off, renders the parent asks for are "can't tell", and so are events in a
+	/// component with any parameter besides handlers and <c>RenderFragment</c>s. Default: <c>true</c>.
 	/// </summary>
 	public bool TrackParameterChanges { get; set; } = true;
 
-	/// <summary>
-	/// Gets or sets whether to track render performance metrics.
-	/// </summary>
+	/// <summary>Times each render's <c>BuildRenderTree</c>. With it off, renders have no time. Default: <c>true</c>.</summary>
 	public bool TrackPerformance { get; set; } = true;
 
 	/// <summary>
-	/// Gets or sets component name patterns to include (null means include all).
-	/// Supports wildcards like "Counter*" or "*Component".
+	/// Component class names to track, with <c>*</c> wildcards, case-insensitive: <c>"Counter"</c>, <c>"*Grid*"</c>.
+	/// When it's set, nothing else is tracked. Default: none.
 	/// </summary>
 	public List<string>? IncludeComponents { get; set; }
 
-	/// <summary>
-	/// Gets or sets component name patterns to exclude.
-	/// Supports wildcards like "System.*" or "*Layout*".
-	/// </summary>
+	/// <summary>Component class names never tracked, with <c>*</c> wildcards: <c>"*Layout"</c>. Exclusions win. Default: none.</summary>
 	public List<string>? ExcludeComponents { get; set; }
 
 	/// <summary>
-	/// Gets or sets namespace patterns to include (null means include all).
+	/// Full type names to track, namespace included, with <c>*</c> wildcards: <c>"MyApp.Orders.*"</c>. When it's set,
+	/// nothing else is tracked. Default: none.
 	/// </summary>
 	public List<string>? IncludeNamespaces { get; set; }
 
-	/// <summary>
-	/// Gets or sets namespace patterns to exclude.
-	/// </summary>
+	/// <summary>Full type names never tracked, with <c>*</c> wildcards. Exclusions win. Default: none.</summary>
 	public List<string>? ExcludeNamespaces { get; set; }
 
 	/// <summary>
-	/// Gets or sets the maximum number of parameter changes to log per component.
-	/// Helps prevent log spam for components with many parameters.
+	/// How many changes, parameters and fields together, each render lists. The rest are counted. Default: <c>10</c>.
 	/// </summary>
 	public int MaxParameterChangesToLog { get; set; } = 10;
 
 	/// <summary>
-	/// Gets or sets whether to detect and warn about unnecessary re-renders.
-	/// This includes manual StateHasChanged calls that don't change anything,
-	/// and parameter updates that are functionally identical.
+	/// Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell". Default:
+	/// <c>true</c>.
 	/// </summary>
 	public bool DetectUnnecessaryRerenders { get; set; } = true;
 
 	/// <summary>
-	/// Gets or sets the threshold for considering a re-render "frequent" (renders per second).
-	/// Components exceeding this threshold will be flagged for potential optimization.
+	/// Renders per second, per component, above which a render is flagged as frequent and logged as a warning.
+	/// <c>0</c> turns the flag off. Default: <c>5</c>.
 	/// </summary>
 	public double FrequentRerenderThreshold { get; set; } = 5.0;
 
 	/// <summary>
-	/// Gets or sets whether state tracking is enabled.
-	/// When enabled, the system will track changes to component fields and properties
-	/// to provide more accurate unnecessary render detection.
+	/// Compares the component's fields between renders. With it off, renders the component asks for itself (events,
+	/// <c>StateHasChanged</c>) are never called avoidable. Default: <c>true</c>.
 	/// </summary>
 	public bool EnableStateTracking { get; set; } = true;
 
 	/// <summary>
-	/// Gets or sets whether simple value types should be automatically tracked.
-	/// When true, fields of types like string, int, bool, DateTime, etc. are tracked automatically.
-	/// When false, only fields with [TrackState] attribute are tracked.
+	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple types by
+	/// value, everything else by reference. Despite the name, it isn't only simple types. With it off, only
+	/// <c>[TrackState]</c> members are compared. Default: <c>true</c>.
 	/// </summary>
 	public bool AutoTrackSimpleTypes { get; set; } = true;
 
 	/// <summary>
-	/// Gets or sets the maximum number of fields to track per component.
-	/// This helps prevent performance issues with components that have many fields.
+	/// The most fields compared per component, <c>[TrackState]</c> members first. Fields past the limit aren't compared,
+	/// so they make the component's own renders "can't tell". Default: <c>50</c>.
 	/// </summary>
 	public int MaxTrackedFieldsPerComponent { get; set; } = 50;
 
-	/// <summary>
-	/// Gets or sets whether to track fields inherited from base classes.
-	/// When true, fields from base component classes are included in state tracking.
-	/// When false, only fields declared directly in the component are tracked.
-	/// </summary>
+	/// <summary>Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c>. Default: <c>true</c>.</summary>
 	public bool TrackInheritedFields { get; set; } = true;
 
 	/// <summary>
-	/// Gets or sets component name patterns to exclude from state tracking.
-	/// Supports wildcards like "System.*" or "*Layout*".
+	/// Component names, or full type names, whose fields are never compared, with <c>*</c> wildcards. Their parameters
+	/// still are. Default: none.
 	/// </summary>
 	public List<string>? ExcludeFromStateTracking { get; set; }
 
 	/// <summary>
-	/// Gets or sets component name patterns to include in state tracking.
-	/// When specified, only matching components will have state tracking enabled.
+	/// Component names, or full type names, whose fields are compared, with <c>*</c> wildcards. When it's set, other
+	/// components' fields aren't. Default: none.
 	/// </summary>
 	public List<string>? IncludeInStateTracking { get; set; }
 
@@ -118,8 +112,8 @@ public partial class WhyDidYouRenderConfig
 	public TelemetrySpans OpenTelemetrySpans { get; set; } = TelemetrySpans.None;
 
 	/// <summary>
-	/// When OpenTelemetry is enabled, controls whether metrics are emitted via Meter.
-	/// Default: true.
+	/// Records the render metrics when <see cref="Output"/> includes <see cref="TrackingOutput.OpenTelemetry"/>. Turn it
+	/// off to get spans only. Default: <c>true</c>.
 	/// </summary>
 	public bool EnableOtelMetrics { get; set; } = true;
 }

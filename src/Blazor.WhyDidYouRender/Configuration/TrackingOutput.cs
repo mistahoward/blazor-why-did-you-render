@@ -20,12 +20,14 @@ public enum TrackingOutput
 	Console = 1,
 
 	/// <summary>
-	/// Output to browser devtools console.
+	/// The user's own browser console, one collapsed group per render. Prerendered and static renders happen before
+	/// there's a browser connection, so they aren't sent.
 	/// </summary>
 	BrowserConsole = 2,
 
 	/// <summary>
-	/// Output to both console and browser.
+	/// <see cref="Console"/> and <see cref="BrowserConsole"/>, the default. In WebAssembly, where <c>ILogger</c> already
+	/// writes to the browser console, it's the browser console alone.
 	/// </summary>
 	Both = Console | BrowserConsole,
 

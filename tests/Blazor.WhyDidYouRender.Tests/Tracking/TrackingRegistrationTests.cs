@@ -6,6 +6,7 @@ using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -101,7 +102,9 @@ public class TrackingRegistrationTests
 		bunit.Services.AddWhyDidYouRender();
 		var cut = bunit.Render<Counter>();
 
-		cut.Find("button").Click();
+		// Awaited: the browser console output's first send can keep bUnit's dispatcher busy, and Click() would then
+		// return before the click's render happened.
+		await cut.Find("button").ClickAsync(new MouseEventArgs());
 
 		var logs = bunit.Services.GetFakeLogCollector().GetSnapshot().Where(r => r.Category == LogCategories.Renders).ToList();
 		Assert.Equal(2, logs.Count);
@@ -211,6 +214,16 @@ public class OptionsHolderTests
 		var config = new WhyDidYouRenderConfig { OpenTelemetrySpans = (TelemetrySpans)42 };
 
 		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+	}
+
+	[Fact]
+	public void By_default_renders_go_to_ILogger_and_the_browser_console_and_once_in_WebAssembly()
+	{
+		var onServer = TrackingOptions.From(new WhyDidYouRenderConfig(), isBrowser: false);
+		var inWebAssembly = TrackingOptions.From(new WhyDidYouRenderConfig(), isBrowser: true);
+
+		Assert.Equal((true, true, false), (onServer.WritesToLogger, onServer.WritesToBrowserConsole, onServer.WritesTelemetryMetrics));
+		Assert.Equal((false, true), (inWebAssembly.WritesToLogger, inWebAssembly.WritesToBrowserConsole));
 	}
 
 	[Fact]

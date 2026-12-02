@@ -1,353 +1,103 @@
-# Contributing to Blazor WhyDidYouRender
+# Contributing
 
-Thank you for your interest in contributing to Blazor WhyDidYouRender! This document provides guidelines and information for contributors.
+Thanks for helping out! Bug reports, fixes and ideas are all welcome here.
 
-## 🤝 How to Contribute
+## Reporting a bug
 
-### Reporting Issues
+[Open an issue](https://github.com/mistahoward/blazor-why-did-you-render/issues/new) with:
 
-Before creating an issue, please:
+- the package version and .NET version;
+- the hosting model and render mode: Blazor Server, WebAssembly, Auto, static SSR or MAUI Hybrid;
+- the smallest component that shows the problem;
+- what WhyDidYouRender printed for it, with `Verbosity` set to `Verbose`, and what you expected.
 
-1. **Search existing issues** to avoid duplicates
-2. **Use the issue templates** when available
-3. **Provide clear reproduction steps** for bugs
-4. **Include environment information** (.NET version, browser, etc.)
+If you think a verdict is wrong, that's a bug worth reporting - especially an "avoidable" that wasn't.
+WhyDidYouRender should say "can't tell" before it ever guesses. [How it works](docs/how-it-works.md) has the rules it
+follows.
 
-#### Bug Reports
+## Setting up
 
-Include the following information:
-- **Description**: Clear description of the issue
-- **Steps to Reproduce**: Minimal steps to reproduce the problem
-- **Expected Behavior**: What you expected to happen
-- **Actual Behavior**: What actually happened
-- **Environment**: 
-  - .NET version
-  - Blazor hosting model (Server/WebAssembly)
-  - Browser and version
-  - Operating system
+You'll need the .NET 10 SDK, plus the .NET 8 and 9 runtimes to run the tests on every framework the package supports.
+On Windows, with [Chocolatey](https://chocolatey.org/), from Command Prompt:
 
-#### Feature Requests
-
-Include the following information:
-- **Description**: Clear description of the proposed feature
-- **Use Case**: Why this feature would be useful
-- **Proposed Implementation**: If you have ideas about implementation
-- **Alternatives**: Any alternative solutions you've considered
-
-### Pull Requests
-
-1. **Fork the repository** and create a feature branch
-2. **Follow coding standards** (see below)
-3. **Add tests** for new functionality (when testing framework compatibility is resolved)
-4. **Update documentation** as needed
-5. **Ensure all builds pass**
-6. **Create a clear pull request description**
-
-#### Pull Request Process
-
-1. Create a feature branch: `git checkout -b feature/your-feature-name`
-2. Make your changes following the coding standards
-3. Test your changes thoroughly
-4. Update documentation if needed
-5. Commit with clear, descriptive messages
-6. Push to your fork: `git push origin feature/your-feature-name`
-7. Create a pull request with a clear description
-
-## 📝 Coding Standards
-
-### C# Code Style
-
-Follow standard C# conventions:
-
-```csharp
-// ✅ Good: PascalCase for public members
-public class RenderTrackerService
-{
-    public void TrackRender(ComponentBase component, string trigger)
-    {
-        // Implementation
-    }
-}
-
-// ✅ Good: camelCase with underscore prefix for private fields
-private readonly ILogger _logger;
-private bool _isEnabled;
-
-// ✅ Good: Descriptive names
-public record ParameterChange
-{
-    public string Name { get; init; }
-    public object? OldValue { get; init; }
-    public object? NewValue { get; init; }
-}
+```cmd
+sudo choco install dotnet-10.0-sdk dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y
 ```
 
-### Documentation Standards
+`sudo` needs Windows' sudo turned on once (Settings › System › For developers › Enable sudo). On macOS and Linux,
+grab the same SDK and runtimes from [dot.net](https://dot.net).
 
-- **XML Documentation**: All public APIs must have XML documentation
-- **Code Comments**: Complex logic should be commented
-- **README Updates**: Update README.md for new features
+Then build and test. These `dotnet` commands work the same in any shell:
 
-```csharp
-/// <summary>
-/// Tracks a render event for the specified component.
-/// </summary>
-/// <param name="component">The component that rendered.</param>
-/// <param name="trigger">The method that triggered the render.</param>
-/// <param name="firstRender">Whether this is the first render of the component.</param>
-public void TrackRender(ComponentBase component, string trigger, bool firstRender)
-{
-    // Implementation with clear comments for complex logic
-}
+```cmd
+dotnet build BlazorRenderTracker.sln
+dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 ```
 
-### Project Structure
+| Command | What it does |
+| --- | --- |
+| `dotnet build BlazorRenderTracker.sln` | Builds everything. Warnings are errors. |
+| `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. Takes a few seconds. |
+| `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
+| `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
+| `dotnet tool restore && dotnet csharpier format .` | Formats the code. CI runs `dotnet csharpier check .` |
+| `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
 
-```
-Blazor.WhyDidYouRender/
-├── Attributes/         # State tracking and configuration attributes
-├── Components/         # Component base classes
-├── Configuration/      # Configuration classes
-├── Core/              # Core tracking services
-│   ├── StateTracking/ # State tracking subsystem
-│   └── ...           # Other core services
-├── Diagnostics/       # Error tracking and diagnostics
-├── Extensions/        # Service collection extensions
-├── Helpers/           # Utility classes
-├── Records/           # Data transfer objects
-└── Examples/          # Usage examples and configurations
-```
+The E2E tests have [their own README](tests/Blazor.WhyDidYouRender.E2E/README.md), including how to read a failed
+test's trace.
 
-### State Tracking Architecture
+## Where things are
 
-The state tracking system is built around several key components:
+- `src/Blazor.WhyDidYouRender/` is the library. `Tracking/` is the core of it: `ComponentRenderTracker` (one per
+  component), `TrackedFieldCatalog` (what each component type has), `ParameterDiff` and `ValueComparer`, and the
+  outputs (`LoggerSink`, `BrowserConsoleSink`, `TelemetrySink`). `RenderEventFormatter` holds all the wording.
+- `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts` is the browser console script. The build compiles it, so
+  never edit or commit the `.js`.
+- `src/Blazor.WhyDidYouRender.Aspire/` is the OpenTelemetry add-on.
+- `tests/Blazor.WhyDidYouRender.Tests/` has the unit tests (xUnit and bUnit). `tests/Blazor.WhyDidYouRender.E2E/`
+  has the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App*` the app they drive.
+- `samples/` has the sample apps. Every page lives in `samples/Shared`.
 
-- **Attributes**: `TrackStateAttribute`, `IgnoreStateAttribute`, `StateTrackingOptionsAttribute`
-- **Core Services**: `StateSnapshotManager`, `StateComparer`, `ThreadSafeStateTracker`
-- **Data Models**: `StateSnapshot`, `StateChange`, `ComponentMetadata`
-- **Field Analysis**: `ComponentFieldAnalyzer`, `StateFieldMetadata`
+[CLAUDE.md](CLAUDE.md) goes into more detail, and it's what the AI assistant working on this repo reads.
 
-## 🧪 Testing Guidelines
+## The rules
 
-**Note**: Testing is currently deferred due to .NET 9.0 compatibility issues with testing frameworks.
+- **No false "avoidable".** A render only gets called avoidable when the tracker can see everything that could have
+  changed. Anything it can't see into makes it "can't tell". The rules live in `ComponentRenderTracker.Judge`, and
+  [How it works](docs/how-it-works.md#the-verdict) describes them. Change both together, with tests.
+- **Tracking never throws into the app's code,** and never holds up a render.
+- **No static mutable state,** except caches of type information keyed by `Type`, which Hot Reload clears. What a
+  component's tracking knows lives on its tracker.
+- **Off the renderer's thread, touch only `Interlocked` counters and flags.**
+- **Every setting has a test that shows its effect,** and a row in [configuration.md](docs/configuration.md). A test
+  fails if one is missing.
+- **No `Console.*` in `src`.** The build bans it.
+- **Public API has XML docs.** A missing one fails the build.
+- **Tests catch real mistakes.** Check that a new test fails without your change. Never skip a test, weaken a check
+  or add a suppression just to get to green.
 
-When testing becomes available:
+Changing what the browser console prints means changing four things together: `RenderEventFormatter`, the script,
+`BrowserConsoleContractTests` (which pins the output word for word) and [output.md](docs/output.md).
 
-### Unit Tests
-- Test all public APIs
-- Test edge cases and error conditions
-- Use descriptive test names
-- Follow Arrange-Act-Assert pattern
+## Code style
 
-### State Tracking Testing
-When testing becomes available, focus on:
-- **Attribute Validation**: Test `TrackStateAttribute`, `IgnoreStateAttribute`, `StateTrackingOptionsAttribute`
-- **State Comparison**: Test deep object comparison, collection tracking, custom comparers
-- **Performance**: Test with large numbers of tracked fields and components
-- **Thread Safety**: Test concurrent access in Blazor Server scenarios
-- **Memory Management**: Test state snapshot cleanup and memory usage
+Tabs, file-scoped namespaces and `_camelCase` private fields. CSharpier decides formatting, so run it instead of
+formatting by hand. Prefer names over comments: `var isFirstRender = ...; if (isFirstRender)`. A comment says why,
+not what.
 
-### Integration Tests
-- Test service registration
-- Test end-to-end workflows
-- Test with sample Blazor applications
+## Commits and pull requests
 
-### Test Naming Convention
-```csharp
-[Test]
-public void TrackRender_WhenComponentIsNull_ShouldThrowArgumentNullException()
-{
-    // Arrange
-    var service = new RenderTrackerService();
-    
-    // Act & Assert
-    Assert.Throws<ArgumentNullException>(() => 
-        service.TrackRender(null!, "test", false));
-}
-```
+- **One logical change per commit,** with its tests, and the build and tests pass at every commit.
+- **[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):** `type(scope): summary`, lowercase
+  after the colon, no period, 72 characters at most. Scopes: `core`, `tracking`, `output`, `aspire`, `samples`,
+  `e2e`, `devhost`, `deps`. A breaking change gets `!` and a `BREAKING CHANGE:` footer.
+- **Every pull request adds to `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md),** written for someone using the
+  package. Changes to tests, CI, samples or the dev host go under `### Repository` at the end.
+- **Say what you verified** in the pull request: what you ran, and what you didn't.
 
-## 🔧 Development Guidelines
+CI checks formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two packages, and runs the E2E tests
+against the app in-process and published with trimming.
 
-### Code Style
-- Follow C# coding conventions
-- Use meaningful variable and method names
-- Add XML documentation for public APIs
-- Keep methods focused and single-purpose
+## Releases
 
-### State Tracking Development
-- **Performance First**: State tracking should have minimal impact on application performance
-- **Thread Safety**: All state tracking components must be thread-safe for Blazor Server
-- **Memory Efficiency**: Implement proper cleanup mechanisms for state snapshots
-- **Attribute Design**: Keep attributes simple and focused on specific use cases
-- **Validation**: Validate attribute configurations and provide clear error messages
-
-### Adding New State Tracking Features
-1. **Design Phase**: Consider performance implications and memory usage
-2. **Implementation**: Follow existing patterns in `Core/StateTracking/`
-3. **Attributes**: Add validation logic and clear documentation
-4. **Configuration**: Add new options to `WhyDidYouRenderConfig` with sensible defaults
-5. **Examples**: Create usage examples in `Examples/` directory
-6. **Documentation**: Update all relevant documentation files
-
-## 🔄 Development Workflow
-
-### Setting Up Development Environment
-
-1. **Clone the repository**:
-```bash
-git clone https://github.com/your-username/blazor-why-did-you-render.git
-cd blazor-why-did-you-render
-```
-
-2. **Install .NET 9.0 SDK**:
-Download from [dotnet.microsoft.com](https://dotnet.microsoft.com/download)
-
-3. **Restore packages**:
-```bash
-dotnet restore
-```
-
-4. **Build the solution**:
-```bash
-dotnet build
-```
-
-5. **Run the sample application**:
-```bash
-cd RenderTracker.SampleApp
-dotnet run
-```
-
-### Making Changes
-
-1. **Create a feature branch**:
-```bash
-git checkout -b feature/your-feature-name
-```
-
-2. **Make your changes** following the coding standards
-
-3. **Test your changes** with the sample application
-
-4. **Update documentation** if needed
-
-5. **Commit your changes**:
-```bash
-git add .
-git commit -m "feat: add new feature description"
-```
-
-### Commit Message Format
-
-Use conventional commit format:
-
-- `feat:` New features
-- `fix:` Bug fixes
-- `docs:` Documentation changes
-- `style:` Code style changes (formatting, etc.)
-- `refactor:` Code refactoring
-- `test:` Adding or updating tests
-- `chore:` Maintenance tasks
-
-Examples:
-```
-feat: add parameter change detection
-fix: resolve null reference in render tracking
-docs: update integration guide
-refactor: improve performance tracker efficiency
-```
-
-## 📚 Documentation Contributions
-
-### Types of Documentation
-
-1. **API Documentation**: XML comments and API reference
-2. **User Guides**: Integration guides and tutorials
-3. **Examples**: Code samples and best practices
-4. **Architecture**: Design decisions and technical details
-
-### Documentation Standards
-
-- **Clear and Concise**: Write for developers of all skill levels
-- **Code Examples**: Include working code samples
-- **Up-to-Date**: Keep documentation synchronized with code changes
-- **Consistent Style**: Follow existing documentation patterns
-
-## 🐛 Debugging and Troubleshooting
-
-### Common Development Issues
-
-1. **Build Failures**: Ensure .NET 9.0 SDK is installed
-2. **Missing Dependencies**: Run `dotnet restore`
-3. **Sample App Issues**: Check configuration in `Program.cs`
-
-### Debugging Tips
-
-1. **Use the Sample App**: Test changes with the included sample application
-2. **Browser Console**: Monitor console output for tracking information
-3. **Breakpoints**: Use debugger to step through tracking logic
-4. **Logging**: Add temporary logging for complex debugging scenarios
-
-## 🚀 Release Process
-
-### Version Numbering
-
-We follow [Semantic Versioning](https://semver.org/):
-- **Major**: Breaking changes
-- **Minor**: New features (backward compatible)
-- **Patch**: Bug fixes (backward compatible)
-
-### Release Checklist
-
-- [ ] All tests pass (when available)
-- [ ] Documentation is updated
-- [ ] Version number is bumped
-- [ ] Release notes are prepared
-- [ ] Sample application works correctly
-
-## 📞 Getting Help
-
-### Communication Channels
-
-- **GitHub Issues**: For bugs and feature requests
-- **GitHub Discussions**: For questions and general discussion
-- **Pull Request Comments**: For code review discussions
-
-### Code Review Process
-
-1. **Automated Checks**: Ensure all CI checks pass
-2. **Peer Review**: At least one maintainer review required
-3. **Documentation Review**: Verify documentation is updated
-4. **Testing**: Manual testing with sample application
-
-## 🎯 Contribution Areas
-
-We welcome contributions in these areas:
-
-### High Priority
-- **Performance Optimizations**: Improve tracking efficiency
-- **Browser Compatibility**: Ensure cross-browser support
-- **Error Handling**: Robust error handling and recovery
-
-### Medium Priority
-- **Additional Metrics**: New performance metrics and insights
-- **Configuration Options**: More granular configuration
-- **Documentation**: Examples and tutorials
-
-### Future Enhancements
-- **Visual Studio Extension**: IDE integration
-- **React DevTools Integration**: Familiar debugging experience
-- **Advanced Analytics**: Pattern detection and recommendations
-
-## 📋 Contributor License Agreement
-
-By contributing to this project, you agree that your contributions will be licensed under the same license as the project (GNU General Public License v3.0 or later).
-
-## 🙏 Recognition
-
-Contributors will be recognized in:
-- **README.md**: Contributors section
-- **Release Notes**: Acknowledgment of contributions
-- **GitHub**: Contributor statistics and recognition
-
-Thank you for contributing to Blazor WhyDidYouRender! 🎉
+Maintainers publish releases. A GitHub release publishes both packages to nuget.org, with the version from its tag.

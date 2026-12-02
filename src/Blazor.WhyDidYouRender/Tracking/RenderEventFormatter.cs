@@ -121,8 +121,10 @@ internal static class RenderEventFormatter
 					"nothing WhyDidYouRender can see asked for it (Blazor itself, Hot Reload, or an event on a hosted tracker)",
 				RenderReason.LifecycleContinuation => "it continues an async lifecycle method after an await",
 				RenderReason.ParameterCannotBeCompared => $"{JoinNames(UncomparableParameters(render))} can't be compared",
-				RenderReason.UnobservedState => $"it can't see inside {JoinNames(render.UnobservedFields)}",
+				RenderReason.UnobservedState =>
+					$"it can't see inside {JoinNames(render.UnobservedFields.Concat(render.UnobservedServices))}",
 				RenderReason.DetectionDisabled => "avoidable-render detection is off",
+				RenderReason.ParametersNotTracked => "parameter tracking is off, so it can't see whether a parameter changed",
 				_ => "no reason recorded",
 			},
 		};
@@ -136,12 +138,25 @@ internal static class RenderEventFormatter
 				"Only call StateHasChanged when something changed. Event handlers re-render on their own, so they don't need it.",
 			(RenderVerdict.Avoidable, _) =>
 				"The event handler didn't change anything this component shows. Blazor re-renders after every event a component handles; override ShouldRender if that's expensive.",
-			(RenderVerdict.Undetermined, RenderReason.UnobservedState) =>
-				"Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.",
+			(RenderVerdict.Undetermined, RenderReason.UnobservedState) => UnobservedStateTip(render),
 			(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared) =>
 				"Pass immutable values (records) so WhyDidYouRender can compare them. A RenderFragment or a new lambda can't be compared.",
 			_ => null,
 		};
+
+	private static string UnobservedStateTip(RenderEvent render)
+	{
+		const string FieldsTip =
+			"Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
+		const string ServicesTip =
+			"If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState].";
+		return (render.UnobservedFields.Count > 0, render.UnobservedServices.Count > 0) switch
+		{
+			(true, true) => $"{FieldsTip} {ServicesTip}",
+			(false, true) => ServicesTip,
+			_ => FieldsTip,
+		};
+	}
 
 	private static List<string> DescribeTriggers(RenderEvent render)
 	{
@@ -170,8 +185,16 @@ internal static class RenderEventFormatter
 	private static List<ChangeView> DescribeChanges(RenderEvent render)
 	{
 		var changes = new List<ChangeView>();
+		var assignedByTheComponent = render
+			.StateChanges.Where(c => c.IsParameter)
+			.Select(c => c.Name)
+			.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		foreach (var parameter in render.Triggers.Parameters)
 		{
+			// The parent passed back what the component had already assigned; the row below shows the real change.
+			if (assignedByTheComponent.Contains(parameter.Name))
+				continue;
+
 			var note = parameter.Kind switch
 			{
 				ParameterChangeKind.Unchanged => "unchanged",
@@ -191,7 +214,11 @@ internal static class RenderEventFormatter
 		}
 
 		foreach (var field in render.StateChanges)
-			changes.Add(new("state", field.Name, FormatValue(field.Previous), FormatValue(field.Current), null));
+		{
+			var (kind, note) = field.IsParameter ? ("parameter", "set by the component") : ("state", null);
+			changes.Add(new(kind, field.Name, FormatValue(field.Previous), FormatValue(field.Current), note));
+		}
+
 		return changes;
 	}
 

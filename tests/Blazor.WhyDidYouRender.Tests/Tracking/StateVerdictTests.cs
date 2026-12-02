@@ -242,6 +242,36 @@ public class StateVerdictTests
 		}
 	}
 
+	internal sealed class Todo
+	{
+		public bool Done { get; set; }
+	}
+
+	private sealed class TodoBoard : TrackedComponentBase
+	{
+		[TrackState(TrackCollectionContents = true)]
+		private readonly List<Todo> _todos = [new()];
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "finish", () => _todos[0].Done = true);
+			builder.AddContent(10, _todos.Count(t => t.Done));
+		}
+	}
+
+	private sealed class LongList : TrackedComponentBase
+	{
+		[TrackState(TrackCollectionContents = true)]
+		private readonly List<string> _lines = [.. Enumerable.Range(0, ValueComparer.MaxCollectionItems + 1).Select(i => $"line {i}")];
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "edit-last", () => _lines[^1] = "edited");
+			Button(builder, this, 10, "add", () => _lines.Add("one more"));
+			builder.AddContent(20, _lines[^1]);
+		}
+	}
+
 	private sealed class TodoList : TrackedComponentBase
 	{
 		[TrackState(TrackCollectionContents = true)]
@@ -253,6 +283,38 @@ public class StateVerdictTests
 			Button(builder, this, 10, "nothing", () => { });
 			builder.AddContent(20, _items.Count);
 		}
+	}
+
+	[Fact]
+	public void A_copied_list_of_mutable_items_changed_in_place_is_never_called_avoidable()
+	{
+		// The copy holds the same Todo objects, so a Todo changed in place looks the same as before.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<TodoBoard>();
+
+		cut.Find("#finish").Click();
+
+		var render = tracking.LastFor<TodoBoard>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["_todos"], render.UnobservedFields);
+	}
+
+	[Fact]
+	public void A_list_too_long_to_copy_whole_is_never_called_avoidable_when_it_looks_unchanged()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<LongList>();
+
+		cut.Find("#edit-last").Click();
+
+		var render = tracking.LastFor<LongList>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["_lines"], render.UnobservedFields);
+
+		cut.Find("#add").Click();
+		Assert.Equal(RenderVerdict.Necessary, tracking.LastFor<LongList>().Verdict);
 	}
 
 	internal sealed record Forecast(string Summary, int Temperature);

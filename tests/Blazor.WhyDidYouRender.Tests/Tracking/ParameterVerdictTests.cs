@@ -182,7 +182,7 @@ public class ParameterVerdictTests
 	}
 
 	[Fact]
-	public void Parameter_changes_are_not_recorded_when_turned_off()
+	public void With_parameter_tracking_off_a_render_parameters_asked_for_is_never_called_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { TrackParameterChanges = false });
 		using var _ = bunit;
@@ -193,6 +193,109 @@ public class ParameterVerdictTests
 		var render = tracking.LastFor<SettingsChild>();
 		Assert.True(render.Triggers.ParametersSet);
 		Assert.Empty(render.Triggers.Parameters);
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParametersNotTracked), (render.Verdict, render.Reason));
+	}
+
+	[Fact]
+	public void An_event_that_changes_nothing_in_a_component_with_immutable_parameters_is_avoidable()
+	{
+		// The parameters are watched between renders, so the component can't have changed one unseen.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<LabelOnly>(p => p.Add(c => c.Label, "Name"));
+
+		cut.Find("#nothing").Click();
+
+		var render = tracking.LastFor<LabelOnly>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+		Assert.Empty(render.UnobservedFields);
+	}
+
+	[Fact]
+	public void A_mutable_parameter_the_component_changes_in_place_is_never_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var settings = new MutableSettings();
+		var cut = bunit.Render<Editor>(p => p.Add(c => c.Label, "Name").Add(c => c.Settings, settings));
+
+		cut.Find("#raise").Click();
+
+		Assert.Equal(1, settings.Level);
+		var render = tracking.LastFor<Editor>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["Settings"], render.UnobservedFields);
+	}
+
+	[Fact]
+	public void A_parameter_the_component_assigns_itself_is_a_change_even_when_the_parent_passes_it_back()
+	{
+		// Two-way binding: the child sets Value, tells the parent, and the parent passes the same value back.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<BindingParent>();
+
+		cut.Find("#type").Click();
+
+		var render = tracking.LastFor<TextBox>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		var change = Assert.Single(render.StateChanges);
+		Assert.Equal(("Value", (object)"a", (object)"b", true), (change.Name, change.Previous, change.Current, change.IsParameter));
+		Assert.Equal(ParameterChangeKind.Unchanged, Assert.Single(render.Triggers.Parameters, p => p.Name == "Value").Kind);
+
+		cut.Find("#nothing").Click();
+
+		var next = tracking.LastFor<TextBox>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (next.Verdict, next.Reason));
+		Assert.Empty(next.StateChanges);
+		Assert.Empty(tracking.Failures);
+	}
+
+	[Fact]
+	public void A_value_the_parent_changes_is_reported_once_as_a_parameter_change()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<LabelOnly>(p => p.Add(c => c.Label, "Name"));
+
+		cut.Render(p => p.Add(c => c.Label, "Title"));
+
+		var render = tracking.LastFor<LabelOnly>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(ParameterChangeKind.Changed, Assert.Single(render.Triggers.Parameters).Kind);
+		Assert.Empty(render.StateChanges);
+	}
+
+	[Fact]
+	public void With_parameter_tracking_off_an_event_in_a_component_with_parameters_is_never_called_avoidable()
+	{
+		// Nothing watches the parameters, so one the component assigned itself would go unseen.
+		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { TrackParameterChanges = false });
+		using var _ = bunit;
+		var cut = bunit.Render<LabelOnly>(p => p.Add(c => c.Label, "Name"));
+
+		cut.Find("#nothing").Click();
+
+		var render = tracking.LastFor<LabelOnly>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["Label"], render.UnobservedFields);
+	}
+
+	[Fact]
+	public void A_collection_tracked_parameter_of_mutable_items_cannot_be_compared()
+	{
+		// The parent changed an item in place; the copy holds the same item, so it looks unchanged.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<MutableSettings> { new() };
+		var cut = bunit.Render<SettingsListChild>(p => p.Add(c => c.Items, items));
+
+		items[0].Level = 5;
+		cut.Render(p => p.Add(c => c.Items, items));
+
+		var render = tracking.LastFor<SettingsListChild>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		Assert.Equal(ParameterChangeKind.CannotCompare, Assert.Single(render.Triggers.Parameters).Kind);
 	}
 
 	internal sealed record Settings(int Level);
@@ -207,6 +310,80 @@ public class ParameterVerdictTests
 		public int Saves { get; private set; }
 
 		public void Save() => Saves++;
+	}
+
+	private sealed class LabelOnly : TrackedComponentBase
+	{
+		[Parameter]
+		public string Label { get; set; } = "";
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "nothing", () => { });
+			builder.AddContent(10, Label);
+		}
+	}
+
+	private sealed class Editor : TrackedComponentBase
+	{
+		[Parameter]
+		public string Label { get; set; } = "";
+
+		[Parameter]
+		public MutableSettings Settings { get; set; } = default!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "raise", () => Settings.Level++);
+			builder.AddContent(10, $"{Label}: {Settings.Level}");
+		}
+	}
+
+	private sealed class BindingParent : TrackedComponentBase
+	{
+		private string _value = "a";
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<TextBox>(0);
+			builder.AddComponentParameter(1, nameof(TextBox.Value), _value);
+			builder.AddComponentParameter(2, nameof(TextBox.ValueChanged), EventCallback.Factory.Create<string>(this, v => _value = v));
+			builder.CloseComponent();
+		}
+	}
+
+	private sealed class TextBox : TrackedComponentBase
+	{
+		[Parameter]
+		public string Value { get; set; } = "";
+
+		[Parameter]
+		public EventCallback<string> ValueChanged { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "id", "type");
+			builder.AddAttribute(2, "onclick", EventCallback.Factory.Create(this, TypeAsync));
+			builder.CloseElement();
+			Button(builder, this, 3, "nothing", () => { });
+			builder.AddContent(10, Value);
+		}
+
+		private async Task TypeAsync()
+		{
+			Value = "b";
+			await ValueChanged.InvokeAsync(Value);
+		}
+	}
+
+	/// <summary>A button whose click goes through the component (its receiver), as Razor's @onclick does.</summary>
+	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)
+	{
+		builder.OpenElement(sequence, "button");
+		builder.AddAttribute(sequence + 1, "id", id);
+		builder.AddAttribute(sequence + 2, "onclick", EventCallback.Factory.Create(receiver, onClick));
+		builder.CloseElement();
 	}
 
 	private sealed class SettingsChild : TrackedComponentBase
@@ -260,6 +437,15 @@ public class ParameterVerdictTests
 			builder.AddMultipleAttributes(1, Attributes);
 			builder.CloseElement();
 		}
+	}
+
+	private sealed class SettingsListChild : TrackedComponentBase
+	{
+		[Parameter]
+		[Blazor.WhyDidYouRender.Attributes.TrackState(TrackCollectionContents = true)]
+		public List<MutableSettings> Items { get; set; } = [];
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Items.Sum(i => i.Level));
 	}
 
 	private sealed class ListChild : TrackedComponentBase

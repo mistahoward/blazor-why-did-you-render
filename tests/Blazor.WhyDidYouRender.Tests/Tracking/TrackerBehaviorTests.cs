@@ -53,7 +53,10 @@ public class TrackerBehaviorTests
 		Assert.Equal(RenderVerdict.Necessary, tracking.LastFor<HostedComponent>().Verdict);
 
 		cut.InvokeAsync(cut.Instance.Refresh);
-		Assert.Equal(1, tracking.LastFor<HostedComponent>().Triggers.StateHasChangedCalls);
+		var refresh = tracking.LastFor<HostedComponent>();
+		Assert.Equal(1, refresh.Triggers.StateHasChangedCalls);
+		// The tracker in the component's own field is no state it could fail to see.
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (refresh.Verdict, refresh.Reason));
 	}
 
 	[Fact]

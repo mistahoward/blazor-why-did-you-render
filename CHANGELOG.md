@@ -12,7 +12,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
-4.0.0 is a rebuild, landing one pull request at a time. The [migration guide](docs/migrating-to-v4.md) lists every breaking change and what to do about it; it's finished for the release.
+4.0.0 is a rebuild. The [migration guide](docs/migrating-to-v4.md) lists every breaking change and what to do about it.
 
 ### Added
 
@@ -42,10 +42,15 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   **Every render, with nothing to remember.** It judges every render exactly when it happens, including renders after `await`s and from timers, and in components that override `OnAfterRender` without calling `base`.
     -   **It sees base-class state.** It tracks private fields in intermediate base classes, and `[TrackState]` on computed properties.
     -   **It names the cause.** It reports what caused each render: changed parameters (cascading ones included), the event handler by name, batched `StateHasChanged` calls, or an async lifecycle method.
-    -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see all the state involved. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of the fields it can't see into.
+    -   **Fewer false "avoidable" verdicts.** It only calls a render avoidable when it can see everything that could have changed. Changes made inside a mutable object, which 3.x called "unnecessary", now get "can't tell" and the names of what it can't see into: fields, parameters, and injected services.
+        -   **Injected services count.** A component's own renders say "can't tell" while it has an injected service, because the service could hold what it shows. Services that never do (`ILogger`, `IJSRuntime`, `IServiceProvider`, `IConfiguration`, `HttpClient`, string localizers) don't count. Mark one `[Inject, IgnoreState]` to say it doesn't change what the component shows. Services taken through a constructor count too.
+        -   **Parameters a component sets itself count.** A component that sets its own parameter, as two-way binding does (`Value = x; await ValueChanged.InvokeAsync(x)`), shows that as a change, even when the parent passes the same value back. A mutable parameter object the component changes in place gets "can't tell".
+        -   **With `TrackParameterChanges` off, parameters can't be seen,** so renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s.
+        -   **Collection copies count only when they can see everything.** `[TrackState(TrackCollectionContents = true)]` copies a collection's elements, not the objects inside them, so a list of mutable items changed in place gets "can't tell". So does a collection longer than the 1,000 elements it copies, when it looks unchanged. `ImmutableList<T>` and the other immutable collections count as immutable only when their items are.
 
 ### Changed
 
+-   **Renders show in the browser console by default.** `Output` now defaults to `Both`, `ILogger` and the user's browser console, instead of `ILogger` alone, so the two-line setup shows renders where most people look. In WebAssembly each render still shows once. Set `Output = TrackingOutput.Console` for the old behavior.
 -   **`AddWhyDidYouRender` is the whole setup,** on Server, WebAssembly, static SSR and MAUI Hybrid. The `Initialize...` calls (`InitializeSSRServices`, `InitializeAsync`, `InitializeServerAsync`, `InitializeWasmAsync`, `InitializeWhyDidYouRenderAsync`) still compile but do nothing, and are marked obsolete. Delete them.
 -   **`AddWhyDidYouRender(IConfiguration? configuration = null)` is now two overloads,** `AddWhyDidYouRender()` and `AddWhyDidYouRender(IConfiguration)`. Source that calls either form still compiles. On Server, settings read from configuration follow it when it reloads.
 -   **A child that its parent renders again with the same values is now avoidable.** 3.x called it necessary. 4.0 says so when it can see every parameter, and "can't tell" when it can't.
@@ -53,6 +58,9 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Blazor.WhyDidYouRender.Aspire has its own README on nuget.org, about setting up OpenTelemetry, instead of a copy of the main package's.
 -   **Blazor.WhyDidYouRender.Aspire depends on OpenTelemetry now,** through `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later: the oldest version without the OpenTelemetry.Api propagation-header advisory (GHSA-g94r-2vxg-569j). It doesn't bring in the OpenTelemetry SDK.
 -   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
+-   **New documentation.** The README, [Getting started](docs/getting-started.md), [How it works](docs/how-it-works.md), [Configuration](docs/configuration.md), [What it prints](docs/output.md) and the [migration guide](docs/migrating-to-v4.md) replace the 3.x guides, which often disagreed with the code. Those are still at [v3.3.1](https://github.com/mistahoward/blazor-why-did-you-render/tree/v3.3.1). The README's links are absolute, so they work on nuget.org.
+-   IntelliSense for every setting and attribute says what it does in 4.0, and its default.
+-   The package description and tags describe 4.0. They no longer mention automatic environment detection, which 4.0 doesn't need.
 
 ### Deprecated
 
@@ -97,6 +105,8 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Playwright tests pin the browser console output in real Chromium, for Interactive Server, WebAssembly and Auto: the exact wording and change table of a click, an avoidable child render and three batched `StateHasChanged` calls, a timer that's never called avoidable, nothing from static or prerendered renders, each browser seeing only its own session's renders, and a paused and resumed circuit starting a new session. `docs/output.md` shows the same output.
 -   Playwright end-to-end tests run a test app in static, Interactive Server, Interactive WebAssembly and Auto render modes on every pull request. They cover clicks, a timer that re-renders every second (the scenario behind [#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)), batched `StateHasChanged` calls and parent re-renders. They fail on any page error, console error or library warning in the server log.
 -   Playwright tests cover intentional renders in every interactive mode, and `StateHasChanged` from a background thread: one warning with the advice on Interactive Server, nothing in WebAssembly, and renders through `InvokeAsync` saying so.
+-   `CONTRIBUTING.md` is rewritten for 4.0: setting up (with the .NET 8 and 9 runtimes the full test run needs), the commands, the rules, and sending a pull request.
+-   Unit tests check the docs against the code: every setting, attribute and attribute property is in `docs/configuration.md`, and the migration guide names every obsolete member.
 -   The browser console script is written in TypeScript (`Scripts/whydidyourender.ts`). It's type-checked strictly and compiled by the normal `dotnet build`, so there's no separate npm step, and a type error fails the build. The package still ships the compiled JavaScript.
 
 ## [3.3.1] - 2026-11-29

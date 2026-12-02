@@ -35,7 +35,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 
 ## Layout
 
-- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches three private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
+- `src/Blazor.WhyDidYouRender/Tracking/` is the tracking core: `ComponentRenderTracker` (one per component instance, hosted by `Components/TrackedComponentBase`, which hides `StateHasChanged` and both `InvokeAsync` overloads and adds `StateHasChangedIntentionally`), `TrackedFieldCatalog`, `ParameterDiff`, `ValueComparer` and `ComponentFilter`. It reaches four private Blazor fields through `ComponentInternals`; `ComponentInternalsTests` fails first if a Blazor release renames one.
 - **The output path,** also in `Tracking/`:
   - `RenderTrackingSession` is scoped, one per circuit, SSR request, WebAssembly app or WebView. Trackers publish to it, and it hands each event to the `IRenderEventSink`s, each in its own try/catch.
   - `RenderEventFormatter` holds all the wording.
@@ -44,6 +44,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
     - **The script is TypeScript:** `src/Blazor.WhyDidYouRender/Scripts/whydidyourender.ts`, compiled by `Microsoft.TypeScript.MSBuild` during the normal build into `wwwroot/whydidyourender.js`, which is gitignored. The Razor SDK serves it at `_content/Blazor.WhyDidYouRender/` and packs it. `tsconfig.json` is strict, and a type error fails the build. Never commit or hand-edit the `.js`. Only the net10.0 build runs the compiler, before the SDK lists static web assets (see the csproj), so a clean checkout packs the script and the three framework builds never write it at once.
     - **The script only draws.** All wording comes from `RenderEventFormatter`, and its interfaces mirror the records in `BrowserConsoleSink.cs`, so change both together.
     - **Text from .NET goes in as `%s` arguments,** never as the format string.
+  - **Warnings** about what a component did, apart from any one render, are `TrackingWarning`s, published through `IRenderEventSink.WriteWarning`. Today there's one: `StateHasChanged` off the renderer's thread. The tracker only flips an `Interlocked` flag on that thread and posts the warning to the component's dispatcher, so it's built and published on the renderer's thread like a render.
   - `WhyDidYouRenderOptionsHolder` is the one subscription to configuration changes, and keeps the last good settings.
 - `Extensions/ServiceCollectionExtensions.AddWhyDidYouRender` registers all of it, and is the whole setup: no `Initialize...` calls on any hosting model.
 - **Log categories:** `Blazor.WhyDidYouRender.Renders` (one entry per render) and `Blazor.WhyDidYouRender` (the library's own problems). Every message is in `LogMessages` with a stable event id (1xxx library, 2xxx renders); add new ones there.

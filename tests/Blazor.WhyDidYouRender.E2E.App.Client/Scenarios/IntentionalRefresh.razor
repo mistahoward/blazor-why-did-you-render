@@ -1,0 +1,29 @@
+@*
+	Issue #2: a render the component asks for on purpose. Neither button changes anything the tracker sees (the
+	click count is [IgnoreState]), so a plain StateHasChanged is avoidable and StateHasChangedIntentionally isn't.
+*@
+@using Blazor.WhyDidYouRender.Attributes
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="intentional">
+	<p>Clicks: <output data-testid="clicks">@_clicks</output></p>
+	<button data-testid="refresh" @onclick="Refresh">Refresh</button>
+	<button data-testid="refresh-intentionally" @onclick="RefreshIntentionally">Refresh intentionally</button>
+</ScenarioFrame>
+
+@code {
+	[IgnoreState]
+	private int _clicks;
+
+	private void Refresh()
+	{
+		_clicks++;
+		StateHasChanged();
+	}
+
+	private void RefreshIntentionally()
+	{
+		_clicks++;
+		StateHasChangedIntentionally();
+	}
+}

@@ -77,6 +77,35 @@ public class TrackedComponentBaseParityTests
 		Assert.Equal("caught: handler failed", cut.Markup);
 	}
 
+	[Theory]
+	[MemberData(nameof(TrackedOrNot))]
+	public Task InvokeAsync_returns_completes_and_throws_like_ComponentBases(bool isTracked) =>
+		isTracked ? InvokeAsyncMatchesComponentBaseAsync<TrackedProbe>() : InvokeAsyncMatchesComponentBaseAsync<UntrackedProbe>();
+
+	private static async Task InvokeAsyncMatchesComponentBaseAsync<TProbe>()
+		where TProbe : ComponentBase, IProbe
+	{
+		var (bunit, _) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var probe = bunit.Render<TProbe>().Instance;
+
+		var ran = false;
+		await probe.Invoke(() => ran = true);
+		var syncFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			probe.Invoke(() => throw new InvalidOperationException("sync"))
+		);
+		var asyncWork = new TaskCompletionSource();
+		var pending = probe.InvokeAsyncWork(() => asyncWork.Task);
+		var wasPendingBeforeTheWorkFinished = !pending.IsCompleted;
+		asyncWork.SetException(new InvalidOperationException("async"));
+		var asyncFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+
+		Assert.True(ran);
+		Assert.Equal("sync", syncFailure.Message);
+		Assert.True(wasPendingBeforeTheWorkFinished);
+		Assert.Equal("async", asyncFailure.Message);
+	}
+
 	private static void SyncHandlerRendersOnce<TProbe>()
 		where TProbe : ComponentBase, IProbe
 	{
@@ -170,6 +199,10 @@ public class TrackedComponentBaseParityTests
 		void CompleteAsyncWork();
 
 		void CancelAsyncWork();
+
+		Task Invoke(Action workItem);
+
+		Task InvokeAsyncWork(Func<Task> workItem);
 	}
 
 	/// <summary>The same probe twice: once on ComponentBase, once on TrackedComponentBase.</summary>
@@ -229,6 +262,10 @@ public class TrackedComponentBaseParityTests
 
 		public void CancelAsyncWork() => _logic.Cancel();
 
+		public Task Invoke(Action workItem) => InvokeAsync(workItem);
+
+		public Task InvokeAsyncWork(Func<Task> workItem) => InvokeAsync(workItem);
+
 		protected override bool ShouldRender() => AllowRenders;
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder)
@@ -249,6 +286,10 @@ public class TrackedComponentBaseParityTests
 		public void CompleteAsyncWork() => _logic.Complete();
 
 		public void CancelAsyncWork() => _logic.Cancel();
+
+		public Task Invoke(Action workItem) => InvokeAsync(workItem);
+
+		public Task InvokeAsyncWork(Func<Task> workItem) => InvokeAsync(workItem);
 
 		protected override bool ShouldRender() => AllowRenders;
 

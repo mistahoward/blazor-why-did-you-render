@@ -33,7 +33,10 @@ internal sealed record RenderEventView(
 	string Details
 );
 
-/// <summary>Turns a <see cref="RenderEvent"/> into a <see cref="RenderEventView"/>.</summary>
+/// <summary>A warning as people read it: what happened, and what to do about it.</summary>
+internal sealed record TrackingWarningView(string Title, string Advice);
+
+/// <summary>Turns a <see cref="RenderEvent"/> into a <see cref="RenderEventView"/>, and a warning into a <see cref="TrackingWarningView"/>.</summary>
 internal static class RenderEventFormatter
 {
 	private const int MaxValueLength = 80;
@@ -73,6 +76,17 @@ internal static class RenderEventFormatter
 		return view with { Details = BuildDetails(view, options.Verbosity) };
 	}
 
+	public static TrackingWarningView FormatWarning(TrackingWarning warning) =>
+		warning.Kind switch
+		{
+			TrackingWarningKind.StateHasChangedOffRendererThread => new(
+				$"{warning.ComponentName} called StateHasChanged from a background thread",
+				"Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: "
+					+ "called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued."
+			),
+			_ => new($"{warning.ComponentName}: {warning.Kind}", ""),
+		};
+
 	/// <summary>Formats a captured value for output: short, never calls into user code beyond a record's own ToString.</summary>
 	public static string FormatValue(object? value)
 	{
@@ -95,6 +109,8 @@ internal static class RenderEventFormatter
 		render.Verdict switch
 		{
 			RenderVerdict.FirstRender => "the baseline later renders are compared with",
+			RenderVerdict.Necessary when render.Reason == RenderReason.Intentional =>
+				"asked for with StateHasChangedIntentionally, so it isn't judged",
 			RenderVerdict.Necessary => $"{JoinNames(ChangedNames(render))} changed",
 			RenderVerdict.Avoidable when render.Reason == RenderReason.ParametersUnchanged =>
 				"the parent re-rendered and passed the same values",
@@ -134,10 +150,18 @@ internal static class RenderEventFormatter
 		if (triggerSet.ParametersSet)
 			triggers.Add(triggerSet.Parameters.Count == 0 ? "parameters set" : $"parameters set ({triggerSet.Parameters.Count})");
 		triggers.AddRange(triggerSet.Events.Select(name => $"event: {name}"));
-		if (triggerSet.StateHasChangedCalls == 1)
-			triggers.Add("StateHasChanged");
-		else if (triggerSet.StateHasChangedCalls > 1)
-			triggers.Add($"{triggerSet.StateHasChangedCalls} StateHasChanged → 1 render");
+		var calls = triggerSet.StateHasChangedCalls;
+		var viaInvokeAsync = Math.Min(triggerSet.StateHasChangedViaInvokeAsync, calls);
+		var whereFrom =
+			viaInvokeAsync == 0 ? ""
+			: viaInvokeAsync == calls ? " (via InvokeAsync)"
+			: $" ({viaInvokeAsync} via InvokeAsync)";
+		if (calls == 1)
+			triggers.Add($"StateHasChanged{whereFrom}");
+		else if (calls > 1)
+			triggers.Add($"{calls} StateHasChanged → 1 render{whereFrom}");
+		if (triggerSet.IsIntentional)
+			triggers.Add("marked intentional");
 		if (triggerSet.IsLifecycleContinuation)
 			triggers.Add("async lifecycle");
 		return triggers;

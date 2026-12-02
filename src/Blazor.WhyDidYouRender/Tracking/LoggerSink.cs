@@ -4,7 +4,7 @@ namespace Blazor.WhyDidYouRender.Tracking;
 
 /// <summary>
 /// Writes each render to <c>ILogger</c> under <see cref="LogCategories.Renders"/>: Warning for avoidable and
-/// frequent renders, Information for the rest. Nothing is formatted unless that level is on.
+/// frequent renders and for warnings about a component, Information for the rest. Nothing is formatted unless that level is on.
 /// </summary>
 internal sealed class LoggerSink(ILoggerFactory loggerFactory) : IRenderEventSink
 {
@@ -23,5 +23,14 @@ internal sealed class LoggerSink(ILoggerFactory loggerFactory) : IRenderEventSin
 
 		var view = RenderEventFormatter.Format(renderEvent, options);
 		LogMessages.Render(_logger, level, renderEvent.ComponentName, renderEvent.RenderNumber, view.Verdict, view.Details, session.Id);
+	}
+
+	public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
+	{
+		if (!_logger.IsEnabled(LogLevel.Warning))
+			return;
+
+		var view = RenderEventFormatter.FormatWarning(warning);
+		LogMessages.StateHasChangedOffRendererThread(_logger, warning.ComponentName, view.Advice, session.Id);
 	}
 }

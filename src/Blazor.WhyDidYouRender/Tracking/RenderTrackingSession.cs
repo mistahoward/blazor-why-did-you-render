@@ -29,7 +29,13 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 
 	public TrackingOptions Options => _options.Current;
 
-	public void Publish(RenderEvent renderEvent)
+	public void Publish(RenderEvent renderEvent) =>
+		WriteToSinks(renderEvent, static (sink, item, session, options) => sink.Write(item, session, options));
+
+	public void PublishWarning(TrackingWarning warning) =>
+		WriteToSinks(warning, static (sink, item, session, options) => sink.WriteWarning(item, session, options));
+
+	private void WriteToSinks<TItem>(TItem item, Action<IRenderEventSink, TItem, IRenderTrackingSession, TrackingOptions> write)
 	{
 		if (Volatile.Read(ref _isDisposed) != 0)
 			return;
@@ -44,7 +50,7 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 
 			try
 			{
-				sink.Write(renderEvent, this, options);
+				write(sink, item, this, options);
 			}
 			catch (Exception exception)
 			{

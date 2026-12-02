@@ -58,6 +58,11 @@ public sealed class ComponentRenderTracker
 	private List<ParameterChange>? _pendingParameterChanges;
 	private List<string>? _pendingEvents;
 	private int _stateHasChangedCalls;
+	private int _stateHasChangedViaInvokeAsync;
+	private int _invokeAsyncDepth;
+	private int _isIntentional;
+	private int _hasWarnedAboutRendererThread;
+	private SynchronizationContext? _rendererContext;
 	private int _pendingLifecycleTasks;
 	private Dictionary<string, object?>? _previousUnmatchedValues;
 	private Dictionary<string, object?>? _previousParameterSnapshots;
@@ -125,9 +130,73 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
-	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread.
+	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread. Called from anywhere but the
+	/// component's renderer thread, it isn't counted: Blazor throws there, or ignores the call when a render is
+	/// already queued, so it asks for nothing. It's reported instead, once per component.
 	/// </summary>
-	public void OnStateHasChanged() => Interlocked.Increment(ref _stateHasChangedCalls);
+	public void OnStateHasChanged() => RecordStateHasChanged(isIntentional: false);
+
+	/// <summary>Whether WhyDidYouRender's services were found, so there's a point in marking <c>InvokeAsync</c> work.</summary>
+	internal bool IsConnected => Volatile.Read(ref _context) is not null;
+
+	/// <summary>
+	/// Runs the synchronous part of an <c>InvokeAsync</c> work item, which the dispatcher has already moved to the
+	/// renderer's thread, so <c>StateHasChanged</c> calls in it are reported as "via InvokeAsync".
+	/// </summary>
+	internal TResult RunInvokeAsyncWork<TResult>(Func<TResult> workItem)
+	{
+		_invokeAsyncDepth++;
+		try
+		{
+			return workItem();
+		}
+		finally
+		{
+			_invokeAsyncDepth--;
+		}
+	}
+
+	/// <summary>
+	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
+	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
+	/// avoidable. Call it just before <c>StateHasChanged</c>. Safe to call from any thread.
+	/// </summary>
+	public void OnStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
+
+	private void RecordStateHasChanged(bool isIntentional)
+	{
+		Dispatcher? dispatcher = null;
+		var isConnected = Volatile.Read(ref _context) is not null;
+		var isOffRendererThread = isConnected && IsOnRendererThread(out dispatcher) == false;
+		if (isOffRendererThread)
+		{
+			WarnAboutRendererThread(dispatcher);
+			return;
+		}
+
+		if (isIntentional)
+			Interlocked.Exchange(ref _isIntentional, 1);
+		Interlocked.Increment(ref _stateHasChangedCalls);
+		if (isConnected && _invokeAsyncDepth > 0)
+			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
+	}
+
+	/// <summary>
+	/// Called right after <c>StateHasChanged</c> for an intentional request. If no render ran and none is queued,
+	/// <c>ShouldRender</c> said no, so the mark is dropped instead of landing on some later, unrelated render.
+	/// </summary>
+	internal void AfterStateHasChangedIntentionally()
+	{
+		try
+		{
+			if (!ComponentInternals.HasPendingQueuedRender(_component))
+				Interlocked.Exchange(ref _isIntentional, 0);
+		}
+		catch (Exception)
+		{
+			// Without the field, a declined render's mark carries over to the next render. That's all.
+		}
+	}
 
 	/// <summary>Records an event handler about to run.</summary>
 	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait)
@@ -168,7 +237,10 @@ public sealed class ComponentRenderTracker
 	private void Bind(IServiceProvider services)
 	{
 		_isBound = true;
-		_context = ResolveContext(services);
+		// Bind runs on the renderer's thread: its context is what WarnIfOffRendererThread compares against if
+		// the dispatcher can't be read.
+		_rendererContext = SynchronizationContext.Current;
+		Volatile.Write(ref _context, ResolveContext(services));
 		if (_context is null)
 			return;
 
@@ -181,6 +253,83 @@ public sealed class ComponentRenderTracker
 		catch (Exception exception)
 		{
 			Fail(TrackingFailure.Setup, exception);
+		}
+	}
+
+	/// <summary>
+	/// Off the renderer's thread nothing but <see cref="Interlocked"/> flags is touched: the warning itself is
+	/// built and published on the renderer's thread, through its dispatcher.
+	/// </summary>
+	private void WarnAboutRendererThread(Dispatcher? dispatcher)
+	{
+		if (Interlocked.Exchange(ref _hasWarnedAboutRendererThread, 1) != 0)
+			return;
+
+		try
+		{
+			if (dispatcher is not null)
+				_ = dispatcher
+					.InvokeAsync(PublishRendererThreadWarning)
+					.ContinueWith(
+						static task => _ = task.Exception,
+						CancellationToken.None,
+						TaskContinuationOptions.OnlyOnFaulted,
+						TaskScheduler.Default
+					);
+			else
+				_rendererContext?.Post(static tracker => ((ComponentRenderTracker)tracker!).PublishRendererThreadWarning(), this);
+		}
+		catch (Exception)
+		{
+			// The renderer is shutting down; there's no one left to warn.
+		}
+	}
+
+	/// <summary>
+	/// Whether this is the component's renderer thread: its dispatcher says so, or failing that its synchronization
+	/// context matches the one seen when tracking started. Null when neither can tell, and then nothing is reported.
+	/// Single-threaded WebAssembly's dispatcher always says yes.
+	/// </summary>
+	private bool? IsOnRendererThread(out Dispatcher? dispatcher)
+	{
+		dispatcher = null;
+		try
+		{
+			var renderHandle = ComponentInternals.RenderHandle(_component);
+			if (!renderHandle.IsInitialized)
+				return null;
+			dispatcher = renderHandle.Dispatcher;
+			return dispatcher.CheckAccess();
+		}
+		catch (Exception)
+		{
+			var rendererContext = Volatile.Read(ref _rendererContext);
+			return rendererContext is null ? null : ReferenceEquals(SynchronizationContext.Current, rendererContext);
+		}
+	}
+
+	private void PublishRendererThreadWarning()
+	{
+		if (!IsTracking(out _))
+			return;
+
+		try
+		{
+			var renderer = RendererInfo();
+			_context!.PublishWarning(
+				new TrackingWarning(
+					TrackingWarningKind.StateHasChangedOffRendererThread,
+					_componentType,
+					_catalog.FriendlyName,
+					renderer.Name,
+					renderer.IsInteractive,
+					DateTimeOffset.UtcNow
+				)
+			);
+		}
+		catch (Exception exception)
+		{
+			ReportOnce(TrackingFailure.Publish, exception);
 		}
 	}
 
@@ -286,6 +435,8 @@ public sealed class ComponentRenderTracker
 		var hasChangedParameter = triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.Changed);
 		if (hasChangedParameter || stateChanges.Count > 0)
 			return (RenderVerdict.Necessary, RenderReason.None);
+		if (triggers.IsIntentional)
+			return (RenderVerdict.Necessary, RenderReason.Intentional);
 
 		if (!options.DetectAvoidableRenders)
 			return (RenderVerdict.Undetermined, RenderReason.DetectionDisabled);
@@ -364,7 +515,11 @@ public sealed class ComponentRenderTracker
 			(IReadOnlyList<string>?)_pendingEvents ?? [],
 			Interlocked.Exchange(ref _stateHasChangedCalls, 0),
 			Volatile.Read(ref _pendingLifecycleTasks) > 0
-		);
+		)
+		{
+			IsIntentional = Interlocked.Exchange(ref _isIntentional, 0) != 0,
+			StateHasChangedViaInvokeAsync = Interlocked.Exchange(ref _stateHasChangedViaInvokeAsync, 0),
+		};
 
 		_parametersSet = false;
 		_pendingParameterChanges = null;
@@ -404,6 +559,8 @@ public sealed class ComponentRenderTracker
 		_pendingParameterChanges = null;
 		_pendingEvents = null;
 		Interlocked.Exchange(ref _stateHasChangedCalls, 0);
+		Interlocked.Exchange(ref _stateHasChangedViaInvokeAsync, 0);
+		Interlocked.Exchange(ref _isIntentional, 0);
 	}
 
 	private void Fail(TrackingFailure failure, Exception exception)

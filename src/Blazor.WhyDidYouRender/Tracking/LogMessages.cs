@@ -80,6 +80,13 @@ internal static partial class LogMessages
 	[LoggerMessage(EventId = 1202, Level = LogLevel.Warning, Message = "WhyDidYouRender configuration: {Warning}")]
 	public static partial void ConfigurationWarning(ILogger logger, string warning);
 
+	[LoggerMessage(
+		EventId = 2100,
+		Level = LogLevel.Warning,
+		Message = "{Component} called StateHasChanged from a background thread. {Advice} [session {SessionId}]"
+	)]
+	public static partial void StateHasChangedOffRendererThread(ILogger logger, string component, string advice, string sessionId);
+
 	[LoggerMessage(EventId = 2000, Message = "{Component} render #{RenderNumber}: {Verdict}{Details} [session {SessionId}]")]
 	public static partial void Render(
 		ILogger logger,

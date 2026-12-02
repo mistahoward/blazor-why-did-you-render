@@ -18,6 +18,12 @@
 	case "avoidable":
 		<AvoidableParent @rendermode="_renderMode" />
 		break;
+	case "intentional":
+		<IntentionalRefresh @rendermode="_renderMode" />
+		break;
+	case "background-thread":
+		<BackgroundUpdate @rendermode="_renderMode" />
+		break;
 	default:
 		<h1>Unknown scenario "@Scenario"</h1>
 		break;

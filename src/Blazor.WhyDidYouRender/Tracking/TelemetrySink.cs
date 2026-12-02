@@ -18,6 +18,7 @@ internal sealed class TelemetrySink : IRenderEventSink
 
 	private readonly Counter<long> _renders;
 	private readonly Histogram<double> _renderDuration;
+	private readonly Counter<long> _warnings;
 
 	public TelemetrySink(IMeterFactory meterFactory)
 	{
@@ -31,6 +32,11 @@ internal sealed class TelemetrySink : IRenderEventSink
 			WhyDidYouRenderTelemetry.RenderDurationInstrument,
 			unit: "s",
 			description: "Time a component's BuildRenderTree took."
+		);
+		_warnings = meter.CreateCounter<long>(
+			WhyDidYouRenderTelemetry.WarningsInstrument,
+			unit: "{warning}",
+			description: "Warnings about what a tracked component did, such as calling StateHasChanged from a background thread."
 		);
 	}
 
@@ -103,11 +109,35 @@ internal sealed class TelemetrySink : IRenderEventSink
 		}
 	}
 
+	public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
+	{
+		if (!options.WritesTelemetryMetrics || !_warnings.Enabled)
+			return;
+
+		_warnings.Add(
+			1,
+			new TagList
+			{
+				{ WhyDidYouRenderTelemetry.ComponentTag, warning.ComponentName },
+				{ WhyDidYouRenderTelemetry.WarningTag, WarningName(warning.Kind) },
+			}
+		);
+	}
+
+	private static string WarningName(TrackingWarningKind kind) =>
+		kind switch
+		{
+			TrackingWarningKind.StateHasChangedOffRendererThread => "state_has_changed_off_renderer_thread",
+			_ => "unknown",
+		};
+
 	private static string TriggerKind(RenderEvent renderEvent)
 	{
 		var triggers = renderEvent.Triggers;
 		if (renderEvent.Verdict == RenderVerdict.FirstRender)
 			return "first";
+		if (triggers.IsIntentional)
+			return "intentional";
 		if (triggers.Events.Count > 0)
 			return "event";
 		if (triggers.StateHasChangedCalls > 0)

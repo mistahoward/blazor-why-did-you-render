@@ -26,8 +26,14 @@ internal sealed record BrowserRenderMessage(
 
 internal sealed record BrowserChange(string Kind, string Name, string Previous, string Current, string? Note);
 
-/// <summary>What one <c>logBatch</c> call sends: the events, and how many were dropped since the last batch got through.</summary>
-internal sealed record BrowserBatch(BrowserRenderMessage[] Events, int Dropped);
+/// <summary>A warning about a component, as the script draws it.</summary>
+internal sealed record BrowserWarning(string Title, string Advice, string Session, string? Renderer);
+
+/// <summary>
+/// What one <c>logBatch</c> call sends: the render events, the warnings, and how many entries were dropped since the
+/// last batch got through.
+/// </summary>
+internal sealed record BrowserBatch(BrowserRenderMessage[] Events, BrowserWarning[] Warnings, int Dropped);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(BrowserBatch))]
@@ -58,7 +64,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	private readonly IServiceProvider _services;
 	private readonly ILogger _logger;
-	private readonly Channel<BrowserRenderMessage> _queue;
+	private readonly Channel<object> _queue;
 	private readonly int _maxBatch;
 	private readonly TimeSpan _callTimeout;
 	private readonly CancellationTokenSource _stop = new();
@@ -79,7 +85,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		_logger = loggerFactory.CreateLogger(LogCategories.Library);
 		_maxBatch = maxBatch;
 		_callTimeout = callTimeout;
-		_queue = Channel.CreateBounded<BrowserRenderMessage>(
+		_queue = Channel.CreateBounded<object>(
 			new BoundedChannelOptions(capacity)
 			{
 				FullMode = BoundedChannelFullMode.DropOldest,
@@ -100,8 +106,24 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
 			return;
 
+		Enqueue(ToMessage(renderEvent, session, options), session);
+	}
+
+	public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
+	{
+		var isStaticRender = warning.IsInteractive == false;
+		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
+			return;
+
+		var view = RenderEventFormatter.FormatWarning(warning);
+		Enqueue(new BrowserWarning(view.Title, view.Advice, session.Id, warning.RendererName), session);
+	}
+
+	/// <summary>Queues a <see cref="BrowserRenderMessage"/> or a <see cref="BrowserWarning"/>, in the order they happened.</summary>
+	private void Enqueue(object entry, IRenderTrackingSession session)
+	{
 		_sessionId = session.Id;
-		_queue.Writer.TryWrite(ToMessage(renderEvent, session, options));
+		_queue.Writer.TryWrite(entry);
 
 		if (Interlocked.Exchange(ref _isLoopStarted, 1) == 0)
 			_ = DrainAsync();
@@ -168,7 +190,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		await Task.Yield();
 
 		var reader = _queue.Reader;
-		var batch = new List<BrowserRenderMessage>(_maxBatch);
+		var batch = new List<object>(_maxBatch);
 		try
 		{
 			while (await reader.WaitToReadAsync(_stop.Token))
@@ -189,7 +211,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	}
 
 	/// <returns>False once browser output has turned itself off for good.</returns>
-	private async Task<bool> SendAsync(List<BrowserRenderMessage> batch)
+	private async Task<bool> SendAsync(List<object> batch)
 	{
 		var droppedBefore = Interlocked.Exchange(ref _dropped, 0);
 		try
@@ -202,7 +224,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 				return false;
 
 			var json = JsonSerializer.Serialize(
-				new BrowserBatch([.. batch], droppedBefore),
+				new BrowserBatch([.. batch.OfType<BrowserRenderMessage>()], [.. batch.OfType<BrowserWarning>()], droppedBefore),
 				BrowserConsoleJsonContext.Default.BrowserBatch
 			);
 			await module.InvokeVoidAsync("logBatch", timeout.Token, json);

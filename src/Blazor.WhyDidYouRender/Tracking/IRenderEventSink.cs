@@ -13,4 +13,7 @@ internal interface IRenderEventSink
 	bool IsEnabled(TrackingOptions options);
 
 	void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options);
+
+	/// <summary>Writes a warning about something a component did, apart from any one render.</summary>
+	void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options);
 }

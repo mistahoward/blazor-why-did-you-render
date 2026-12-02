@@ -8,6 +8,7 @@ namespace Blazor.WhyDidYouRender.Tests.Tracking;
 internal sealed class RecordingTrackingContext : IRenderTrackingContext
 {
 	private readonly List<RenderEvent> _events = [];
+	private readonly List<TrackingWarning> _warnings = [];
 	private readonly List<(TrackingFailure Failure, Type ComponentType, Exception Exception)> _failures = [];
 
 	public TrackingOptions Options { get; set; } = new();
@@ -47,6 +48,21 @@ internal sealed class RecordingTrackingContext : IRenderTrackingContext
 			throw ThrowOnPublish;
 		lock (_events)
 			_events.Add(renderEvent);
+	}
+
+	public IReadOnlyList<TrackingWarning> Warnings
+	{
+		get
+		{
+			lock (_warnings)
+				return [.. _warnings];
+		}
+	}
+
+	public void PublishWarning(TrackingWarning warning)
+	{
+		lock (_warnings)
+			_warnings.Add(warning);
 	}
 
 	public void ReportFailure(TrackingFailure failure, Type componentType, Exception exception)

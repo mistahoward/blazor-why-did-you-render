@@ -16,7 +16,7 @@ render. It goes to up to three outputs, picked with the `Output` setting:
 | Verdict | Meaning |
 | --- | --- |
 | `first render` | The component's first render, the baseline later renders are compared with. |
-| `necessary` | Something the component shows changed: a parameter, or a field it tracks. |
+| `necessary` | Something the component shows changed: a parameter, or a field it tracks. Or the component asked for the render with `StateHasChangedIntentionally()`, which says so instead. |
 | `avoidable` | Nothing it tracks changed, and it could see everything that could have. |
 | `can't tell` | It can't see inside something that might have changed, such as a mutable object or a `RenderFragment`. It's never called avoidable then. |
 
@@ -36,6 +36,12 @@ Counter render #1: first render — the baseline later renders are compared with
 Counter render #2: necessary — _currentCount changed [event: IncrementCount] (0.1 ms) [session 1a2b3c4d]
 AvoidableChild render #2: avoidable — the parent re-rendered and passed the same values [parameters set (1)] (0.1 ms) [session 1a2b3c4d]
 Batched render #2: necessary — _clicks changed [event: ClickThreeTimesOver, 3 StateHasChanged → 1 render] (0.1 ms) [session 1a2b3c4d]
+```
+
+A component that calls `StateHasChanged` from a background thread gets one warning, the first time (event id 2100):
+
+```text
+Ticker called StateHasChanged from a background thread. Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued. [session 1a2b3c4d]
 ```
 
 `Verbosity` changes how much each line says:
@@ -98,8 +104,25 @@ A timer that calls `InvokeAsync(StateHasChanged)` after changing a field:
 ```text
 ▶ [WhyDidYouRender] Ticker render #5 necessary (0.1 ms)
     _ticks changed
-    Asked for by: StateHasChanged
+    Asked for by: StateHasChanged (via InvokeAsync)
     ...
+```
+
+A render asked for with `StateHasChangedIntentionally()`:
+
+```text
+▶ [WhyDidYouRender] TaskBoard render #3 necessary (0.1 ms)
+    asked for with StateHasChangedIntentionally, so it isn't judged
+    Asked for by: StateHasChanged, marked intentional
+    session 1a2b3c4d · Server
+```
+
+The background-thread warning is a `console.warn` of its own, not a group:
+
+```text
+⚠ [WhyDidYouRender] Ticker called StateHasChanged from a background thread
+  Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued.
+  session 1a2b3c4d · Server
 ```
 
 At `Minimal` verbosity, each render is one line instead of a group:
@@ -127,8 +150,10 @@ Every name is a constant on `WhyDidYouRenderTelemetry`.
 
 - **Meter `Blazor.WhyDidYouRender`:**
   - `blazor.whydidyourender.renders` counts renders, tagged with `blazor.component`, `whydidyourender.trigger`
-    (`first`, `event`, `state_has_changed`, `parameters`, `lifecycle` or `none`) and `whydidyourender.verdict`.
+    (`first`, `intentional`, `event`, `state_has_changed`, `parameters`, `lifecycle` or `none`) and `whydidyourender.verdict`.
   - `blazor.whydidyourender.render.duration` records render time in seconds.
+  - `blazor.whydidyourender.warnings` counts warnings, tagged with `blazor.component` and `whydidyourender.warning`
+    (`state_has_changed_off_renderer_thread`).
 - **ActivitySource `Blazor.WhyDidYouRender`:** a `WhyDidYouRender.Render` span per render, only when
   `OpenTelemetrySpans` asks for them (`Avoidable` or `All`). Each span is its own trace, linked to whatever was
   running when the render happened.

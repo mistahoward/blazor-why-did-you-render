@@ -56,6 +56,60 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 		base.StateHasChanged();
 	}
 
+	/// <summary>
+	/// Runs <paramref name="workItem"/> on the component's renderer thread, exactly as
+	/// <see cref="ComponentBase.InvokeAsync(Action)"/> does, and reports <see cref="StateHasChanged"/> calls in it
+	/// as "via InvokeAsync".
+	/// </summary>
+	/// <param name="workItem">The work to run on the renderer's thread.</param>
+	/// <returns>The task <see cref="ComponentBase.InvokeAsync(Action)"/> returns.</returns>
+	protected new Task InvokeAsync(Action workItem)
+	{
+		if (!_tracker.IsConnected)
+			return base.InvokeAsync(workItem);
+
+		return base.InvokeAsync(() =>
+			_tracker.RunInvokeAsyncWork(() =>
+			{
+				workItem();
+				return true;
+			})
+		);
+	}
+
+	/// <summary>
+	/// Runs <paramref name="workItem"/> on the component's renderer thread, exactly as
+	/// <see cref="ComponentBase.InvokeAsync(Func{Task})"/> does, and reports <see cref="StateHasChanged"/> calls in its
+	/// synchronous part, up to its first <c>await</c>, as "via InvokeAsync". Calls after an <c>await</c> run on the
+	/// renderer's thread too, and are reported like any other.
+	/// </summary>
+	/// <param name="workItem">The work to run on the renderer's thread.</param>
+	/// <returns>The task <see cref="ComponentBase.InvokeAsync(Func{Task})"/> returns.</returns>
+	protected new Task InvokeAsync(Func<Task> workItem)
+	{
+		if (!_tracker.IsConnected)
+			return base.InvokeAsync(workItem);
+
+		return base.InvokeAsync(() => _tracker.RunInvokeAsyncWork(workItem));
+	}
+
+	/// <summary>
+	/// Asks Blazor to render the component, like <see cref="StateHasChanged"/>, for a render you know is needed even
+	/// though nothing WhyDidYouRender tracks changed: the second call a component library sometimes needs to show
+	/// a refresh, say. That render is reported as intentional and never called avoidable.
+	/// </summary>
+	/// <remarks>
+	/// It's a separate method rather than a <c>StateHasChanged(bool)</c> overload, which would make
+	/// <c>OnSomething="StateHasChanged"</c> ambiguous for any <c>EventCallback&lt;bool&gt;</c>. If
+	/// <see cref="ComponentBase.ShouldRender"/> stops the render, the mark is dropped.
+	/// </remarks>
+	protected void StateHasChangedIntentionally()
+	{
+		_tracker.OnStateHasChangedIntentionally();
+		base.StateHasChanged();
+		_tracker.AfterStateHasChangedIntentionally();
+	}
+
 	private async Task RenderWhenHandlerCompletesAsync(Task task, EventCallbackWorkItem callback, object? arg)
 	{
 		try

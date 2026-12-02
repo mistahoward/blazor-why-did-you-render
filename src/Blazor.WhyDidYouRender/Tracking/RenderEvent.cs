@@ -41,6 +41,9 @@ internal enum RenderReason
 
 	/// <summary>Avoidable-render detection is turned off.</summary>
 	DetectionDisabled,
+
+	/// <summary>The component asked for the render with <c>StateHasChangedIntentionally</c>, so it isn't judged.</summary>
+	Intentional,
 }
 
 /// <summary>How one parameter compares with the value the component had before.</summary>
@@ -74,6 +77,12 @@ internal sealed record RenderTriggers(
 )
 {
 	public static RenderTriggers None { get; } = new(false, [], [], 0, false);
+
+	/// <summary>Whether one of the <c>StateHasChanged</c> calls was <c>StateHasChangedIntentionally</c>.</summary>
+	public bool IsIntentional { get; init; }
+
+	/// <summary>How many of the <see cref="StateHasChangedCalls"/> ran inside <c>InvokeAsync</c>.</summary>
+	public int StateHasChangedViaInvokeAsync { get; init; }
 
 	/// <summary>Whether something the tracker hooks asked for this render.</summary>
 	public bool HasObservedTrigger => ParametersSet || Events.Count > 0 || StateHasChangedCalls > 0;

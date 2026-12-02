@@ -1,8 +1,6 @@
 # What WhyDidYouRender prints
 
-> This page is a draft of the 4.0 output reference. The browser console examples are pinned by
-> `BrowserConsoleContractTests` in `tests/Blazor.WhyDidYouRender.E2E`, so if the wording changes, change both.
-> Times and session ids vary from run to run.
+Times and session ids in the examples vary from run to run.
 
 Every render of a tracked component is reported once, with a verdict, the reason for it, and what asked for the
 render. It goes to up to three outputs, picked with the `Output` setting:
@@ -18,7 +16,9 @@ render. It goes to up to three outputs, picked with the `Output` setting:
 | `first render` | The component's first render, the baseline later renders are compared with. |
 | `necessary` | Something the component shows changed: a parameter, or a field it tracks. Or the component asked for the render with `StateHasChangedIntentionally()`, which says so instead. |
 | `avoidable` | Nothing it tracks changed, and it could see everything that could have. |
-| `can't tell` | It can't see inside something that might have changed, such as a mutable object or a `RenderFragment`. It's never called avoidable then. |
+| `can't tell` | It can't see inside something that might have changed, such as a mutable object, an injected service or a `RenderFragment`. It's never called avoidable then. |
+
+[How it works](how-it-works.md#the-verdict) has the rules.
 
 ## Log lines
 
@@ -29,7 +29,22 @@ Renders log under the `Blazor.WhyDidYouRender.Renders` category, one line each:
 ```
 
 Avoidable and frequent renders log as warnings, the rest as information. The library's own problems log under
-`Blazor.WhyDidYouRender`, so you can set the two levels separately.
+`Blazor.WhyDidYouRender`, so you can set the two levels separately. Every entry has a fixed event id:
+
+| Event id | Level | Category | What |
+| --- | --- | --- | --- |
+| 1000 | Debug | `Blazor.WhyDidYouRender` | A session started. |
+| 1100 | Warning | `Blazor.WhyDidYouRender` | Tracking failed for a component instance, and stopped for it alone. |
+| 1101 | Warning | `Blazor.WhyDidYouRender` | An output failed, and is off for that session. |
+| 1102 | Warning | `Blazor.WhyDidYouRender` | The browser console script couldn't load. |
+| 1103 | Warning | `Blazor.WhyDidYouRender` | The browser console output failed, and is off for that session. |
+| 1104 | Debug | `Blazor.WhyDidYouRender` | The browser couldn't be reached, so browser output paused. |
+| 1105 | Debug | `Blazor.WhyDidYouRender` | A session has no browser console output, and why. |
+| 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid, so tracking is off. |
+| 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid, so the previous ones stay. |
+| 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, or is a 3.x setting. |
+| 2000 | Information or Warning | `Blazor.WhyDidYouRender.Renders` | A render. |
+| 2100 | Warning | `Blazor.WhyDidYouRender.Renders` | `StateHasChanged` was called from a background thread. |
 
 ```text
 Counter render #1: first render — the baseline later renders are compared with [parameters set] (0.8 ms) [session 1a2b3c4d]
@@ -106,6 +121,31 @@ A timer that calls `InvokeAsync(StateHasChanged)` after changing a field:
     _ticks changed
     Asked for by: StateHasChanged (via InvokeAsync)
     ...
+```
+
+A click in a component with an injected service it can't see inside:
+
+```text
+▶ [WhyDidYouRender] CartBadge render #2 can't tell (0.1 ms)
+    it can't see inside Cart
+    Asked for by: event: AddToCart
+    Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState].
+    session 1a2b3c4d · Server
+```
+
+A text box that set its own `Value` before calling `ValueChanged`, so the parent passed the same value back:
+
+```text
+▶ [WhyDidYouRender] TextBox render #2 necessary (0.1 ms)
+    Value changed
+    Asked for by: parameters set (2), event: OnInput
+    ┌─────────┬───────────┬──────────────┬─────────────────────────┬─────────────────────────┬──────────────────────┐
+    │ (index) │ kind      │ name         │ before                  │ after                   │ note                 │
+    ├─────────┼───────────┼──────────────┼─────────────────────────┼─────────────────────────┼──────────────────────┤
+    │ 0       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
+    │ 1       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    └─────────┴───────────┴──────────────┴─────────────────────────┴─────────────────────────┴──────────────────────┘
+    session 1a2b3c4d · Server
 ```
 
 A render asked for with `StateHasChangedIntentionally()`:

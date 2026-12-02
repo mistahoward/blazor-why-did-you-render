@@ -12,7 +12,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
-4.0.0 is a rebuild, landing one pull request at a time. The [migration guide](docs/migrating-to-v4.md) lists every breaking change and what to do about it; it's finished for the release.
+4.0.0 is a rebuild. The [migration guide](docs/migrating-to-v4.md) lists every breaking change and what to do about it.
 
 ### Added
 
@@ -58,6 +58,8 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Blazor.WhyDidYouRender.Aspire has its own README on nuget.org, about setting up OpenTelemetry, instead of a copy of the main package's.
 -   **Blazor.WhyDidYouRender.Aspire depends on OpenTelemetry now,** through `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later: the oldest version without the OpenTelemetry.Api propagation-header advisory (GHSA-g94r-2vxg-569j). It doesn't bring in the OpenTelemetry SDK.
 -   The package's release notes now link to this changelog, and the package version comes from the GitHub release tag.
+-   **New documentation.** The README, [Getting started](docs/getting-started.md), [How it works](docs/how-it-works.md), [Configuration](docs/configuration.md), [What it prints](docs/output.md) and the [migration guide](docs/migrating-to-v4.md) replace the 3.x guides, which often disagreed with the code. Those are still at [v3.3.1](https://github.com/mistahoward/blazor-why-did-you-render/tree/v3.3.1). The README's links are absolute, so they work on nuget.org.
+-   IntelliSense for every setting and attribute says what it does in 4.0, and its default.
 -   The package description and tags describe 4.0. They no longer mention automatic environment detection, which 4.0 doesn't need.
 
 ### Deprecated
@@ -103,6 +105,8 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   Playwright tests pin the browser console output in real Chromium, for Interactive Server, WebAssembly and Auto: the exact wording and change table of a click, an avoidable child render and three batched `StateHasChanged` calls, a timer that's never called avoidable, nothing from static or prerendered renders, each browser seeing only its own session's renders, and a paused and resumed circuit starting a new session. `docs/output.md` shows the same output.
 -   Playwright end-to-end tests run a test app in static, Interactive Server, Interactive WebAssembly and Auto render modes on every pull request. They cover clicks, a timer that re-renders every second (the scenario behind [#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)), batched `StateHasChanged` calls and parent re-renders. They fail on any page error, console error or library warning in the server log.
 -   Playwright tests cover intentional renders in every interactive mode, and `StateHasChanged` from a background thread: one warning with the advice on Interactive Server, nothing in WebAssembly, and renders through `InvokeAsync` saying so.
+-   `CONTRIBUTING.md` is rewritten for 4.0: setting up (with the .NET 8 and 9 runtimes the full test run needs), the commands, the rules, and sending a pull request.
+-   Unit tests check the docs against the code: every setting, attribute and attribute property is in `docs/configuration.md`, and the migration guide names every obsolete member.
 -   The browser console script is written in TypeScript (`Scripts/whydidyourender.ts`). It's type-checked strictly and compiled by the normal `dotnet build`, so there's no separate npm step, and a type error fails the build. The package still ships the compiled JavaScript.
 
 ## [3.3.1] - 2026-11-29

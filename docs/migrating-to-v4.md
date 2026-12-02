@@ -1,12 +1,13 @@
 # Migrating to 4.0
 
-> This guide is a stub. It's finished for the 4.0.0 release. Until then it lists what changed, so that the
-> messages on obsolete members have somewhere to point.
-
 4.0 rebuilds how renders are tracked. For most apps, migrating means two things:
 
 1. Keep calling `AddWhyDidYouRender(...)`, and delete every `Initialize...` call.
 2. Keep inheriting from `TrackedComponentBase`.
+
+The rest of this guide is what else changed, for apps that used more than that. Coming from 2.x? The
+[3.x migration guide](https://github.com/mistahoward/blazor-why-did-you-render/blob/v3.3.1/MIGRATION-GUIDE.md)
+covers that step first.
 
 ## Remove the Initialize calls
 
@@ -27,12 +28,23 @@ has its own `ComponentRenderTracker`. Renders are reported through `ILogger` (ca
 
 Code that used `RenderTrackerService` no longer compiles. A component that can't inherit from
 `TrackedComponentBase`, because it already inherits from a component library's base class, can host a
-`ComponentRenderTracker` itself. Its XML docs show the three calls that takes.
+`ComponentRenderTracker` itself.
+[Getting started](getting-started.md#components-that-already-have-a-base-class) shows how.
 
 ## `IHttpContextAccessor` is no longer registered for you
 
 v3's `AddWhyDidYouRender` called `AddHttpContextAccessor()`. 4.0 doesn't use `HttpContext` at all. If your app
 relied on the library registering it, add `builder.Services.AddHttpContextAccessor()` yourself.
+
+## Renders show in the browser console by default
+
+3.x wrote renders through `ILogger` unless you set `Output`. 4.0's default is `Both`: `ILogger` and the user's own
+browser console. In WebAssembly, where `ILogger` already writes to the browser console, each render still shows
+once. To keep 3.x's output, set `Output = TrackingOutput.Console`.
+
+Settings are read from configuration the same way as before: pass the section, as in
+`AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"))`. On Server, 4.0 also follows the
+configuration when it reloads.
 
 ## A parent re-rendering a child with the same values is avoidable now
 
@@ -40,6 +52,20 @@ relied on the library registering it, add `builder.Services.AddHttpContextAccess
 changed. That's exactly the render `ShouldRender` exists to skip, so 4.0 calls it avoidable when it can see every
 parameter, and says so: "the parent re-rendered and passed the same values". Expect more avoidable renders than
 3.x reported. When a parameter is a mutable object or a `RenderFragment`, 4.0 says "can't tell" instead.
+
+## More renders say "can't tell"
+
+3.x called a render unnecessary whenever none of the values it compared had changed, even when it couldn't see
+inside them. 4.0 only calls a render avoidable when it can see everything in the component that could have changed.
+When it can't, the verdict is "can't tell", and the report names what it couldn't see. Expect "can't tell" for a
+component's own renders (events and `StateHasChanged`) when it has:
+
+- a field holding a mutable object, or a collection not marked `[TrackState(TrackCollectionContents = true)]`;
+- a parameter holding a mutable object;
+- an injected service, other than ones that never hold what a component shows, such as `ILogger` and `IJSRuntime`.
+
+[How it works](how-it-works.md#what-makes-it-say-cant-tell) lists every case, and how to get a verdict instead:
+immutable records, collection tracking, and `[IgnoreState]` on what doesn't change what the component shows.
 
 ## Output names and formats changed
 
@@ -52,6 +78,7 @@ parameter, and says so: "the parent re-rendered and passed the same values". Exp
 | Render time | `wdyrl.render.duration.ms`, in milliseconds | `blazor.whydidyourender.render.duration`, in seconds |
 | Spans | one per render, on whatever trace was running | opt-in through `OpenTelemetrySpans`, each its own trace linked to the one that was running |
 | Log activities (`WhyDidYouRender.Debug` and so on) | one per library log message | none: the library logs through `ILogger` |
+| Session id | `server-` or `wasm-` and a GUID, from the request's `HttpContext` on Server | eight random hex characters, one per circuit, SSR request, WebAssembly app or MAUI WebView, from `IRenderTrackingSession.Id`. It's only for display. |
 
 The meter and activity source are still called `Blazor.WhyDidYouRender`, so the OpenTelemetry registration doesn't
 change. The log line wording and the browser console layout are new too; [output.md](output.md) shows both.

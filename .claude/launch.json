@@ -6,6 +6,18 @@
       "runtimeExecutable": "dotnet",
       "runtimeArgs": ["run", "--project", "tests/Blazor.WhyDidYouRender.E2E.App", "--launch-profile", "http"],
       "port": 5199
+    },
+    {
+      "name": "samples-web",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "samples/BlazorWebApp", "--launch-profile", "http"],
+      "port": 5180
+    },
+    {
+      "name": "samples-wasm",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "samples/StandaloneWasm", "--launch-profile", "http"],
+      "port": 5181
     }
   ]
 }

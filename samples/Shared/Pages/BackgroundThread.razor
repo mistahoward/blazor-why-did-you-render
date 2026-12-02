@@ -1,0 +1,55 @@
+@page "/background-thread"
+@inherits TrackedComponentBase
+
+<PageTitle>StateHasChanged from another thread</PageTitle>
+
+<h1>StateHasChanged from another thread (#6)</h1>
+
+<p>Outcome: <strong>@_outcome</strong></p>
+<button @onclick="FromBackgroundThreadAsync">StateHasChanged from Task.Run</button>
+<button @onclick="ThroughInvokeAsyncAsync">InvokeAsync(StateHasChanged) from Task.Run</button>
+
+<div class="explain">
+	<p>
+		A component may only render from its renderer's thread. On Interactive Server and in MAUI Hybrid, calling
+		<code>StateHasChanged</code> from another thread throws, or does nothing at all when a render is already queued,
+		so the screen quietly doesn't update. The first button does that (catching the exception so you can see it),
+		and WhyDidYouRender warns once, in the console and the server log, with the fix.
+	</p>
+	<p>
+		The second button does it right, through <code>InvokeAsync</code>: no warning, and the render says
+		<em>StateHasChanged (via InvokeAsync)</em>.
+	</p>
+	<p>WebAssembly has a single thread, so there both buttons work and nothing is reported.</p>
+</div>
+
+@code {
+	private string _outcome = "not run yet";
+
+	private async Task FromBackgroundThreadAsync()
+	{
+		_outcome = await Task.Run(async () =>
+		{
+			// Let this click's own render finish, so the call isn't simply dropped as already queued.
+			await Task.Delay(100);
+			try
+			{
+				StateHasChanged();
+				return "no exception";
+			}
+			catch (InvalidOperationException)
+			{
+				return "threw InvalidOperationException";
+			}
+		});
+	}
+
+	private Task ThroughInvokeAsyncAsync() =>
+		Task.Run(() =>
+			InvokeAsync(() =>
+			{
+				_outcome = "updated through InvokeAsync";
+				StateHasChanged();
+			})
+		);
+}

@@ -1,0 +1,11 @@
+@inherits TrackedComponentBase
+
+<div class="child">
+	<h3>RecordChild</h3>
+	<p>@Badge.Level, @Badge.Stars stars</p>
+</div>
+
+@code {
+	[Parameter, EditorRequired]
+	public Badge Badge { get; set; } = default!;
+}

@@ -1,0 +1,11 @@
+@inherits TrackedComponentBase
+
+<div class="child">
+	<h3>MutableChild</h3>
+	<p>@Label.Text</p>
+</div>
+
+@code {
+	[Parameter, EditorRequired]
+	public MutableLabel Label { get; set; } = default!;
+}

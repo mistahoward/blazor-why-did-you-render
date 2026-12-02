@@ -1,0 +1,66 @@
+@page "/state-tracking"
+@inherits TrackedComponentBase
+
+<PageTitle>What the tracker can see</PageTitle>
+
+<h1>What the tracker can see</h1>
+
+<div class="children">
+	<div class="child">
+		<h3>A list it can't see into</h3>
+		<p>@_untracked.Count items</p>
+		<button @onclick="AddUntracked">Add an item</button>
+		<button @onclick="RefreshUntracked">StateHasChanged</button>
+	</div>
+	<div class="child">
+		<h3>A list marked [TrackState(TrackCollectionContents = true)]</h3>
+		<p>@_tracked.Count items</p>
+		<button @onclick="AddTracked">Add an item</button>
+		<button @onclick="RefreshTracked">StateHasChanged</button>
+	</div>
+	<div class="child">
+		<h3>An immutable record</h3>
+		<p>@_profile.Name, @_profile.Visits visits</p>
+		<button @onclick="Visit">Replace it with a new one</button>
+	</div>
+</div>
+
+<div class="explain">
+	<ul>
+		<li>
+			<strong>Adding to the plain list:</strong> <em>can't tell</em>, naming <code>_untracked</code>. A plain
+			<code>List&lt;string&gt;</code> field is compared by reference, and adding an item doesn't change the reference.
+		</li>
+		<li>
+			<strong>Adding to the marked list:</strong> <em>necessary</em>, with <code>[2 items] → [3 items]</code>, because
+			the tracker copies its items on every render.
+		</li>
+		<li><strong>Replacing the record:</strong> <em>necessary</em>, showing the old and new value.</li>
+		<li>
+			<strong>StateHasChanged with nothing changed:</strong> <em>can't tell</em>, because of the plain list: it might
+			have changed inside. On a component whose fields the tracker can all see, that render would be
+			<em>avoidable</em>. It never calls a render avoidable when it can't know.
+		</li>
+	</ul>
+</div>
+
+@code {
+	private readonly List<string> _untracked = ["one", "two"];
+
+	[TrackState(TrackCollectionContents = true)]
+	private readonly List<string> _tracked = ["one", "two"];
+
+	private Profile _profile = new("Ada", 1);
+
+	private void AddUntracked() => _untracked.Add($"item {_untracked.Count + 1}");
+
+	private void RefreshUntracked() => StateHasChanged();
+
+	private void AddTracked() => _tracked.Add($"item {_tracked.Count + 1}");
+
+	private void RefreshTracked() => StateHasChanged();
+
+	private void Visit() => _profile = _profile with { Visits = _profile.Visits + 1 };
+
+	private sealed record Profile(string Name, int Visits);
+}

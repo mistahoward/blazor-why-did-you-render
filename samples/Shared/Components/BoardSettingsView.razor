@@ -1,0 +1,11 @@
+@inherits TrackedComponentBase
+
+<div class="child">
+	<h3>BoardSettingsView</h3>
+	<p>Density: @Settings.Density · archived cards @(Settings.ShowArchived ? "shown" : "hidden")</p>
+</div>
+
+@code {
+	[Parameter, EditorRequired]
+	public BoardSettings Settings { get; set; } = default!;
+}

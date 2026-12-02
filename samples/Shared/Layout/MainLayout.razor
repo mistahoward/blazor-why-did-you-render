@@ -1,0 +1,24 @@
+@inherits LayoutComponentBase
+
+<div class="sample">
+	<nav class="sample-nav">
+		<a class="sample-brand" href="">WhyDidYouRender samples</a>
+		<NavMenu />
+	</nav>
+	<main class="sample-main">
+		@Body
+	</main>
+	<footer class="sample-footer">
+		Rendered by @(RendererInfo.Name), @(RendererInfo.IsInteractive ? "interactive" : "static") · WhyDidYouRender session
+		<code>@Session.Id</code>. Open the browser's developer tools (F12) and look at the console.
+	</footer>
+</div>
+
+<div id="blazor-error-ui">
+	Something went wrong. <a href="" class="reload">Reload</a>
+</div>
+
+@code {
+	[Inject]
+	private IRenderTrackingSession Session { get; set; } = default!;
+}

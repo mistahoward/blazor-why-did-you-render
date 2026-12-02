@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.Extensions.Configuration;
@@ -82,7 +83,10 @@ public static partial class ServiceCollectionExtensions
 			options.Configure(configure);
 
 		services.AddLogging();
-		services.AddMetrics();
+		// AddMetrics registers one more options validator every time it's called, so only call it once.
+		var hasMetrics = services.Any(d => d.ServiceType == typeof(IMeterFactory));
+		if (!hasMetrics)
+			services.AddMetrics();
 
 		services.TryAddSingleton<WhyDidYouRenderOptionsHolder>();
 		services.TryAddScoped<RenderTrackingSession>();

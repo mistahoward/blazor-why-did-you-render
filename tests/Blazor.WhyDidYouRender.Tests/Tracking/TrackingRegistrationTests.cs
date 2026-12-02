@@ -49,7 +49,10 @@ public class TrackingRegistrationTests
 	{
 		var services = new ServiceCollection();
 		services.AddWhyDidYouRender();
+		var registrationsAfterOneCall = services.Count;
 		services.AddWhyDidYouRender();
+
+		Assert.Equal(registrationsAfterOneCall, services.Count);
 
 		var sinks = services.Where(d => d.ServiceType == typeof(IRenderEventSink)).ToList();
 		Assert.Equal([typeof(LoggerSink), typeof(TelemetrySink), typeof(BrowserConsoleSink)], sinks.Select(d => d.ImplementationType));

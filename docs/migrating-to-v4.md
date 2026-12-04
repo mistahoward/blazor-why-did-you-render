@@ -155,6 +155,8 @@ OpenTelemetry output with a span for every render, like it did in 3.x. It's obso
 this instead:
 
 ```csharp
+using Blazor.WhyDidYouRender.Aspire;
+
 builder.AddWhyDidYouRenderTelemetry();          // or builder.Services.AddWhyDidYouRenderTelemetry()
 ```
 

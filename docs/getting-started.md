@@ -10,10 +10,11 @@ components you want to watch inherit `TrackedComponentBase`. There's nothing to 
 ## Track a component
 
 ```razor
+@using Blazor.WhyDidYouRender.Components
 @inherits TrackedComponentBase
 ```
 
-Drop it in an `_Imports.razor` and every component in that folder (and below) gets tracked. `TrackedComponentBase` is
+Drop both lines in an `_Imports.razor` and every component in that folder (and below) gets tracked. `TrackedComponentBase` is
 a `ComponentBase`, so nothing else about the component changes. Your overrides don't have to call their `base`
 methods for tracking to work, either.
 
@@ -80,6 +81,9 @@ which `AddBlazorWebViewDeveloperTools` turns on - just press F12 in the app's wi
 Pass settings in code, read them from configuration, or both. If they disagree, the code wins:
 
 ```csharp
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
+
 builder.Services.AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"), config =>
 {
     config.Verbosity = TrackingVerbosity.Verbose;
@@ -116,6 +120,9 @@ Some components have to inherit from a component library's base class (MudBlazor
 can't also inherit `TrackedComponentBase`. No worries - they can host a `ComponentRenderTracker` themselves:
 
 ```csharp
+using Blazor.WhyDidYouRender.Tracking;
+using Microsoft.AspNetCore.Components;
+
 public class OrderGrid : SomeLibraryComponentBase
 {
     private readonly ComponentRenderTracker _tracker;
@@ -143,6 +150,8 @@ so a render after an event gets "can't tell", never avoidable.
 OpenTelemetry, plus spans if you ask for them:
 
 ```csharp
+using Blazor.WhyDidYouRender.Aspire;
+
 builder.AddWhyDidYouRenderTelemetry();
 ```
 

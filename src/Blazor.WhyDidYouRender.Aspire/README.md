@@ -6,6 +6,8 @@ you ask for them, to OpenTelemetry: the Aspire dashboard, or any OTLP backend.
 ## Set it up
 
 ```csharp
+using Blazor.WhyDidYouRender.Aspire;
+
 builder.AddWhyDidYouRenderTelemetry();
 ```
 
@@ -20,6 +22,9 @@ In a Blazor Web App or Blazor Server app, call it on the `WebApplicationBuilder`
 Configure WhyDidYouRender itself with `AddWhyDidYouRender`, before or after:
 
 ```csharp
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
+
 builder.Services.AddWhyDidYouRender(config => config.OpenTelemetrySpans = TelemetrySpans.Avoidable);
 builder.AddWhyDidYouRenderTelemetry();
 ```
@@ -40,6 +45,10 @@ The meter and the activity source are both called `Blazor.WhyDidYouRender`.
 If the app builds its tracer or meter provider itself, add WhyDidYouRender to it:
 
 ```csharp
+using Blazor.WhyDidYouRender.Aspire;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+
 using var meterProvider = Sdk.CreateMeterProviderBuilder()
     .AddWhyDidYouRenderInstrumentation()
     .AddOtlpExporter()

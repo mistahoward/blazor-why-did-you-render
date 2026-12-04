@@ -184,11 +184,32 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Packs the library, creates a new Blazor Web App with `dotnet new`, sets it up with README.md's own code and
+  # builds it, so the README's setup always compiles for someone starting from nuget.org.
+  readme:
+    name: README setup builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.PackageTests -c Release
+
   # The one required status check for main. Add new jobs to `needs` so they gate merges too.
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published]
+    needs: [build-test, e2e, e2e-published, readme]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

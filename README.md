@@ -46,10 +46,11 @@ builder.Services.AddWhyDidYouRender();
 Then have the components you want to watch inherit `TrackedComponentBase` instead of `ComponentBase`:
 
 ```razor
+@using Blazor.WhyDidYouRender.Components
 @inherits TrackedComponentBase
 ```
 
-Want a whole folder tracked? Put that line in an `_Imports.razor`. And that's it, that's the whole setup. Open your
+Want a whole folder tracked? Put those two lines in an `_Imports.razor`. And that's it, that's the whole setup. Open your
 browser's developer tools and check the console.
 
 ## Read more

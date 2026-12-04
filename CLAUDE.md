@@ -26,12 +26,13 @@ dotnet build BlazorRenderTracker.sln                         # warnings are erro
 dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0    # quick local run
 dotnet test tests/Blazor.WhyDidYouRender.Tests               # net8.0, net9.0 and net10.0, like CI
 dotnet test tests/Blazor.WhyDidYouRender.E2E                 # Playwright, every render mode (about a minute)
+dotnet test tests/Blazor.WhyDidYouRender.PackageTests        # a new app set up with the README's own code builds
 dotnet tool restore && dotnet csharpier format .             # format; CI runs `dotnet csharpier check .`
 dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library (only src/ is packable)
 ```
 
 - **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
-- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`. The one exception is `.github/workflows/maui.yml`, which builds the MAUI sample on Windows behind a path filter; a required check behind a path filter would sit pending on pull requests it skips.
+- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). The `readme` job runs `PackageTests`: it packs the library, creates a new app with `dotnet new blazor`, applies the C# and Razor blocks under the README's "Set it up" heading and getting-started's "Track a component", and builds. Keep those blocks complete enough to paste. It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `ci` job is the one required check: add new jobs to its `needs`. The one exception is `.github/workflows/maui.yml`, which builds the MAUI sample on Windows behind a path filter; a required check behind a path filter would sit pending on pull requests it skips.
 
 ## Layout
 

@@ -5,6 +5,9 @@ change something, pass settings in code, read them from a configuration section,
 code wins:
 
 ```csharp
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
+
 builder.Services.AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"), config =>
 {
     config.Verbosity = TrackingVerbosity.Verbose;
@@ -70,6 +73,9 @@ tracking is on, and `EnableStateTracking` off.
 
 ## Attributes
 
+They're in `Blazor.WhyDidYouRender.Attributes`, so add `@using Blazor.WhyDidYouRender.Attributes` to your
+`_Imports.razor`, or `using Blazor.WhyDidYouRender.Attributes;` to a code-behind file.
+
 ### `[TrackState]`
 
 On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponent`, even with `AutoTrackSimpleTypes`
@@ -94,6 +100,8 @@ component's own renders into "can't tell". An `@inject` directive can't take an 
 `@code` instead:
 
 ```razor
+@using Blazor.WhyDidYouRender.Attributes
+
 @code {
     [Inject, IgnoreState]
     private NavigationManager Navigation { get; set; } = default!;
@@ -114,6 +122,9 @@ Heads up: when the attribute is there, all of its `true`/`false` values apply, i
 which are `true`. `Description` is a note for whoever reads the code.
 
 ```csharp
+using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
+
 [StateTrackingOptions(MaxFields = 10, TrackInheritedFields = false)]
 public partial class OrderGrid : TrackedComponentBase
 ```

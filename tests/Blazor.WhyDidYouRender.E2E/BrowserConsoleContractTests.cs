@@ -11,8 +11,6 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 {
 	private const string DurationSuffix = @" \(\d+(\.\d+)? ms\)$";
 
-	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto", "auto-cached"];
-
 	public static TheoryData<string> PrerenderedModes => ["server", "wasm"];
 
 	[Theory]
@@ -140,7 +138,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await frame.GetByTestId("update-from-background").ClickAsync();
 		await WaitForGroupAsync("BackgroundUpdate render #5");
 
-		var warning = Assert.Single(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		var warning = Assert.Single(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		Assert.Equal(
 			"[WhyDidYouRender] BackgroundUpdate called StateHasChanged from a background thread\n"
 				+ "Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: "
@@ -168,7 +166,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		var afterTheWork = await WaitForGroupAsync("BackgroundUpdate render #4");
 
 		Assert.Equal("_outcome changed", afterTheWork.Body[0].Text);
-		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		await AssertNoErrorsAsync();
 	}
 
@@ -184,7 +182,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 
 		Assert.Equal("_outcome changed", update.Body[0].Text);
 		Assert.Equal("Asked for by: StateHasChanged (via InvokeAsync)", update.Body[1].Text);
-		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		await AssertNoErrorsAsync();
 	}
 
@@ -201,7 +199,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 					r.Category == WhyDidYouRenderRenderCategory
 					&& r.Message.StartsWith("Counter render #1: first render", StringComparison.Ordinal)
 			);
-		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Text.Contains("[WhyDidYouRender]"));
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Text.Contains(ConsolePrefix));
 		await AssertNoErrorsAsync();
 	}
 

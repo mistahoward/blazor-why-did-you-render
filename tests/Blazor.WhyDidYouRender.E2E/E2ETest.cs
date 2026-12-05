@@ -15,6 +15,12 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	protected const string WhyDidYouRenderRenderCategory = "Blazor.WhyDidYouRender.Renders";
 
+	/// <summary>What the library's script starts every console message with.</summary>
+	protected const string ConsolePrefix = "[WhyDidYouRender]";
+
+	/// <summary>Every interactive render mode, for tests that run in each. See <see cref="ExpectedRenderer"/>.</summary>
+	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto", "auto-cached"];
+
 	/// <summary>
 	/// How WebAssembly's console logger writes an entry at Warning or above, such as
 	/// "warn: Blazor.WhyDidYouRender[1202]" and the message on the next line.
@@ -163,19 +169,35 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	protected static async Task<ConsoleGroup> WaitForGroupAsync(IEnumerable<ConsoleEntry> messages, string title)
 	{
+		List<ShownConsoleMessage> shown = [];
+		ConsoleGroup? group = null;
+		await WaitUntilAsync(
+			async () =>
+			{
+				shown = await ShowAsync(messages);
+				var start = shown.FindIndex(m => IsGroup(m, title));
+				var end = start < 0 ? -1 : shown.FindIndex(start, m => m.Type == "endGroup");
+				group = end >= 0 ? new(shown[start].Text, shown[(start + 1)..end]) : null;
+				return group is not null;
+			},
+			() =>
+				$"No complete console group \"{title}\". Saw:{Environment.NewLine}"
+				+ string.Join(Environment.NewLine, shown.Select(m => $"{m.Type}: {m.Text}"))
+		);
+		return group!;
+	}
+
+	protected static Task WaitUntilAsync(Func<bool> condition, string waitingFor) =>
+		WaitUntilAsync(() => Task.FromResult(condition()), () => $"Still waiting for {waitingFor}.");
+
+	/// <summary>Checks <paramref name="condition"/> every 100 ms, and fails with <paramref name="failure"/>'s text after 15 seconds.</summary>
+	protected static async Task WaitUntilAsync(Func<Task<bool>> condition, Func<string> failure)
+	{
 		var deadline = DateTime.UtcNow.AddSeconds(15);
-		while (true)
+		while (!await condition())
 		{
-			var shown = await ShowAsync(messages);
-			var start = shown.FindIndex(m => IsGroup(m, title));
-			var end = start < 0 ? -1 : shown.FindIndex(start, m => m.Type == "endGroup");
-			if (end >= 0)
-				return new(shown[start].Text, shown[(start + 1)..end]);
 			if (DateTime.UtcNow > deadline)
-				Assert.Fail(
-					$"No complete console group \"{title}\" after 15 seconds. Saw:{Environment.NewLine}"
-						+ string.Join(Environment.NewLine, shown.Select(m => $"{m.Type}: {m.Text}"))
-				);
+				Assert.Fail($"After 15 seconds: {failure()}");
 			await Task.Delay(100, TestContext.Current.CancellationToken);
 		}
 	}
@@ -194,7 +216,11 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	}
 
 	private static bool IsGroup(ShownConsoleMessage message, string title) =>
-		message.Type == "startGroupCollapsed" && message.Text.StartsWith($"[WhyDidYouRender] {title} ", StringComparison.Ordinal);
+		message.Type == "startGroupCollapsed" && message.Text.StartsWith($"{ConsolePrefix} {title} ", StringComparison.Ordinal);
+
+	/// <summary>Whether the library's script printed <paramref name="message"/> as a console warning, such as the background-thread one.</summary>
+	protected static bool IsLibraryConsoleWarning(ShownConsoleMessage message) =>
+		message.Type == "warning" && message.Text.StartsWith(ConsolePrefix, StringComparison.Ordinal);
 
 	private static string TracePath()
 	{

@@ -70,6 +70,8 @@ Blazor.WhyDidYouRender.Configuration.TrackingVerbosity.Normal = 1 -> Blazor.WhyD
 Blazor.WhyDidYouRender.Configuration.TrackingVerbosity.Verbose = 2 -> Blazor.WhyDidYouRender.Configuration.TrackingVerbosity
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AdaptForEnvironment(Blazor.WhyDidYouRender.Configuration.BlazorHostingModel hostingModel) -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AllowBrowserConsoleOutsideDevelopment.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AllowBrowserConsoleOutsideDevelopment.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoDetectEnvironment.get -> bool
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoDetectEnvironment.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackSimpleTypes.get -> bool

@@ -217,6 +217,119 @@ public class OptionsHolderTests
 	}
 
 	[Fact]
+	public void An_undefined_verbosity_is_an_error()
+	{
+		var config = new WhyDidYouRenderConfig { Verbosity = (TrackingVerbosity)7 };
+
+		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		Assert.Contains("Verbosity", error);
+	}
+
+	[Theory]
+	[InlineData(16)]
+	[InlineData(1 | 32)]
+	public void An_output_with_a_flag_that_does_not_exist_is_an_error(int output)
+	{
+		var config = new WhyDidYouRenderConfig { Output = (TrackingOutput)output };
+
+		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		Assert.Contains("Output", error);
+	}
+
+	[Fact]
+	public void Every_combination_of_the_defined_output_flags_is_valid()
+	{
+#pragma warning disable CS0618 // 3.x configs still set Logger, so it must stay a valid flag.
+		TrackingOutput[] flags =
+		[
+			TrackingOutput.Console,
+			TrackingOutput.BrowserConsole,
+			TrackingOutput.Logger,
+			TrackingOutput.OpenTelemetry,
+		];
+#pragma warning restore CS0618
+		var combinations = Enumerable
+			.Range(0, 1 << flags.Length)
+			.Select(mask => flags.Where((_, bit) => (mask & (1 << bit)) != 0).Aggregate(TrackingOutput.None, (all, flag) => all | flag))
+			.ToList();
+
+		Assert.Equal(16, combinations.Distinct().Count());
+		Assert.All(
+			combinations,
+			output =>
+				Assert.True(WhyDidYouRenderConfigValidator.Validate(new WhyDidYouRenderConfig { Output = output }).IsValid, $"{output}")
+		);
+	}
+
+	[Fact]
+	public void Zero_counts_and_a_zero_threshold_are_valid()
+	{
+		var config = new WhyDidYouRenderConfig
+		{
+			MaxTrackedFieldsPerComponent = 0,
+			MaxParameterChangesToLog = 0,
+			FrequentRerenderThreshold = 0,
+		};
+
+		Assert.Empty(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+	}
+
+	[Fact]
+	public void OpenTelemetry_as_the_only_output_with_nothing_on_gets_only_the_nothing_written_warning()
+	{
+		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, EnableOtelMetrics = false };
+
+		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
+		Assert.Contains("nothing is written anywhere", warning);
+	}
+
+	[Fact]
+	public void No_state_tracking_warning_while_tracking_is_off()
+	{
+		var config = new WhyDidYouRenderConfig { Enabled = false, EnableStateTracking = false };
+
+		Assert.Empty(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
+	}
+
+	[Fact]
+	public void No_output_warning_when_a_3x_setting_still_turns_OpenTelemetry_on()
+	{
+#pragma warning disable CS0618 // EnableOpenTelemetry is the 3.x setting under test.
+		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.None, EnableOpenTelemetry = true };
+#pragma warning restore CS0618
+
+		Assert.True(TrackingOptions.From(config).WritesTelemetryMetrics);
+		Assert.DoesNotContain(WhyDidYouRenderConfigValidator.Validate(config).Warnings, w => w.Contains("nothing is written anywhere"));
+	}
+
+	[Fact]
+	public void OpenTelemetry_output_with_neither_metrics_nor_spans_is_a_warning()
+	{
+		var config = new WhyDidYouRenderConfig
+		{
+			Output = TrackingOutput.Console | TrackingOutput.OpenTelemetry,
+			EnableOtelMetrics = false,
+		};
+
+		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
+		Assert.Contains("EnableOtelMetrics", warning);
+		Assert.Contains("OpenTelemetrySpans", warning);
+	}
+
+	[Fact]
+	public void The_state_tracking_warning_says_renders_can_still_be_avoidable_without_fields()
+	{
+		var config = new WhyDidYouRenderConfig { EnableStateTracking = false };
+
+		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
+		Assert.Equal(
+			"EnableStateTracking is off, so fields aren't compared: renders a component asks for itself (events, StateHasChanged) "
+				+ "are \"can't tell\" whenever it has a field that could have changed.",
+			warning
+		);
+	}
+
+	[Fact]
 	public void By_default_renders_go_to_ILogger_and_the_browser_console_and_once_in_WebAssembly()
 	{
 		var onServer = TrackingOptions.From(new WhyDidYouRenderConfig(), isBrowser: false);

@@ -1,0 +1,1 @@
+-   **The release workflow has a dry run.** Running it by hand now builds, tests, packs and lists the packages (their ids, versions and contents) without pushing them to nuget.org, unless the dry run box is unticked on purpose.

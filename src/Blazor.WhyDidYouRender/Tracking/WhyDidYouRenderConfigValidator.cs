@@ -15,6 +15,8 @@ internal sealed record ConfigValidationResult(IReadOnlyList<string> Errors, IRea
 /// </summary>
 internal static class WhyDidYouRenderConfigValidator
 {
+	private static readonly int _definedOutputFlags = Enum.GetValues<TrackingOutput>().Aggregate(0, (all, flag) => all | (int)flag);
+
 	public static ConfigValidationResult Validate(WhyDidYouRenderConfig config)
 	{
 		var errors = new List<string>();
@@ -31,15 +33,29 @@ internal static class WhyDidYouRenderConfigValidator
 				$"{nameof(config.FrequentRerenderThreshold)} must be zero or more renders per second (it's {config.FrequentRerenderThreshold})."
 			);
 
-		var isUndefinedSpanSetting = !Enum.IsDefined(config.OpenTelemetrySpans);
-		if (isUndefinedSpanSetting)
+		if (!Enum.IsDefined(config.OpenTelemetrySpans))
 			errors.Add($"{nameof(config.OpenTelemetrySpans)} has no setting {(int)config.OpenTelemetrySpans}.");
+		if (!Enum.IsDefined(config.Verbosity))
+			errors.Add($"{nameof(config.Verbosity)} has no setting {(int)config.Verbosity}.");
+		var undefinedOutputFlags = (int)config.Output & ~_definedOutputFlags;
+		if (undefinedOutputFlags != 0)
+			errors.Add($"{nameof(config.Output)} has no setting {undefinedOutputFlags} (it's {(int)config.Output}).");
 
-		if (config.Enabled && config.Output == TrackingOutput.None)
-			warnings.Add($"Tracking is on but {nameof(config.Output)} is None, so nothing is written anywhere.");
+		var options = TrackingOptions.From(config);
+		var writesTelemetry = options.WritesTelemetryMetrics || options.TelemetrySpans != TelemetrySpans.None;
+		var writesNowhere = !options.WritesToLogger && !options.WritesToBrowserConsole && !writesTelemetry;
+		var asksForTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.AsksForOpenTelemetryTheOldWay;
+		if (config.Enabled && writesNowhere)
+			warnings.Add($"Tracking is on but nothing is written anywhere: {nameof(config.Output)} is {config.Output}.");
+		else if (config.Enabled && asksForTelemetry && !writesTelemetry)
+			warnings.Add(
+				$"OpenTelemetry output is on, but with {nameof(config.EnableOtelMetrics)} off "
+					+ $"and {nameof(config.OpenTelemetrySpans)} None it records nothing."
+			);
 		if (config.Enabled && config.DetectUnnecessaryRerenders && !config.EnableStateTracking)
 			warnings.Add(
-				$"{nameof(config.EnableStateTracking)} is off, so renders a component asks for itself (events, StateHasChanged) are never judged avoidable."
+				$"{nameof(config.EnableStateTracking)} is off, so fields aren't compared: renders a component asks for itself "
+					+ "(events, StateHasChanged) are \"can't tell\" whenever it has a field that could have changed."
 			);
 
 		var settingsThatDoNothing = config.SettingsThatDoNothingInUse();

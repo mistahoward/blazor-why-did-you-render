@@ -1,6 +1,3 @@
-using System;
-using System.Collections;
-
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>

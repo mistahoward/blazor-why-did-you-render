@@ -104,7 +104,10 @@ On Server, settings read from configuration follow along when it reloads. In Web
 
 ## Only in development
 
-WhyDidYouRender is a development tool, so only register it where you want it:
+WhyDidYouRender is a development tool, and its output shows your components' field and parameter values. On Server
+those are server memory, so a server outside the Development environment keeps them out of the browser console unless
+you set `AllowBrowserConsoleOutsideDevelopment`, and still writes them through `ILogger`.
+[Privacy](configuration.md#privacy) says more. To leave it out entirely, only register it where you want it:
 
 ```csharp
 if (builder.Environment.IsDevelopment())

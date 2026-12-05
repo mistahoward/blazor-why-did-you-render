@@ -64,6 +64,13 @@ internal static partial class LogMessages
 	public static partial void BrowserConsoleUnavailable(ILogger logger, string sessionId, string reason);
 
 	[LoggerMessage(
+		EventId = 1106,
+		Level = LogLevel.Information,
+		Message = "WhyDidYouRender's browser console output is off because this server's environment is {Environment}, not Development: on Server, the browser console would show server memory to every user. ILogger and OpenTelemetry output are unaffected. To turn it on, set AllowBrowserConsoleOutsideDevelopment to true."
+	)]
+	public static partial void BrowserConsoleHeldBack(ILogger logger, string environment);
+
+	[LoggerMessage(
 		EventId = 1200,
 		Level = LogLevel.Error,
 		Message = "WhyDidYouRender's configuration is invalid, so tracking is off: {Errors}"

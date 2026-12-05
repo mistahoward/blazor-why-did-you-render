@@ -1,1 +1,2 @@
 -   Changelog lines now go in `changelog.d/` fragments, one file per pull request, so parallel pull requests don't conflict in `CHANGELOG.md`. A CI job (`changelog`) checks each pull request adds one, and `dotnet run eng/changelog.cs -- assemble` folds them in at release time.
+-   The public API of both packages is listed in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`, checked by `Microsoft.CodeAnalysis.PublicApiAnalyzers`, so any change to it fails the build until the list is updated and shows in review.

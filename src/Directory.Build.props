@@ -29,6 +29,16 @@
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Visible="false" />
   </ItemGroup>
 
+  <!--
+    Each project's PublicAPI.Shipped.txt and PublicAPI.Unshipped.txt list its whole public API. Changing the API without
+    updating them is RS0016 or RS0017, errors like every warning, so API changes always show in review.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="$(PackageReadmeSource)" Pack="true" PackagePath="/" Visible="false" />
   </ItemGroup>

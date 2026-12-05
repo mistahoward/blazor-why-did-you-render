@@ -1,0 +1,209 @@
+#nullable enable
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.ApplyToInheritedClasses.get -> bool
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.ApplyToInheritedClasses.set -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.IgnoreStateAttribute() -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.IgnoreStateAttribute(string! reason) -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.LogExclusion.get -> bool
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.LogExclusion.set -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateAttribute.Reason.get -> string?
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.ApplyToInheritedClasses.get -> bool
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.ApplyToInheritedClasses.set -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.IgnoreStateTrackingAttribute() -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.IgnoreStateTrackingAttribute(string! reason) -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.LogExclusion.get -> bool
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.LogExclusion.set -> void
+Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.Reason.get -> string?
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackSimpleTypes.get -> bool
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackSimpleTypes.set -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.Description.get -> string?
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.Description.set -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.EnableStateTracking.get -> bool
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.EnableStateTracking.set -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.LogStateChanges.get -> bool
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.LogStateChanges.set -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.MaxComparisonDepth.get -> int
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.MaxComparisonDepth.set -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.MaxFields.get -> int
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.MaxFields.set -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.StateTrackingOptionsAttribute() -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.StateTrackingOptionsAttribute(string! description) -> void
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.TrackInheritedFields.get -> bool
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.TrackInheritedFields.set -> void
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.Description.get -> string?
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.Description.set -> void
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.MaxComparisonDepth.get -> int
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.MaxComparisonDepth.set -> void
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.TrackCollectionContents.get -> bool
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.TrackCollectionContents.set -> void
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.TrackStateAttribute() -> void
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.TrackStateAttribute(string! description) -> void
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.UseCustomComparer.get -> bool
+Blazor.WhyDidYouRender.Attributes.TrackStateAttribute.UseCustomComparer.set -> void
+Blazor.WhyDidYouRender.Components.TrackedComponentBase
+Blazor.WhyDidYouRender.Components.TrackedComponentBase.InvokeAsync(System.Action! workItem) -> System.Threading.Tasks.Task!
+Blazor.WhyDidYouRender.Components.TrackedComponentBase.InvokeAsync(System.Func<System.Threading.Tasks.Task!>! workItem) -> System.Threading.Tasks.Task!
+Blazor.WhyDidYouRender.Components.TrackedComponentBase.StateHasChanged() -> void
+Blazor.WhyDidYouRender.Components.TrackedComponentBase.StateHasChangedIntentionally() -> void
+Blazor.WhyDidYouRender.Components.TrackedComponentBase.TrackedComponentBase() -> void
+Blazor.WhyDidYouRender.Configuration.BlazorHostingModel
+Blazor.WhyDidYouRender.Configuration.BlazorHostingModel.Server = 0 -> Blazor.WhyDidYouRender.Configuration.BlazorHostingModel
+Blazor.WhyDidYouRender.Configuration.BlazorHostingModel.ServerSideRendering = 2 -> Blazor.WhyDidYouRender.Configuration.BlazorHostingModel
+Blazor.WhyDidYouRender.Configuration.BlazorHostingModel.WebAssembly = 1 -> Blazor.WhyDidYouRender.Configuration.BlazorHostingModel
+Blazor.WhyDidYouRender.Configuration.TelemetrySpans
+Blazor.WhyDidYouRender.Configuration.TelemetrySpans.All = 2 -> Blazor.WhyDidYouRender.Configuration.TelemetrySpans
+Blazor.WhyDidYouRender.Configuration.TelemetrySpans.Avoidable = 1 -> Blazor.WhyDidYouRender.Configuration.TelemetrySpans
+Blazor.WhyDidYouRender.Configuration.TelemetrySpans.None = 0 -> Blazor.WhyDidYouRender.Configuration.TelemetrySpans
+Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingOutput.Both = Blazor.WhyDidYouRender.Configuration.TrackingOutput.Console | Blazor.WhyDidYouRender.Configuration.TrackingOutput.BrowserConsole -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingOutput.BrowserConsole = 2 -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingOutput.Console = 1 -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingOutput.Logger = 4 -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingOutput.None = 0 -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingOutput.OpenTelemetry = 8 -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.TrackingVerbosity
+Blazor.WhyDidYouRender.Configuration.TrackingVerbosity.Minimal = 0 -> Blazor.WhyDidYouRender.Configuration.TrackingVerbosity
+Blazor.WhyDidYouRender.Configuration.TrackingVerbosity.Normal = 1 -> Blazor.WhyDidYouRender.Configuration.TrackingVerbosity
+Blazor.WhyDidYouRender.Configuration.TrackingVerbosity.Verbose = 2 -> Blazor.WhyDidYouRender.Configuration.TrackingVerbosity
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AdaptForEnvironment(Blazor.WhyDidYouRender.Configuration.BlazorHostingModel hostingModel) -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoDetectEnvironment.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoDetectEnvironment.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackSimpleTypes.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackSimpleTypes.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ComponentWhitelist.get -> System.Collections.Generic.HashSet<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ComponentWhitelist.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.DetectUnnecessaryRerenders.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.DetectUnnecessaryRerenders.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableCollectionContentTracking.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableCollectionContentTracking.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableCorrelationIds.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableCorrelationIds.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Enabled.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Enabled.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableErrorTracking.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableErrorTracking.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOpenTelemetry.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOpenTelemetry.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOtelLogs.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOtelLogs.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOtelMetrics.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOtelMetrics.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOtelTraces.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableOtelTraces.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableSecurityMode.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableSecurityMode.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableStateTracking.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableStateTracking.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableStructuredLogging.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableStructuredLogging.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ErrorCleanupIntervalMinutes.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ErrorCleanupIntervalMinutes.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ExcludeComponents.get -> System.Collections.Generic.List<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ExcludeComponents.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ExcludeFromStateTracking.get -> System.Collections.Generic.List<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ExcludeFromStateTracking.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ExcludeNamespaces.get -> System.Collections.Generic.List<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ExcludeNamespaces.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ForceHostingModel.get -> Blazor.WhyDidYouRender.Configuration.BlazorHostingModel?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ForceHostingModel.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.FrequentRerenderThreshold.get -> double
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.FrequentRerenderThreshold.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.GetConfigurationSummary() -> System.Collections.Generic.Dictionary<string!, object!>!
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.HighlightUnnecessaryRerenders.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.HighlightUnnecessaryRerenders.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeClientInfo.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeClientInfo.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeComponents.get -> System.Collections.Generic.List<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeComponents.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeInStateTracking.get -> System.Collections.Generic.List<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeInStateTracking.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeNamespaces.get -> System.Collections.Generic.List<string!>?
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeNamespaces.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeSessionInfo.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeSessionInfo.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeUserInfo.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.IncludeUserInfo.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogDetailedStateChanges.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogDetailedStateChanges.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogOnlyWhenParametersChange.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogOnlyWhenParametersChange.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogStateChanges.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogStateChanges.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxConcurrentSessions.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxConcurrentSessions.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxErrorHistorySize.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxErrorHistorySize.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxParameterChangesToLog.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxParameterChangesToLog.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxStateComparisonDepth.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxStateComparisonDepth.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxStateSnapshotAgeMinutes.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxStateSnapshotAgeMinutes.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxTrackedComponents.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxTrackedComponents.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxTrackedFieldsPerComponent.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxTrackedFieldsPerComponent.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MinimumLogLevel.get -> Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MinimumLogLevel.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.OpenTelemetrySpans.get -> Blazor.WhyDidYouRender.Configuration.TelemetrySpans
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.OpenTelemetrySpans.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Output.get -> Blazor.WhyDidYouRender.Configuration.TrackingOutput
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Output.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.SessionCleanupIntervalMinutes.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.SessionCleanupIntervalMinutes.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.StateSnapshotCleanupIntervalMinutes.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.StateSnapshotCleanupIntervalMinutes.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackDuringHydration.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackDuringHydration.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackDuringPrerendering.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackDuringPrerendering.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackInheritedFields.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackInheritedFields.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackParameterChanges.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackParameterChanges.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackPerformance.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.TrackPerformance.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Validate(Blazor.WhyDidYouRender.Configuration.BlazorHostingModel hostingModel) -> System.Collections.Generic.List<string!>!
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ValidateAndThrow(Blazor.WhyDidYouRender.Configuration.BlazorHostingModel hostingModel) -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Verbosity.get -> Blazor.WhyDidYouRender.Configuration.TrackingVerbosity
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.Verbosity.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.WhyDidYouRenderConfig() -> void
+Blazor.WhyDidYouRender.Core.RenderTrackerService
+Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions
+Blazor.WhyDidYouRender.IRenderTrackingSession
+Blazor.WhyDidYouRender.IRenderTrackingSession.Id.get -> string!
+Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Logging.LogLevel.Debug = 0 -> Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Logging.LogLevel.Error = 3 -> Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Logging.LogLevel.Info = 1 -> Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Logging.LogLevel.None = 4 -> Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Logging.LogLevel.Warning = 2 -> Blazor.WhyDidYouRender.Logging.LogLevel
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnSetParameters(Microsoft.AspNetCore.Components.ParameterView parameters, System.IServiceProvider! services) -> void
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnStateHasChanged() -> void
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnStateHasChangedIntentionally() -> void
+Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ActivitySourceName = "Blazor.WhyDidYouRender" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ComponentTag = "blazor.component" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.MeterName = "Blazor.WhyDidYouRender" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RenderDurationInstrument = "blazor.whydidyourender.render.duration" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RendersInstrument = "blazor.whydidyourender.renders" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RenderSpanName = "WhyDidYouRender.Render" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.TriggerTag = "whydidyourender.trigger" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.VerdictTag = "whydidyourender.verdict" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.WarningsInstrument = "blazor.whydidyourender.warnings" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.WarningTag = "whydidyourender.warning" -> string!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration! configuration) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration! configuration, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeAsync(this System.IServiceProvider! serviceProvider, Microsoft.JSInterop.IJSRuntime? jsRuntime = null) -> System.Threading.Tasks.Task!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeServerAsync(this System.IServiceProvider! serviceProvider) -> System.Threading.Tasks.Task!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeSSRServices(this System.IServiceProvider! serviceProvider) -> void
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeWasmAsync(this System.IServiceProvider! serviceProvider, Microsoft.JSInterop.IJSRuntime! jsRuntime) -> System.Threading.Tasks.Task!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeWhyDidYouRenderAsync(this System.IServiceProvider! serviceProvider, Microsoft.JSInterop.IJSRuntime! jsRuntime) -> System.Threading.Tasks.Task!
+static Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.Attach(Microsoft.AspNetCore.Components.ComponentBase! component) -> Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker!

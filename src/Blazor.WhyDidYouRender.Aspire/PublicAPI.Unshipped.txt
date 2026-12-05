@@ -1,0 +1,9 @@
+#nullable enable
+Blazor.WhyDidYouRender.Aspire.AspireExtensions
+Blazor.WhyDidYouRender.Aspire.WhyDidYouRenderInstrumentationExtensions
+Blazor.WhyDidYouRender.Aspire.WhyDidYouRenderTelemetryExtensions
+static Blazor.WhyDidYouRender.Aspire.AspireExtensions.AddWhyDidYouRenderAspire(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Aspire.WhyDidYouRenderInstrumentationExtensions.AddWhyDidYouRenderInstrumentation(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
+static Blazor.WhyDidYouRender.Aspire.WhyDidYouRenderInstrumentationExtensions.AddWhyDidYouRenderInstrumentation(this OpenTelemetry.Trace.TracerProviderBuilder! builder) -> OpenTelemetry.Trace.TracerProviderBuilder!
+static Blazor.WhyDidYouRender.Aspire.WhyDidYouRenderTelemetryExtensions.AddWhyDidYouRenderTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Aspire.WhyDidYouRenderTelemetryExtensions.AddWhyDidYouRenderTelemetry<TBuilder>(this TBuilder builder) -> TBuilder

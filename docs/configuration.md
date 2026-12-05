@@ -32,6 +32,7 @@ output without a restart. WebAssembly and MAUI read their settings once, at star
 | --- | --- | --- |
 | `Enabled` | `true` | Turns tracking on and off. When it's turned back on, each component's next render is reported as a first render: a fresh baseline. |
 | `Output` | `Both` | Where renders go: `Console` (through `ILogger`), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once. |
+| `AllowBrowserConsoleOutsideDevelopment` | `false` | Lets a server outside the Development environment write to the browser console. With it off there, `Output`'s `BrowserConsole` part is ignored. `ILogger`, OpenTelemetry, WebAssembly and MAUI Hybrid aren't affected. See [Privacy](#privacy). |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
 | `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
 | `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, renders the component asks for itself (events, `StateHasChanged`) are never called avoidable. |
@@ -50,6 +51,21 @@ output without a restart. WebAssembly and MAUI read their settings once, at star
 | `MaxParameterChangesToLog` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". |
 | `OpenTelemetrySpans` | `None` | Which renders get a span when `Output` includes `OpenTelemetry`: `None`, `Avoidable` or `All`. Each span is its own trace, linked to whatever was running when the render happened. |
 | `EnableOtelMetrics` | `true` | Records the render metrics when `Output` includes `OpenTelemetry`. Turn it off if you only want spans. |
+
+### Privacy
+
+The browser console shows each render's changes with their values, before and after, and lists the parameters even
+when they didn't change: strings up to 80 characters, numbers, a record's `ToString()`. On Server those values are
+server memory, and the browser console belongs to whoever is using the app, so every user could read them in their
+browser's developer tools. So when the app is served by ASP.NET Core and its environment isn't Development, the browser
+console stays off, and the library logs one Information message (event id 1106) saying so. `ILogger` and OpenTelemetry
+still get every render, and they stay on the server.
+
+To turn it on anyway, for a staging server only your team uses say, set `AllowBrowserConsoleOutsideDevelopment` to
+`true`. Before you do, mark any field you wouldn't show a user, like a token or someone else's data, with
+[`[IgnoreState]`](#ignorestate): an ignored field is never compared, so its value is never printed. Parameters are
+listed either way. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own browser
+or device.
 
 ### Name patterns
 

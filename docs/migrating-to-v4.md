@@ -42,6 +42,12 @@ counting on the library to register it, add `builder.Services.AddHttpContextAcce
 own browser console. In WebAssembly, where `ILogger` already writes to the browser console, each render still only
 shows up once. If you'd rather keep 3.x's output, set `Output = TrackingOutput.Console`.
 
+The browser console shows your components' field and parameter values, and on Server those are server memory. So a
+server outside the Development environment keeps the browser console off, logs once that it did, and keeps writing to
+`ILogger`. If you deploy with tracking on, that's what you'll see in production. To have the browser console there
+anyway, set `AllowBrowserConsoleOutsideDevelopment`, and mark fields users mustn't see with `[IgnoreState]` first.
+[Configuration](configuration.md#privacy) has the details.
+
 Settings are read from configuration the same way as before - pass the section, like
 `AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"))`. On Server, 4.0 also follows the
 configuration when it reloads.
@@ -101,7 +107,7 @@ something other than its default, the app logs one warning at startup that names
 | `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. |
 | `EnableStructuredLogging`, `EnableCorrelationIds` | Nothing. Logs are structured, and the session id ties a user's renders together. |
 | `ComponentWhitelist` | Use `IncludeComponents`. |
-| `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode` | Nothing. 4.0 never collects user or client information. |
+| `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode` | Nothing. 4.0 never looks up who the user is or what their browser is. It does print your components' values, which can hold user data, so a server outside Development keeps them out of the browser console: see [Privacy](configuration.md#privacy). |
 | `TrackDuringPrerendering`, `TrackDuringHydration` | Nothing. Prerendered renders are logged on the server and never sent to the browser. |
 | `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes` | Nothing. Sessions keep no data after they end. |
 | `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes` | Nothing. The library's own problems are logged once each, under the `Blazor.WhyDidYouRender` category. |

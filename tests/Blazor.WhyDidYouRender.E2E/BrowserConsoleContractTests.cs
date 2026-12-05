@@ -73,13 +73,16 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await frame.GetByTestId("click").ClickAsync();
 		await Assertions.Expect(frame.GetByTestId("clicks")).ToHaveTextAsync("1");
 		var batched = await WaitForGroupAsync("Batched render #2");
-		// The next click being render #3 shows the first click caused exactly one render.
 		await frame.GetByTestId("click").ClickAsync();
-		await WaitForGroupAsync("Batched render #3");
+		await Assertions.Expect(frame.GetByTestId("clicks")).ToHaveTextAsync("2");
+		var next = await WaitForGroupAsync("Batched render #3");
 
 		Assert.StartsWith("[WhyDidYouRender] Batched render #2 necessary", batched.Title);
 		Assert.Equal("Asked for by: event: ClickThreeTimesOver, 3 StateHasChanged → 1 render", batched.Body[1].Text);
+		Assert.Equal([("state", "_clicks", "0", "1", "")], await batched.TableRowsAsync());
 		Assert.Equal(1, await CountGroupsAsync(ConsoleMessages, "Batched render #2"));
+		// Render #3 being the second click's (_clicks 1 → 2) shows the first click caused exactly one render.
+		Assert.Equal([("state", "_clicks", "1", "2", "")], await next.TableRowsAsync());
 		await AssertNoErrorsAsync();
 	}
 

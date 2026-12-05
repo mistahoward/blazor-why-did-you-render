@@ -205,11 +205,37 @@ jobs:
       - name: Test
         run: dotnet test tests/Blazor.WhyDidYouRender.PackageTests -c Release
 
+  # Each pull request adds its changelog lines as a changelog.d/ fragment instead of editing CHANGELOG.md, so
+  # pull requests running side by side never conflict there. See changelog.d/README.md.
+  changelog:
+    name: Changelog fragment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      # The whole history, so the check can find where the branch left its base.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        if: github.event_name == 'pull_request'
+        with:
+          global-json-file: global.json
+
+      # Only pull requests add fragments. On main and in releases this job passes without checking anything.
+      - name: Check
+        if: github.event_name == 'pull_request'
+        run: dotnet run eng/changelog.cs -- check
+
   # The one required status check for main. Add new jobs to `needs` so they gate merges too.
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme]
+    needs: [build-test, e2e, e2e-published, readme, changelog]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

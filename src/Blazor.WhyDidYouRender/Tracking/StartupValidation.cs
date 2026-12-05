@@ -6,10 +6,11 @@ using Microsoft.Extensions.Options;
 namespace Blazor.WhyDidYouRender.Tracking;
 
 /// <summary>
-/// Stops a hosted app (Server, a Blazor Web App) from starting with a configuration that can't mean anything,
-/// with a message saying what's wrong. With tracking switched off, a setting nobody is using can't stop the app:
-/// <see cref="WhyDidYouRenderOptionsHolder"/> logs it as a warning instead. Hosts that don't run hosted services
-/// (WebAssembly, MAUI) never call it; there, the holder logs the error and switches tracking off.
+/// Checks the settings when a hosted app (Server, a Blazor Web App) starts. A configuration that can't mean anything
+/// stops the app with a message saying what's wrong, unless tracking is switched off: then a setting nobody is using
+/// is only a warning. Otherwise it creates <see cref="WhyDidYouRenderOptionsHolder"/>, which logs the warnings, so
+/// they appear at startup instead of at the first tracked render. Hosts that don't run hosted services (WebAssembly,
+/// MAUI) never call it; there, the holder does all of it at the first tracked render.
 /// </summary>
 internal sealed class StartupValidation(IOptionsMonitor<WhyDidYouRenderConfig> monitor, IServiceProvider services) : IHostedService
 {
@@ -17,12 +18,9 @@ internal sealed class StartupValidation(IOptionsMonitor<WhyDidYouRenderConfig> m
 	{
 		var config = monitor.CurrentValue;
 		var validation = WhyDidYouRenderConfigValidator.Validate(config);
-		if (validation.IsValid)
-			return Task.CompletedTask;
-		if (config.Enabled)
+		if (!validation.IsValid && config.Enabled)
 			throw new OptionsValidationException(Options.DefaultName, typeof(WhyDidYouRenderConfig), validation.Errors);
 
-		// The holder warns about them as it's created, so it's created now: at startup, and only once.
 		services.GetRequiredService<WhyDidYouRenderOptionsHolder>();
 		return Task.CompletedTask;
 	}

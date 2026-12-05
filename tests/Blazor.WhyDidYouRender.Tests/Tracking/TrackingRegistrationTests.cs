@@ -133,6 +133,24 @@ public class TrackingRegistrationTests
 		Assert.Single(logs, r => r.Id.Id == 1202 && r.Message.Contains("MaxTrackedFieldsPerComponent"));
 	}
 
+	[Fact]
+	public async Task A_hosted_app_logs_a_settings_warning_at_startup_and_not_again_when_a_component_renders()
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		bunit.Services.AddWhyDidYouRender(c => c.EnableStateTracking = false);
+		var startupValidation = bunit.Services.GetServices<IHostedService>().OfType<StartupValidation>().Single();
+		var logs = bunit.Services.GetFakeLogCollector();
+
+		await startupValidation.StartAsync(default);
+		var atStartup = logs.GetSnapshot();
+		bunit.Render<Counter>();
+
+		var warning = Assert.Single(atStartup);
+		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1202);
+	}
+
 	private static ServiceProvider BuildProvider(bool validateScopes = false, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
@@ -496,6 +514,19 @@ public class OptionsHolderTests
 				Assert.True(!ReferenceEquals(before, holder.Current), $"Changing {setting.Name} kept the old snapshot.");
 			}
 		);
+	}
+
+	[Fact]
+	public void A_reload_logs_only_the_warnings_it_did_not_log_last_time()
+	{
+		var (_, logs, monitor) = CreateHolder(new WhyDidYouRenderConfig { Output = TrackingOutput.None });
+
+		monitor.Change(new WhyDidYouRenderConfig { Output = TrackingOutput.None, EnableStateTracking = false });
+
+		var warnings = logs.GetSnapshot().Select(r => r.Message).ToList();
+		Assert.Equal(2, warnings.Count);
+		Assert.Contains("nothing is written anywhere", warnings[0]);
+		Assert.Contains("EnableStateTracking is off", warnings[1]);
 	}
 
 	/// <summary>A valid value other than <paramref name="current"/>. A setting of a new type fails here until it's added.</summary>

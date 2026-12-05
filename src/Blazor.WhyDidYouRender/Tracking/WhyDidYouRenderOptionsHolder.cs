@@ -25,6 +25,7 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private readonly IDisposable? _subscription;
 	private TrackingOptions _current;
 	private object?[] _lastInputs;
+	private IReadOnlyList<string> _lastWarnings = [];
 	private int _hasLoggedBrowserConsoleHeldBack;
 
 	public WhyDidYouRenderOptionsHolder(
@@ -121,8 +122,18 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private TrackingOptions? Build(WhyDidYouRenderConfig config, bool isStartup)
 	{
 		var validation = WhyDidYouRenderConfigValidator.Validate(config);
-		foreach (var warning in validation.Warnings)
-			LogMessages.ConfigurationWarning(_logger, warning);
+		var errors = string.Join(" ", validation.Errors);
+		// Settings nobody is using shouldn't stop the app or read as an error, but they will once tracking is turned on.
+		var isIgnoringInvalidSettings = !validation.IsValid && !config.Enabled;
+		LogNewWarnings(
+			isIgnoringInvalidSettings
+				?
+				[
+					.. validation.Warnings,
+					$"Tracking is off, so these invalid settings are ignored. Fix them before turning it on: {errors}",
+				]
+				: validation.Warnings
+		);
 
 		if (validation.IsValid)
 		{
@@ -134,16 +145,8 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 			return options;
 		}
 
-		var errors = string.Join(" ", validation.Errors);
-		if (!config.Enabled)
-		{
-			// Settings nobody is using shouldn't stop the app or read as an error, but they will once tracking is turned on.
-			LogMessages.ConfigurationWarning(
-				_logger,
-				$"Tracking is off, so these invalid settings are ignored. Fix them before turning it on: {errors}"
-			);
+		if (isIgnoringInvalidSettings)
 			return TrackingOptions.Disabled;
-		}
 
 		if (isStartup)
 		{
@@ -153,5 +156,16 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 
 		LogMessages.ConfigurationInvalidOnReload(_logger, errors);
 		return null;
+	}
+
+	/// <summary>
+	/// Logs the warnings the last settings didn't have, so a warning that stays isn't repeated every time the file reloads.
+	/// One that goes away and comes back is logged again.
+	/// </summary>
+	private void LogNewWarnings(IReadOnlyList<string> warnings)
+	{
+		foreach (var warning in warnings.Except(_lastWarnings))
+			LogMessages.ConfigurationWarning(_logger, warning);
+		_lastWarnings = warnings;
 	}
 }

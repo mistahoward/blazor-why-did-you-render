@@ -122,7 +122,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 - **This repo is on GitHub (`mistahoward/blazor-why-did-you-render`), not Jay's Forgejo.** Link PRs and issues with full github.com URLs. Use `gh`, not `fj`. Turn on Auto-fix right after opening a PR.
 - **Before opening a PR,** check that its changelog fragment covers it (see Changelog below). Its description says what changed, the judgment calls, and what was and wasn't verified.
 - **Write "Refs #N", never "Closes #N" or "Fixes #N",** in PRs and commits during the rebuild. The issues stay open until 4.0.0 ships and Jay has approved the reply.
-- **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). Releases are Jay's call.
+- **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). Releases are Jay's call. The workflow has a dry run that builds, tests, packs and lists the packages without pushing, but only the maintainer runs it, dry or not: `gh workflow run publish.yml --ref <branch> -f tag=v4.0.0-dryrun.1 -f dry_run=true -f ref=<branch>` (`dry_run` is passed explicitly so a copy without that input rejects the run instead of publishing). Leaving out `ref` on a pushed throwaway tag also tries the tag checkout.
 
 ## Changelog (Jay, 2026-11-29; fragments 2026-12-04)
 

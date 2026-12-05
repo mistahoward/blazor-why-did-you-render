@@ -3,17 +3,29 @@ name: Publish to NuGet.org
 on:
   release:
     types: [published]
-  # Manual retry of a release that failed to publish. Runs against the given tag, not main.
+  # Manual retry of a release that failed to publish, or a dry run. Runs against the given tag, not main.
   workflow_dispatch:
     inputs:
       tag:
         description: Release tag to publish, for example v4.0.0 or v4.0.0-rc.1
         required: true
         type: string
+      # On by default, so a manual run only publishes when someone unticks it on purpose.
+      dry_run:
+        description: Dry run. Does everything except log in to and push to nuget.org
+        required: false
+        type: boolean
+        default: true
+      # Lets a dry run try the workflow before any tag exists. The version still comes from tag.
+      ref:
+        description: Dry runs only. A branch or commit to check out instead of the tag
+        required: false
+        type: string
 
-# One publish at a time, so a release and a manual retry can't push at once.
+# One publish at a time, so a release and a manual retry can't push at once. Dry runs get
+# their own group, so a queued dry run can never replace a pending real publish.
 concurrency:
-  group: publish
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'publish-dry-run' || 'publish' }}
   cancel-in-progress: false
 
 permissions:
@@ -26,13 +38,27 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       ref: ${{ steps.version.outputs.ref }}
+      dry_run: ${{ steps.version.outputs.dry_run }}
     steps:
       - id: version
         env:
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
           PRERELEASE: ${{ github.event_name == 'release' && github.event.release.prerelease || 'manual' }}
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          REF_INPUT: ${{ inputs.ref }}
         run: |
           set -euo pipefail
+          # Only an explicit "false" from a manual run publishes; a release always does.
+          if [ "$EVENT_NAME" = "release" ] || [ "$DRY_RUN_INPUT" = "false" ]; then
+            dry_run=false
+          else
+            dry_run=true
+          fi
+          if [ -n "$REF_INPUT" ] && [ "$dry_run" = "false" ]; then
+            echo "::error::'ref' is for dry runs only. A real publish always builds the tag '$TAG'."
+            exit 1
+          fi
           version="${TAG#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::'$TAG' isn't a version tag like v4.0.0 or v4.0.0-rc.1."
@@ -46,9 +72,17 @@ jobs:
             echo "::error::'$TAG' has a pre-release version but the GitHub release isn't marked as a pre-release."
             exit 1
           fi
-          echo "Publishing $version from refs/tags/$TAG"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
+          ref="${REF_INPUT:-refs/tags/$TAG}"
+          if [ "$dry_run" = "true" ]; then
+            echo "Dry run: building $version from $ref. Nothing will be pushed to nuget.org."
+          else
+            echo "Publishing $version from $ref"
+          fi
+          {
+            echo "version=$version"
+            echo "ref=$ref"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
@@ -58,9 +92,44 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       ref: ${{ needs.version.outputs.ref }}
 
+  inspect:
+    name: Show the packages
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: nupkgs
+
+      - name: List each package's id, version and contents
+        env:
+          DRY_RUN: ${{ needs.version.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "### Dry run: these packages were built but not pushed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Packages to push to nuget.org" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          for pkg in nupkgs/*.nupkg; do
+            nuspec="$(unzip -p "$pkg" '*.nuspec')"
+            id="$(sed -n 's:.*<id>\(.*\)</id>.*:\1:p' <<< "$nuspec" | head -n 1)"
+            version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' <<< "$nuspec" | head -n 1)"
+            echo "::group::$(basename "$pkg"): $id $version"
+            unzip -l "$pkg"
+            echo "::endgroup::"
+            echo "- \`$(basename "$pkg")\`: $id $version" >> "$GITHUB_STEP_SUMMARY"
+          done
+
   publish:
     name: Push to NuGet.org
-    needs: [version, ci]
+    needs: [version, inspect]
+    # Compared to the literal 'false', so a missing or unexpected value never publishes.
+    if: needs.version.outputs.dry_run == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read

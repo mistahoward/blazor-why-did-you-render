@@ -261,7 +261,7 @@ public sealed class ComponentRenderTracker
 	private void Bind(IServiceProvider services)
 	{
 		_isBound = true;
-		// Bind runs on the renderer's thread: its context is what WarnIfOffRendererThread compares against if
+		// Bind runs on the renderer's thread: its context is what IsOnRendererThread compares against if
 		// the dispatcher can't be read.
 		_rendererContext = SynchronizationContext.Current;
 		Volatile.Write(ref _context, ResolveContext(services));

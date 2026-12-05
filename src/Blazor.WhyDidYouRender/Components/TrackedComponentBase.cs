@@ -8,10 +8,11 @@ namespace Blazor.WhyDidYouRender.Components;
 /// what changed, and whether it could have been skipped. Inherit from it instead of <see cref="ComponentBase"/>.
 /// </summary>
 /// <remarks>
-/// Tracking hooks Blazor where derived code can't bypass it (the render delegate,
+/// Tracking hooks Blazor below the methods components usually override (the render delegate,
 /// <see cref="IComponent.SetParametersAsync"/> and <see cref="IHandleEvent"/>), so overrides don't have to call
-/// base methods. Components that already inherit from another base class can host a
-/// <see cref="ComponentRenderTracker"/> themselves instead.
+/// base methods. A derived class that re-implements <see cref="IComponent"/> or <see cref="IHandleEvent"/> itself
+/// takes those hooks over, and what it does there goes untracked. Components that already inherit from another
+/// base class can host a <see cref="ComponentRenderTracker"/> themselves instead.
 /// </remarks>
 public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleEvent
 {

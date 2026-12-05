@@ -32,6 +32,14 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 ```
 
 - **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
+- **Mutation testing** (Stryker.NET, in the tool manifest) shows whether the tests would notice a change to the code. Run it on one file at a time, from the test project, on net10.0 only; the whole library takes far too long:
+
+  ```bash
+  cd tests/Blazor.WhyDidYouRender.Tests
+  dotnet stryker --project Blazor.WhyDidYouRender.csproj --target-framework net10.0 --mutate "**/Tracking/ValueComparer.cs"
+  ```
+
+  On ValueComparer.cs that took 8.6 minutes on Jay's PC (122 mutants tested: 110 killed, 8 survived, 4 timed out, 93% score). The HTML report lands in `tests/Blazor.WhyDidYouRender.Tests/StrykerOutput/<date>/reports/`, which is gitignored. A surviving mutant is a change no test noticed: a lead for a missing test, not a failure to fix in the code.
 - **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). The `readme` job runs `PackageTests`: it packs the library, creates a new app with `dotnet new blazor`, applies the C# and Razor blocks under the README's "Set it up" heading and getting-started's "Track a component", and builds. Keep those blocks complete enough to paste. It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `changelog` job checks each pull request adds a changelog fragment (see Changelog below). The `ci` job is the one required check: add new jobs to its `needs`. The one exception is `.github/workflows/maui.yml`, which builds the MAUI sample on Windows behind a path filter; a required check behind a path filter would sit pending on pull requests it skips.
 
 ## Layout

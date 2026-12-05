@@ -494,3 +494,6 @@ src/Blazor.WhyDidYouRender/wwwroot/*.js
 
 # A build session's scope, written by its lead into the session's worktree. See .claude/hooks/guard-scope.mjs.
 .claude/session-scope.json
+
+# Stryker.NET mutation testing reports (see CLAUDE.md, Commands).
+StrykerOutput/

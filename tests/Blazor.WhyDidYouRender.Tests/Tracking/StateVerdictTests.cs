@@ -205,6 +205,23 @@ public class StateVerdictTests
 		Assert.Equal(RenderReason.UnobservedState, render.Reason);
 	}
 
+	[Fact]
+	public void With_state_tracking_off_a_component_without_fields_can_still_have_avoidable_events()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { EnableStateTracking = false });
+		using var _ = bunit;
+		var cut = bunit.Render<Stateless>();
+
+		cut.Find("#nothing").Click();
+
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Stateless>().Verdict);
+	}
+
+	private sealed class Stateless : TrackedComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => Button(builder, this, 0, "nothing", () => { });
+	}
+
 	internal sealed class Counter : TrackedComponentBase
 	{
 		private int _currentCount;

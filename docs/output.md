@@ -40,6 +40,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | 1103 | Warning | `Blazor.WhyDidYouRender` | The browser console output failed, and is off for that session. |
 | 1104 | Debug | `Blazor.WhyDidYouRender` | The browser couldn't be reached, so browser output paused. |
 | 1105 | Debug | `Blazor.WhyDidYouRender` | A session has no browser console output, and why. |
+| 1106 | Information | `Blazor.WhyDidYouRender` | A server outside Development is keeping the browser console off. Logged once. |
 | 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid, so tracking is off. |
 | 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid, so the previous ones stay. |
 | 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, or is a 3.x setting. |
@@ -69,7 +70,9 @@ Ticker called StateHasChanged from a background thread. Blazor only renders a co
 ## Browser console
 
 Each render is one collapsed group, in the browser console of the user whose render it was. Other users' renders never
-show up there. The title has the verdict, colored by verdict, and how long it took. Inside, in this order:
+show up there. On Server the values in it are server memory, so a server outside the Development environment keeps it
+off unless you set `AllowBrowserConsoleOutsideDevelopment`; see [Privacy](configuration.md#privacy). The title has the
+verdict, colored by verdict, and how long it took. Inside, in this order:
 
 1. why it got that verdict;
 2. what asked for the render;

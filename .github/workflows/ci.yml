@@ -16,8 +16,11 @@ on:
         type: string
         default: ""
 
+# Called from publish.yml, github.workflow and github.ref are the caller's, so a dry run and a real retry from
+# one branch would share a group and one could cancel the other's CI. publish.yml always passes a ref and
+# queues its own runs, so a call gets a group of its own run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.ref && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

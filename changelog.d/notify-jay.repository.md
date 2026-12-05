@@ -1,0 +1,1 @@
+- `eng/notify-jay.cs` lets the fix campaign's sessions push a notice to the maintainer's phone through ntfy when something is waiting on him. It skips the push, without failing, until the token file exists.

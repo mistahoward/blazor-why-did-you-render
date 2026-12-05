@@ -8,6 +8,21 @@
 - **v3's pipeline is gone** since step 7 (the cutover). What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
 - **The docs describe 4.0** since step 11 (the docs). The 3.x guides are gone; they're at the `v3.3.1` tag.
 
+## 4.0 fix campaign (Jay, 2026-12-04)
+
+A review found 130 problems to fix before 4.0.0. An orchestrator session runs leads, and leads run builders in their own worktrees.
+
+- **The tracker** is `.claude/orchestrator/` in the main checkout (gitignored): `findings.json` (each finding's id, spec and state), `decisions.json` (Jay's calls), `state-summary.md` and `review-report.md`. Only the orchestrator writes it.
+- **One commit per finding,** with a `Finding: <ID>` trailer in the commit body (`Finding: CORE-1`), above `Co-Authored-By`.
+- **PRs of 300 net lines or fewer.** A high finding gets a PR of its own. At most 3 PRs open for Jay at once. Branches catch up with `main` by merging it in, never by rebasing and force-pushing.
+- **Behaviour fixes start with a failing test:** write the test, watch it fail for the reason the finding gives, then fix it. The test and the fix go in the finding's one commit.
+- **Independent review:** before a PR opens, the `adversarial-reviewer` agent (`.claude/agents/`) gets only the finding's spec, the diff and the test logs, never the builder's reasoning, and returns PASS or REJECT as JSON. It may raise the review tier, never lower it.
+- **Review tiers:** `dotnet run eng/risk-floor.cs -- origin/main [--high]` prints the lowest tier from the paths and diff. T3 (public API, `*.Obsolete.cs`, `Configuration/`, project files, CI, the browser console contract, deleted asserts or new skips, or `--high` for high findings), T2 (other library code), T1 (the rest). Put the tier in the PR description.
+- **Changelog fragments,** one per PR, in `changelog.d/` (see Changelog below).
+- **Hooks** in `.claude/settings.json` block `dotnet nuget push`, `git tag`, `gh release create`, `gh pr merge` and force pushes without `--force-with-lease`. When a lead writes `.claude/session-scope.json` (`{"allowed_paths": ["src/Blazor.WhyDidYouRender/Tracking/**"]}`, gitignored) into a builder's worktree, edits outside those globs and `changelog.d/` are blocked. If a fix needs a file outside the scope, stop and tell the lead.
+- **Public API files:** each `src/` project has `PublicAPI.Shipped.txt` (empty until 4.0.0 ships) and `PublicAPI.Unshipped.txt`. Changing the API without updating them fails the build (RS0016, RS0017). Use the IDE's fix or `dotnet format analyzers <csproj> --diagnostics RS0016 RS0017 --severity info` rather than typing entries. An API change makes the PR T3.
+- **Mutation testing** (see Commands) is optional: run it on the file a fix changes when you want to know whether its tests would notice a wrong change.
+
 ## Working the way Jay wants
 
 From packhouse's rules. They hold here too.

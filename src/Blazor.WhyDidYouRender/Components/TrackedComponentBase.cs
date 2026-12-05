@@ -66,8 +66,9 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// <returns>The task <see cref="ComponentBase.InvokeAsync(Action)"/> returns.</returns>
 	protected new Task InvokeAsync(Action workItem)
 	{
-		if (!_tracker.IsConnected)
-			return base.InvokeAsync(workItem);
+		// Null goes straight to ComponentBase, so it fails exactly as it does on each Blazor version.
+		if (workItem is null || !_tracker.IsConnected)
+			return base.InvokeAsync(workItem!);
 
 		return base.InvokeAsync(() =>
 			_tracker.RunInvokeAsyncWork(() =>
@@ -88,8 +89,8 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// <returns>The task <see cref="ComponentBase.InvokeAsync(Func{Task})"/> returns.</returns>
 	protected new Task InvokeAsync(Func<Task> workItem)
 	{
-		if (!_tracker.IsConnected)
-			return base.InvokeAsync(workItem);
+		if (workItem is null || !_tracker.IsConnected)
+			return base.InvokeAsync(workItem!);
 
 		return base.InvokeAsync(() => _tracker.RunInvokeAsyncWork(workItem));
 	}

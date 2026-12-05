@@ -36,6 +36,8 @@ internal static class ValueComparer
 	/// <summary>Collections bigger than this are compared on their count and first this-many elements.</summary>
 	public const int MaxCollectionItems = 1_000;
 
+	private const string ImmutableCollectionsNamespace = "System.Collections.Immutable";
+
 	private static readonly ConditionalWeakTable<Type, Func<object, object, bool>> _valueEqualityByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isMaterializedCollectionByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isImmutableByType = new();
@@ -72,13 +74,18 @@ internal static class ValueComparer
 
 	private static bool ComputeIsImmutable(Type type, HashSet<Type> visiting)
 	{
+		// Builders and enumerators report their outer type's namespace, and they change in place.
+		var isImmutableCollectionInternals = type.IsNested && type.Namespace == ImmutableCollectionsNamespace;
+		if (isImmutableCollectionInternals)
+			return false;
+
 		var isKnownImmutable =
 			IsSimpleType(type)
 			|| typeof(Delegate).IsAssignableFrom(type)
 			|| typeof(Type).IsAssignableFrom(type)
 			|| type == typeof(Uri)
 			|| type == typeof(Version)
-			|| (type.Namespace == "System.Collections.Immutable" && !type.IsInterface);
+			|| IsImmutableCollection(type);
 		if (isKnownImmutable)
 		{
 			// An immutable list can still hold objects that change in place.
@@ -115,6 +122,8 @@ internal static class ValueComparer
 
 		return true;
 	}
+
+	private static bool IsImmutableCollection(Type type) => type.Namespace == ImmutableCollectionsNamespace && !type.IsInterface;
 
 	/// <summary>
 	/// Whether a copy of a collection of this type shows every change to it: <see cref="Capture"/> copies it (it's

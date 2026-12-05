@@ -202,6 +202,8 @@ public class ValueComparerTests
 	[InlineData(typeof(System.Collections.Immutable.ImmutableList<int>))]
 	[InlineData(typeof(System.Collections.Immutable.ImmutableArray<string>))]
 	[InlineData(typeof(System.Collections.Immutable.ImmutableList<PointRecord>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableDictionary<string, int>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableHashSet<int>))]
 	[InlineData(typeof(Uri))]
 	[InlineData(typeof(Node))]
 	public void Types_that_cannot_change_in_place_are_immutable(Type type) => Assert.True(ValueComparer.IsImmutable(type));
@@ -216,6 +218,12 @@ public class ValueComparerTests
 	[InlineData(typeof(IReadOnlyList<int>))]
 	[InlineData(typeof(System.Collections.Immutable.ImmutableList<SettableField>))]
 	[InlineData(typeof(System.Collections.Immutable.ImmutableArray<SettableRecord>))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableList<int>.Builder))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableArray<int>.Builder))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableDictionary<string, int>.Builder))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableHashSet<int>.Builder))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableSortedSet<int>.Builder))]
+	[InlineData(typeof(System.Collections.Immutable.ImmutableSortedDictionary<int, int>.Builder))]
 	public void Types_that_can_change_in_place_are_mutable(Type type) => Assert.False(ValueComparer.IsImmutable(type));
 
 	[Theory]

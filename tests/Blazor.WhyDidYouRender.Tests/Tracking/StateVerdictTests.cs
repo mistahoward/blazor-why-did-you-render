@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
@@ -128,6 +129,21 @@ public class StateVerdictTests
 
 		cut.Find("#nothing").Click();
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<RecordHolder>().Verdict);
+	}
+
+	[Fact]
+	public void Adding_to_an_immutable_collection_builder_is_never_called_avoidable()
+	{
+		// A builder sits in System.Collections.Immutable, but it changes in place like any list.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<BuilderHolder>();
+
+		cut.Find("#add").Click();
+
+		var render = tracking.LastFor<BuilderHolder>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["_list", "_array", "_map"], render.UnobservedFields);
 	}
 
 	[Fact]
@@ -328,6 +344,30 @@ public class StateVerdictTests
 			Button(builder, this, 0, "replace", () => _forecast = _forecast with { Temperature = 25 });
 			Button(builder, this, 10, "nothing", () => { });
 			builder.AddContent(20, _forecast.Temperature);
+		}
+	}
+
+	private sealed class BuilderHolder : TrackedComponentBase
+	{
+		private readonly ImmutableList<int>.Builder _list = ImmutableList.CreateBuilder<int>();
+		private readonly ImmutableArray<int>.Builder _array = ImmutableArray.CreateBuilder<int>();
+		private readonly ImmutableDictionary<string, int>.Builder _map = ImmutableDictionary.CreateBuilder<string, int>();
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(
+				builder,
+				this,
+				0,
+				"add",
+				() =>
+				{
+					_list.Add(1);
+					_array.Add(1);
+					_map["a"] = 1;
+				}
+			);
+			builder.AddContent(10, _list.Count + _array.Count + _map.Count);
 		}
 	}
 

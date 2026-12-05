@@ -491,3 +491,6 @@ src/Blazor.WhyDidYouRender/wwwroot/*.js
 
 # The fix campaign orchestrator's tracker (findings, decisions, state). Local to each machine.
 .claude/orchestrator/
+
+# A build session's scope, written by its lead into the session's worktree. See .claude/hooks/guard-scope.mjs.
+.claude/session-scope.json

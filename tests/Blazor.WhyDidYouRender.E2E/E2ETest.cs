@@ -16,6 +16,8 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	private readonly ConcurrentQueue<string> _pageErrors = new();
 	private readonly ConcurrentQueue<ConsoleEntry> _consoleMessages = new();
+	private readonly ConcurrentQueue<ConsoleEntry> _warmUpConsoleMessages = new();
+	private readonly List<IPage> _pages = [];
 
 	private IBrowserContext _context = default!;
 
@@ -25,6 +27,8 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	protected IReadOnlyCollection<ConsoleEntry> ConsoleMessages => _consoleMessages;
 
+	private IEnumerable<ConsoleEntry> AllConsoleMessages => _consoleMessages.Concat(_warmUpConsoleMessages);
+
 	public async ValueTask InitializeAsync()
 	{
 		App.ServerLogs.Clear();
@@ -33,9 +37,17 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 		_context.SetDefaultTimeout(15_000);
 		await _context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
 
-		Page = await _context.NewPageAsync();
-		Page.PageError += (_, error) => _pageErrors.Enqueue(error);
-		Page.Console += (_, message) => _consoleMessages.Enqueue(ConsoleEntry.From(message));
+		Page = await OpenWatchedPageAsync(_consoleMessages);
+	}
+
+	/// <summary>A new tab whose errors and console AssertNoErrorsAsync checks, with its console kept in <paramref name="console"/>.</summary>
+	private async Task<IPage> OpenWatchedPageAsync(ConcurrentQueue<ConsoleEntry> console)
+	{
+		var page = await _context.NewPageAsync();
+		page.PageError += (_, error) => _pageErrors.Enqueue(error);
+		page.Console += (_, message) => console.Enqueue(ConsoleEntry.From(message));
+		_pages.Add(page);
+		return page;
 	}
 
 	public async ValueTask DisposeAsync()
@@ -52,38 +64,58 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	/// </summary>
 	protected async Task<ILocator> OpenScenarioAsync(string mode, string scenario)
 	{
-		await Page.GotoAsync($"/e2e/{mode}/{scenario}");
+		var isAutoCached = mode == "auto-cached";
+		if (isAutoCached)
+			await CacheWebAssemblyAsync();
+		await Page.GotoAsync($"/e2e/{(isAutoCached ? "auto" : mode)}/{scenario}");
 		var isStatic = mode == "static";
 		var frame = Page.Locator($"[data-scenario='{scenario}'][data-interactive='{(isStatic ? "false" : "true")}']");
 		await Assertions.Expect(frame).ToBeVisibleAsync();
 
-		var renderer = await frame.GetAttributeAsync("data-renderer");
-		Assert.Contains(renderer, ExpectedRenderers(mode));
+		Assert.Equal(ExpectedRenderer(mode), await frame.GetAttributeAsync("data-renderer"));
 		return frame;
 	}
 
-	/// <summary>Auto starts on Server and moves to WebAssembly once the runtime is cached, so it can be either.</summary>
-	private static string[] ExpectedRenderers(string mode) =>
+	/// <summary>
+	/// blazor.web.js gives Auto to WebAssembly only when localStorage says the runtime is already cached (its
+	/// blazor-resource-hash entry), so "auto" on a fresh context is always Server, and "auto-cached" is Auto after
+	/// a WebAssembly page has loaded in the same context.
+	/// </summary>
+	private static string ExpectedRenderer(string mode) =>
 		mode switch
 		{
-			"static" => ["Static"],
-			"server" => ["Server"],
-			"wasm" => ["WebAssembly"],
-			"auto" => ["Server", "WebAssembly"],
-			_ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Use static, server, wasm or auto."),
+			"static" => "Static",
+			"server" => "Server",
+			"wasm" => "WebAssembly",
+			"auto" => "Server",
+			"auto-cached" => "WebAssembly",
+			_ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Use static, server, wasm, auto or auto-cached."),
 		};
 
 	/// <summary>
-	/// Every test ends here: no uncaught page errors, no console errors, Blazor's error UI never shown,
-	/// and nothing at Warning or above from the library in the server log, when the log can be read.
+	/// Loads a WebAssembly scenario in another tab of this test's context, which caches the runtime and records
+	/// its hash in localStorage. Its console is kept apart from <see cref="ConsoleMessages"/>, so its renders don't
+	/// count as the test's, and it stays open so AssertNoErrorsAsync checks it like the test's own page.
+	/// </summary>
+	private async Task CacheWebAssemblyAsync()
+	{
+		var page = await OpenWatchedPageAsync(_warmUpConsoleMessages);
+		await page.GotoAsync("/e2e/wasm/counter");
+		await Assertions.Expect(page.Locator("[data-scenario='counter'][data-interactive='true']")).ToBeVisibleAsync();
+	}
+
+	/// <summary>
+	/// Every test ends here: in every tab the test opened, no uncaught page errors, no console errors, Blazor's
+	/// error UI never shown, and nothing at Warning or above from the library in the server log, when the log can be read.
 	/// </summary>
 	protected async Task AssertNoErrorsAsync()
 	{
-		await Assertions.Expect(Page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+		foreach (var page in _pages)
+			await Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
 		Assert.Empty(_pageErrors);
 
 		// Materialized so a failure prints what went wrong, not just that something did.
-		var consoleErrors = _consoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
+		var consoleErrors = AllConsoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
 		Assert.Empty(consoleErrors);
 
 		if (!App.CanReadServerLogs)

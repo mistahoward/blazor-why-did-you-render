@@ -11,7 +11,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 {
 	private const string DurationSuffix = @" \(\d+(\.\d+)? ms\)$";
 
-	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto"];
+	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto", "auto-cached"];
 
 	public static TheoryData<string> PrerenderedModes => ["server", "wasm"];
 

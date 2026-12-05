@@ -69,15 +69,34 @@ jobs:
           dotnet pack src/Blazor.WhyDidYouRender/Blazor.WhyDidYouRender.csproj -c Release --no-build -o nupkgs "${args[@]}"
           dotnet pack src/Blazor.WhyDidYouRender.Aspire/Blazor.WhyDidYouRender.Aspire.csproj -c Release --no-build -o nupkgs "${args[@]}"
 
-      # Anything else in nupkgs would be published to nuget.org by publish.yml, permanently.
-      - name: Check that exactly the two library packages were packed
+      # publish.yml pushes these exact files. Anything else in nupkgs would go to nuget.org permanently, and a
+      # package missing a file (the browser script, say) would go out broken.
+      - name: Check the two library packages and their contents
         run: |
+          set -euo pipefail
+          version="${VERSION:-$(dotnet msbuild src/Blazor.WhyDidYouRender/Blazor.WhyDidYouRender.csproj -getProperty:Version)}"
           ls -1 nupkgs
-          count=$(find nupkgs -name '*.nupkg' | wc -l)
-          if [ "$count" -ne 2 ]; then
-            echo "::error::Expected 2 .nupkg files (Blazor.WhyDidYouRender and Blazor.WhyDidYouRender.Aspire), found $count."
+          expected="$(printf '%s\n' "Blazor.WhyDidYouRender.$version.nupkg" "Blazor.WhyDidYouRender.Aspire.$version.nupkg" | sort)"
+          actual="$(find nupkgs -name '*.nupkg' -printf '%f\n' | sort)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Expected exactly ${expected//$'\n'/ } in nupkgs, found ${actual//$'\n'/ }."
             exit 1
           fi
+          missing=0
+          for id in Blazor.WhyDidYouRender Blazor.WhyDidYouRender.Aspire; do
+            pkg="nupkgs/$id.$version.nupkg"
+            required=(README.md)
+            for tfm in net8.0 net9.0 net10.0; do required+=("lib/$tfm/$id.dll" "lib/$tfm/$id.xml"); done
+            if [ "$id" = Blazor.WhyDidYouRender ]; then required+=(staticwebassets/whydidyourender.js); fi
+            files="$(unzip -Z1 "$pkg")"
+            for file in "${required[@]}"; do
+              if ! grep -qxF "$file" <<< "$files"; then
+                echo "::error::$(basename "$pkg") is missing $file."
+                missing=1
+              fi
+            done
+          done
+          exit "$missing"
 
       - uses: actions/upload-artifact@v4
         with:

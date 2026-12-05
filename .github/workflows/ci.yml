@@ -176,7 +176,7 @@ jobs:
         working-directory: e2e-app
         run: |
           nohup dotnet Blazor.WhyDidYouRender.E2E.App.dll --urls "$E2E_APP_URL" > ../e2e-app.log 2>&1 &
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -sf "$E2E_APP_URL/e2e/static/counter" > /dev/null; then exit 0; fi
             sleep 1
           done
@@ -187,12 +187,24 @@ jobs:
       - name: Test
         run: dotnet test tests/Blazor.WhyDidYouRender.E2E -c Release --no-build
 
-      # What AssertNoErrorsAsync checks in the in-process run. Render lines (Blazor.WhyDidYouRender.Renders) are left
-      # out, because an avoidable render logs as a warning on purpose.
+      # What AssertNoErrorsAsync checks in the in-process run: Warning or above in any category starting
+      # Blazor.WhyDidYouRender except Blazor.WhyDidYouRender.Renders, because an avoidable render logs as a warning
+      # on purpose. Render lines must be there, or the log is empty or someone else's and the check proves nothing.
       - name: Check the app logged no library problems
         run: |
-          if grep -E -A2 '^(warn|fail|crit): Blazor\.WhyDidYouRender\[' e2e-app.log; then
+          if ! grep -qE '^[a-z]+: Blazor\.WhyDidYouRender\.Renders\[' e2e-app.log; then
+            echo "::error::e2e-app.log has no Blazor.WhyDidYouRender.Renders entries, so it can't show library problems either."
+            exit 1
+          fi
+          # Prints each problem and the two lines after it. awk exits 0 on a clean log and 3 if it found a problem.
+          # Any other code means awk itself failed (1 for a bad program, 2 for an unreadable file), which fails too.
+          status=0
+          awk '/^(warn|fail|crit): Blazor\.WhyDidYouRender[A-Za-z0-9_.]*\[/ && !/^[a-z]+: Blazor\.WhyDidYouRender\.Renders\[/ { n = 3; found = 1 } n-- > 0 { print } END { exit found ? 3 : 0 }' e2e-app.log || status=$?
+          if [ "$status" -eq 3 ]; then
             echo "::error::The published app logged warnings from WhyDidYouRender itself (above)."
+            exit 1
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Couldn't check e2e-app.log for library problems: awk exited $status."
             exit 1
           fi
 

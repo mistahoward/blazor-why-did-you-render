@@ -11,9 +11,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 {
 	private const string DurationSuffix = @" \(\d+(\.\d+)? ms\)$";
 
-	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto"];
-
-	public static TheoryData<string> PrerenderedModes => ["server", "wasm"];
+	public static TheoryData<string> ServerAndWebAssemblyModes => ["server", "wasm"];
 
 	[Theory]
 	[MemberData(nameof(InteractiveModes))]
@@ -73,13 +71,16 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await frame.GetByTestId("click").ClickAsync();
 		await Assertions.Expect(frame.GetByTestId("clicks")).ToHaveTextAsync("1");
 		var batched = await WaitForGroupAsync("Batched render #2");
-		// The next click being render #3 shows the first click caused exactly one render.
 		await frame.GetByTestId("click").ClickAsync();
-		await WaitForGroupAsync("Batched render #3");
+		await Assertions.Expect(frame.GetByTestId("clicks")).ToHaveTextAsync("2");
+		var next = await WaitForGroupAsync("Batched render #3");
 
 		Assert.StartsWith("[WhyDidYouRender] Batched render #2 necessary", batched.Title);
 		Assert.Equal("Asked for by: event: ClickThreeTimesOver, 3 StateHasChanged → 1 render", batched.Body[1].Text);
+		Assert.Equal([("state", "_clicks", "0", "1", "")], await batched.TableRowsAsync());
 		Assert.Equal(1, await CountGroupsAsync(ConsoleMessages, "Batched render #2"));
+		// Render #3 being the second click's (_clicks 1 → 2) shows the first click caused exactly one render.
+		Assert.Equal([("state", "_clicks", "1", "2", "")], await next.TableRowsAsync());
 		await AssertNoErrorsAsync();
 	}
 
@@ -137,7 +138,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await frame.GetByTestId("update-from-background").ClickAsync();
 		await WaitForGroupAsync("BackgroundUpdate render #5");
 
-		var warning = Assert.Single(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		var warning = Assert.Single(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		Assert.Equal(
 			"[WhyDidYouRender] BackgroundUpdate called StateHasChanged from a background thread\n"
 				+ "Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: "
@@ -165,12 +166,12 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		var afterTheWork = await WaitForGroupAsync("BackgroundUpdate render #4");
 
 		Assert.Equal("_outcome changed", afterTheWork.Body[0].Text);
-		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		await AssertNoErrorsAsync();
 	}
 
 	[Theory]
-	[MemberData(nameof(PrerenderedModes))]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
 	public async Task InvokeAsync_from_a_background_thread_is_fine_and_the_render_says_it_came_through_InvokeAsync(string mode)
 	{
 		var frame = await OpenScenarioAsync(mode, "background-thread");
@@ -181,7 +182,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 
 		Assert.Equal("_outcome changed", update.Body[0].Text);
 		Assert.Equal("Asked for by: StateHasChanged (via InvokeAsync)", update.Body[1].Text);
-		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Type == "warning" && m.Text.StartsWith("[WhyDidYouRender]"));
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		await AssertNoErrorsAsync();
 	}
 
@@ -198,12 +199,12 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 					r.Category == WhyDidYouRenderRenderCategory
 					&& r.Message.StartsWith("Counter render #1: first render", StringComparison.Ordinal)
 			);
-		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Text.Contains("[WhyDidYouRender]"));
+		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), m => m.Text.Contains(ConsolePrefix));
 		await AssertNoErrorsAsync();
 	}
 
 	[Theory]
-	[MemberData(nameof(PrerenderedModes))]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
 	public async Task The_prerender_stays_in_the_server_log_and_the_interactive_render_comes_once(string mode)
 	{
 		var frame = await OpenScenarioAsync(mode, "counter");

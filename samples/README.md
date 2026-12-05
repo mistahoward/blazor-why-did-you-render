@@ -40,7 +40,7 @@ sudo dotnet workload install maui
 `ILogger` output goes to Visual Studio's Output window when you run it under the debugger. The browser console output
 is in the WebView's own developer tools: press F12 in the app's window.
 
-It's not in `BlazorRenderTracker.sln`, so building the solution doesn't need the workload. CI builds it on Windows
+It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. CI builds it on Windows
 whenever the library, the shared pages or the sample change.
 
 ## Telemetry in the Aspire dashboard

@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly on main, so a new Blazor, SDK patch or Chromium that breaks something shows up without a pull request.
+  schedule:
+    - cron: "0 5 * * 1"
   # publish.yml calls this workflow, so a release is built, tested and packed exactly like a PR.
   workflow_call:
     inputs:
@@ -18,9 +21,10 @@ on:
 
 # Called from publish.yml, github.workflow and github.ref are the caller's, so a dry run and a real retry from
 # one branch would share a group and one could cancel the other's CI. publish.yml always passes a ref and
-# queues its own runs, so a call gets a group of its own run.
+# queues its own runs, so a call gets a group of its own run. The weekly run gets its own group too, so it and a
+# push to main never replace each other's pending run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.ref && github.run_id || github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.ref && github.run_id || github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

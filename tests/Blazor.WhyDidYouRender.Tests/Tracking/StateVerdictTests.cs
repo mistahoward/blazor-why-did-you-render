@@ -163,7 +163,7 @@ public class StateVerdictTests
 	[Fact]
 	public void Avoidable_detection_can_be_turned_off()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { DetectAvoidableRenders = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { DetectAvoidableRenders = false });
 		using var _ = bunit;
 		var cut = bunit.Render<Counter>();
 
@@ -177,7 +177,7 @@ public class StateVerdictTests
 	[Fact]
 	public void A_component_with_state_tracking_off_never_gets_an_avoidable_verdict_from_events()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { EnableStateTracking = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { EnableStateTracking = false });
 		using var _ = bunit;
 		var cut = bunit.Render<Counter>();
 
@@ -192,7 +192,7 @@ public class StateVerdictTests
 	[Fact]
 	public void With_state_tracking_off_a_component_without_fields_can_still_have_avoidable_events()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { EnableStateTracking = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { EnableStateTracking = false });
 		using var _ = bunit;
 		var cut = bunit.Render<Stateless>();
 

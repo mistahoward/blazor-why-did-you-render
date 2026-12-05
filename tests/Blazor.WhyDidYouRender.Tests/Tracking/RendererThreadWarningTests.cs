@@ -89,7 +89,7 @@ public class RendererThreadWarningTests
 	[Fact]
 	public async Task Nothing_is_reported_while_tracking_is_off()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
 		using var _ = bunit;
 		var cut = bunit.Render<Clock>();
 

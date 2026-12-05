@@ -92,11 +92,13 @@ not what.
 - **[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):** `type(scope): summary`, lowercase
   after the colon, no period, 72 characters at most. Scopes: `core`, `tracking`, `output`, `aspire`, `samples`,
   `e2e`, `devhost`, `deps`. A breaking change gets `!` and a `BREAKING CHANGE:` footer.
-- **Every pull request adds to `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md),** written for someone using the
-  package. Changes to tests, CI, samples or the dev host go under `### Repository` at the end.
+- **Every pull request adds a changelog fragment,** a file in [changelog.d/](changelog.d/README.md) named
+  `<slug>.<section>.md`, holding the line(s) for [CHANGELOG.md](CHANGELOG.md) written for someone using the package.
+  Don't edit `CHANGELOG.md` itself: fragments are folded in at release time. Changes to tests, CI, samples or the dev
+  host use the `repository` section. `dotnet run eng/changelog.cs -- check` checks your branch, and CI runs it too.
 - **Say what you verified** in the pull request: what you ran, and what you didn't.
 
-CI checks formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two packages, and runs the E2E tests
+CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two packages, and runs the E2E tests
 against the app in-process and published with trimming.
 
 ## Releases

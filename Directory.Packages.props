@@ -118,6 +118,12 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
 
     <!--
+      Fails the build when src/ changes its public API without updating PublicAPI.Shipped.txt or
+      PublicAPI.Unshipped.txt (RS0016, RS0017). Build-time only.
+    -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+
+    <!--
       Blazor.WhyDidYouRender.Aspire's one OpenTelemetry dependency, and the floor every app using it gets. It's the
       oldest version that doesn't bring in OpenTelemetry.Api's propagation-header advisory (GHSA-g94r-2vxg-569j,
       fixed in 1.15.3), so apps on slightly older Aspire templates aren't forced up to the newest OpenTelemetry.

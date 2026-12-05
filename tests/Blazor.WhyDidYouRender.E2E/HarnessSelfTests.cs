@@ -24,6 +24,31 @@ public sealed class HarnessSelfTests(E2EAppFixture app) : E2ETest(app)
 		);
 	}
 
+	[Fact]
+	public async Task A_library_warning_in_the_WebAssembly_console_fails_the_no_errors_check()
+	{
+		var frame = await OpenScenarioAsync("wasm", "library-warning");
+		await frame.GetByTestId("warn").ClickAsync();
+		await WaitForAsync(() => ConsoleMessages.Any(m => m.Text.Contains("Harness self-test warning.")));
+
+		// Ends by expecting AssertNoErrorsAsync to fail, because this test makes the warning on purpose.
+		var failure = await Assert.ThrowsAnyAsync<Exception>(AssertNoErrorsAsync);
+		Assert.Contains("Harness self-test warning.", failure.Message);
+	}
+
+	[Fact]
+	public async Task A_render_warning_in_the_WebAssembly_console_passes_the_no_errors_check()
+	{
+		var frame = await OpenScenarioAsync("wasm", "library-warning");
+		await frame.GetByTestId("warn-render").ClickAsync();
+		await WaitForAsync(() =>
+			ConsoleMessages.Any(m => m.Text.StartsWith($"warn: {WhyDidYouRenderRenderCategory}[", StringComparison.Ordinal))
+		);
+
+		// An avoidable render logs as a warning on purpose, so this one must not count as a library problem.
+		await AssertNoErrorsAsync();
+	}
+
 	private static async Task WaitForAsync(Func<bool> condition)
 	{
 		var deadline = DateTime.UtcNow.AddSeconds(10);

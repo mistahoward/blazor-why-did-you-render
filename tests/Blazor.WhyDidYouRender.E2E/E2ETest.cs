@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 
@@ -13,6 +14,12 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	protected const string WhyDidYouRenderLogCategoryPrefix = "Blazor.WhyDidYouRender";
 
 	protected const string WhyDidYouRenderRenderCategory = "Blazor.WhyDidYouRender.Renders";
+
+	/// <summary>
+	/// How WebAssembly's console logger writes an entry at Warning or above, such as
+	/// "warn: Blazor.WhyDidYouRender[1202]" and the message on the next line.
+	/// </summary>
+	private static readonly Regex WebAssemblyLogLine = new(@"^(warn|fail|crit): (?<category>[^\s\[]+)\[\d+\]\s.*", RegexOptions.Singleline);
 
 	private readonly ConcurrentQueue<string> _pageErrors = new();
 	private readonly ConcurrentQueue<ConsoleEntry> _consoleMessages = new();
@@ -106,7 +113,8 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	/// <summary>
 	/// Every test ends here: in every tab the test opened, no uncaught page errors, no console errors, Blazor's
-	/// error UI never shown, and nothing at Warning or above from the library in the server log, when the log can be read.
+	/// error UI never shown, and nothing at Warning or above from the library in WebAssembly's console log or, when
+	/// the log can be read, in the server log.
 	/// </summary>
 	protected async Task AssertNoErrorsAsync()
 	{
@@ -117,6 +125,17 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 		// Materialized so a failure prints what went wrong, not just that something did.
 		var consoleErrors = AllConsoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
 		Assert.Empty(consoleErrors);
+
+		var consoleLibraryProblems = AllConsoleMessages
+			.Select(m => WebAssemblyLogLine.Match(m.Text))
+			.Where(match => match.Success && IsLibraryProblem(match.Groups["category"].Value))
+			.Select(match => match.Value)
+			.ToList();
+		// Assert.Fail rather than Assert.Empty, which cuts each entry short and would hide the message.
+		if (consoleLibraryProblems.Count > 0)
+			Assert.Fail(
+				$"The library logged problems in the browser console:{Environment.NewLine}{string.Join(Environment.NewLine, consoleLibraryProblems)}"
+			);
 
 		if (!App.CanReadServerLogs)
 			return;

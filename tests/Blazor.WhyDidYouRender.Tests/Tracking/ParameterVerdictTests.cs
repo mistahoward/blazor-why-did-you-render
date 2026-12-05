@@ -298,7 +298,332 @@ public class ParameterVerdictTests
 		Assert.Equal(ParameterChangeKind.CannotCompare, Assert.Single(render.Triggers.Parameters).Kind);
 	}
 
+	[Fact]
+	public void A_new_equal_record_holding_a_list_the_parent_changed_cannot_be_compared()
+	{
+		// Record equality compares the list by reference, and it's the same list, so the new Page equals the old one.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<string> { "a" };
+		var cut = bunit.Render<PageChild>(p => p.Add(c => c.Page, new Page(items, 1)));
+
+		items.Add("b");
+		cut.Render(p => p.Add(c => c.Page, new Page(items, 1)));
+
+		AssertCannotBeCompared(tracking.LastFor<PageChild>());
+	}
+
+	[Fact]
+	public void A_new_entity_equal_by_id_whose_other_members_can_change_cannot_be_compared()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<EntityChild>(p => p.Add(c => c.Entity, new Entity { Id = 1, Name = "Ada" }));
+
+		cut.Render(p => p.Add(c => c.Entity, new Entity { Id = 1, Name = "Grace" }));
+
+		AssertCannotBeCompared(tracking.LastFor<EntityChild>());
+	}
+
+	[Fact]
+	public void An_equal_tuple_holding_a_list_the_parent_changed_cannot_be_compared()
+	{
+		// A tuple is a value type, but it holds the list by reference.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<string> { "a" };
+		var cut = bunit.Render<TupleChild>(p => p.Add(c => c.Data, (items, 1)));
+
+		items.Add("b");
+		cut.Render(p => p.Add(c => c.Data, (items, 1)));
+
+		AssertCannotBeCompared(tracking.LastFor<TupleChild>());
+	}
+
+	[Fact]
+	public void An_equal_tuple_holding_a_list_cannot_be_compared_in_reference_mode_either()
+	{
+		// MaxComparisonDepth = 0 still compares value types by value, and that can't see inside the list.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<string> { "a" };
+		var cut = bunit.Render<ReferenceTupleChild>(p => p.Add(c => c.Data, (items, 1)));
+
+		items.Add("b");
+		cut.Render(p => p.Add(c => c.Data, (items, 1)));
+
+		AssertCannotBeCompared(tracking.LastFor<ReferenceTupleChild>());
+	}
+
+	[Fact]
+	public void An_equal_tuple_of_simple_values_is_unchanged_and_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<SimpleTupleChild>(p => p.Add(c => c.Data, ("a", 1)));
+
+		cut.Render(p => p.Add(c => c.Data, ("a", 1)));
+
+		var render = tracking.LastFor<SimpleTupleChild>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.ParametersUnchanged), (render.Verdict, render.Reason));
+		Assert.Equal(ParameterChangeKind.Unchanged, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
+	[Fact]
+	public void An_unmatched_attribute_holding_the_same_mutable_object_cannot_be_compared()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<string> { "a" };
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("class", "x").AddUnmatched("data-items", items));
+
+		items.Add("b");
+		cut.Render(p => p.AddUnmatched("class", "x").AddUnmatched("data-items", items));
+
+		AssertCannotBeCompared(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void An_unmatched_attribute_holding_a_new_equal_mutable_object_cannot_be_compared()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("data-entity", new Entity { Id = 1, Name = "Ada" }));
+
+		cut.Render(p => p.AddUnmatched("data-entity", new Entity { Id = 1, Name = "Grace" }));
+
+		AssertCannotBeCompared(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void A_changed_unmatched_attribute_is_necessary_even_beside_one_that_cannot_be_compared()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<string>();
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("data-items", items).AddUnmatched("class", "a"));
+
+		cut.Render(p => p.AddUnmatched("data-items", items).AddUnmatched("class", "b"));
+
+		var render = tracking.LastFor<SplattingChild>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(ParameterChangeKind.Changed, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
+	[Fact]
+	public void An_unmatched_attribute_holding_a_new_equal_immutable_record_is_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("class", "a").AddUnmatched("data-settings", new Settings(1)));
+
+		cut.Render(p => p.AddUnmatched("class", "a").AddUnmatched("data-settings", new Settings(1)));
+
+		var render = tracking.LastFor<SplattingChild>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.ParametersUnchanged), (render.Verdict, render.Reason));
+		var change = Assert.Single(render.Triggers.Parameters);
+		Assert.Equal((ParameterChangeKind.EqualValue, false), (change.Kind, change.IsCascading));
+	}
+
+	[Fact]
+	public void An_unmatched_handler_for_the_same_method_on_the_same_target_is_unchanged()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var handlers = new Handlers();
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("onfocus", (Action)handlers.Save));
+
+		cut.Render(p => p.AddUnmatched("onfocus", (Action)handlers.Save));
+
+		AssertUnchangedAndAvoidable(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void An_unmatched_new_lambda_handler_cannot_be_compared()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var saved = 0;
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("onfocus", (Action)(() => saved++)));
+
+		cut.Render(p => p.AddUnmatched("onfocus", (Action)(() => saved += 2)));
+
+		AssertCannotBeCompared(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void An_unmatched_EventCallback_for_the_same_method_and_receiver_is_unchanged()
+	{
+		// Blazor creates a new EventCallback, with a new delegate, on every parent render. Before .NET 10 its own
+		// equality compares the delegate instances, so this only passes if the method and receiver are compared.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var receiver = new HandlerReceiver();
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("onclick", EventCallback.Factory.Create(receiver, receiver.Save)));
+
+		cut.Render(p => p.AddUnmatched("onclick", EventCallback.Factory.Create(receiver, receiver.Save)));
+
+		AssertUnchangedAndAvoidable(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void Adding_an_unmatched_attribute_is_a_change()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("class", "a"));
+
+		cut.Render(p => p.AddUnmatched("class", "a").AddUnmatched("title", "t"));
+
+		AssertChanged(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void Removing_an_unmatched_attribute_is_a_change()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("class", "a").AddUnmatched("title", "t"));
+
+		cut.Render(p => p.AddUnmatched("class", "a"));
+
+		AssertChanged(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void Swapping_one_unmatched_attribute_for_another_is_a_change()
+	{
+		// Same count, different names, so only the name lookup can see it.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("class", "a"));
+
+		cut.Render(p => p.AddUnmatched("title", "a"));
+
+		AssertChanged(tracking.LastFor<SplattingChild>());
+	}
+
+	[Fact]
+	public void An_unmatched_attribute_that_cannot_be_compared_outranks_a_later_equal_record()
+	{
+		// The set keeps the strongest kind, whatever order the attributes come in.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new List<string>();
+		var cut = bunit.Render<SplattingChild>(p => p.AddUnmatched("data-items", items).AddUnmatched("data-settings", new Settings(1)));
+
+		cut.Render(p => p.AddUnmatched("data-items", items).AddUnmatched("data-settings", new Settings(1)));
+
+		AssertCannotBeCompared(tracking.LastFor<SplattingChild>());
+	}
+
+	private static void AssertUnchangedAndAvoidable(RenderEvent render)
+	{
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.ParametersUnchanged), (render.Verdict, render.Reason));
+		Assert.Equal(ParameterChangeKind.Unchanged, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
+	private static void AssertChanged(RenderEvent render)
+	{
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(ParameterChangeKind.Changed, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
+	private sealed class HandlerReceiver : IHandleEvent
+	{
+		public int Saves { get; private set; }
+
+		public void Save() => Saves++;
+
+		public Task HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);
+	}
+
+	[Fact]
+	public void A_new_equal_record_is_a_change_in_reference_mode()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<ReferenceSettingsChild>(p => p.Add(c => c.Settings, new Settings(1)));
+
+		cut.Render(p => p.Add(c => c.Settings, new Settings(1)));
+
+		var render = tracking.LastFor<ReferenceSettingsChild>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(ParameterChangeKind.Changed, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
+	private static void AssertCannotBeCompared(RenderEvent render)
+	{
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		Assert.Equal(ParameterChangeKind.CannotCompare, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
 	internal sealed record Settings(int Level);
+
+	internal sealed record Page(List<string> Items, int Number);
+
+	internal sealed class Entity : IEquatable<Entity>
+	{
+		public int Id { get; init; }
+
+		public string Name { get; set; } = "";
+
+		public bool Equals(Entity? other) => other is not null && other.Id == Id;
+
+		public override bool Equals(object? obj) => Equals(obj as Entity);
+
+		public override int GetHashCode() => Id;
+	}
+
+	private sealed class PageChild : TrackedComponentBase
+	{
+		[Parameter]
+		public Page Page { get; set; } = default!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Page.Items.Count);
+	}
+
+	private sealed class EntityChild : TrackedComponentBase
+	{
+		[Parameter]
+		public Entity Entity { get; set; } = default!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Entity.Name);
+	}
+
+	private sealed class TupleChild : TrackedComponentBase
+	{
+		[Parameter]
+		public (List<string> Items, int Number) Data { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Data.Items?.Count);
+	}
+
+	private sealed class ReferenceTupleChild : TrackedComponentBase
+	{
+		[Parameter]
+		[Blazor.WhyDidYouRender.Attributes.TrackState(MaxComparisonDepth = 0)]
+		public (List<string> Items, int Number) Data { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Data.Items?.Count);
+	}
+
+	private sealed class ReferenceSettingsChild : TrackedComponentBase
+	{
+		[Parameter]
+		[Blazor.WhyDidYouRender.Attributes.TrackState(MaxComparisonDepth = 0)]
+		public Settings Settings { get; set; } = default!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Settings.Level);
+	}
+
+	private sealed class SimpleTupleChild : TrackedComponentBase
+	{
+		[Parameter]
+		public (string Label, int Number) Data { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Data.Label);
+	}
 
 	internal sealed class MutableSettings
 	{

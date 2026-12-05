@@ -488,3 +488,6 @@ $RECYCLE.BIN/
 
 # Compiled from src/Blazor.WhyDidYouRender/Scripts/*.ts during the build; the TypeScript is the source.
 src/Blazor.WhyDidYouRender/wwwroot/*.js
+
+# The fix campaign orchestrator's tracker (findings, decisions, state). Local to each machine.
+.claude/orchestrator/

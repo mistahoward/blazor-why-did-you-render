@@ -173,6 +173,57 @@ public class ValueComparerTests
 		Assert.True(snapshot.IsTruncated);
 	}
 
+	public static TheoryData<PullCountingSequence> HugeCollections() =>
+		[
+			new PullCountingReadOnlyCollection(1_000_000),
+			new PullCountingGenericCollection(1_000_000),
+			new PullCountingCollection(1_000_000),
+		];
+
+	[Theory]
+	[MemberData(nameof(HugeCollections))]
+	public void Collection_mode_stops_enumerating_at_the_cap_and_takes_the_count_from_the_collection(PullCountingSequence collection)
+	{
+		var snapshot = Assert.IsType<CollectionSnapshot>(ValueComparer.Capture(collection, ComparisonMode.Collection));
+
+		// One past the cap, to learn whether there is more than the copy holds.
+		Assert.Equal(ValueComparer.MaxCollectionItems + 1, collection.Pulled);
+		Assert.Equal(Enumerable.Range(0, ValueComparer.MaxCollectionItems).Cast<object?>(), snapshot.Items);
+		Assert.Equal(1_000_000, snapshot.Count);
+	}
+
+	[Fact]
+	public void A_copy_cut_off_at_the_cap_is_truncated_even_when_the_collection_under_reports_its_count()
+	{
+		var collection = new PullCountingReadOnlyCollection(2_000, reportedCount: ValueComparer.MaxCollectionItems);
+
+		var snapshot = Assert.IsType<CollectionSnapshot>(ValueComparer.Capture(collection, ComparisonMode.Collection));
+
+		Assert.True(snapshot.IsTruncated);
+	}
+
+	[Fact]
+	public void A_collection_of_exactly_the_cap_is_copied_whole()
+	{
+		var snapshot = Assert.IsType<CollectionSnapshot>(
+			ValueComparer.Capture(Enumerable.Range(0, ValueComparer.MaxCollectionItems).ToList(), ComparisonMode.Collection)
+		);
+
+		Assert.Equal(ValueComparer.MaxCollectionItems, snapshot.Count);
+		Assert.False(snapshot.IsTruncated);
+	}
+
+	[Fact]
+	public void Collection_mode_sees_an_item_added_past_the_cap()
+	{
+		var items = Enumerable.Range(0, ValueComparer.MaxCollectionItems + 5).ToHashSet();
+		var before = ValueComparer.Capture(items, ComparisonMode.Collection);
+
+		Assert.True(ValueComparer.AreEqual(before, ValueComparer.Capture(items, ComparisonMode.Collection), ComparisonMode.Collection));
+		items.Add(-1);
+		Assert.False(ValueComparer.AreEqual(before, ValueComparer.Capture(items, ComparisonMode.Collection), ComparisonMode.Collection));
+	}
+
 	[Fact]
 	public void Collection_mode_never_enumerates_a_lazy_sequence()
 	{
@@ -287,6 +338,59 @@ public class ValueComparerTests
 #pragma warning disable CS0659 // Deliberately IEquatable<T> only, to prove the comparer doesn't rely on Equals(object).
 	}
 #pragma warning restore CS0659
+
+	/// <summary>Counts how many items were pulled from it, so a test can see where enumerating stopped.</summary>
+	public abstract class PullCountingSequence(int length, int? reportedCount) : IEnumerable<int>
+	{
+		public int Count { get; } = reportedCount ?? length;
+
+		public int Pulled { get; private set; }
+
+		public IEnumerator<int> GetEnumerator()
+		{
+			for (var i = 0; i < length; i++)
+			{
+				Pulled++;
+				yield return i;
+			}
+		}
+
+		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+		public override string ToString() => GetType().Name;
+	}
+
+	public sealed class PullCountingReadOnlyCollection(int length, int? reportedCount = null)
+		: PullCountingSequence(length, reportedCount),
+			IReadOnlyCollection<int>;
+
+	public sealed class PullCountingCollection(int length, int? reportedCount = null)
+		: PullCountingSequence(length, reportedCount),
+			ICollection
+	{
+		public bool IsSynchronized => false;
+
+		public object SyncRoot => this;
+
+		public void CopyTo(Array array, int index) => throw new NotSupportedException();
+	}
+
+	public sealed class PullCountingGenericCollection(int length, int? reportedCount = null)
+		: PullCountingSequence(length, reportedCount),
+			ICollection<int>
+	{
+		public bool IsReadOnly => true;
+
+		public void Add(int item) => throw new NotSupportedException();
+
+		public void Clear() => throw new NotSupportedException();
+
+		public bool Contains(int item) => throw new NotSupportedException();
+
+		public void CopyTo(int[] array, int arrayIndex) => throw new NotSupportedException();
+
+		public bool Remove(int item) => throw new NotSupportedException();
+	}
 
 	private sealed class CountingSequence : IEnumerable<int>
 	{

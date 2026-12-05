@@ -39,7 +39,7 @@ internal static class ValueComparer
 	private const string ImmutableCollectionsNamespace = "System.Collections.Immutable";
 
 	private static readonly ConditionalWeakTable<Type, Func<object, object, bool>> _valueEqualityByType = new();
-	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isMaterializedCollectionByType = new();
+	private static readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> _countReaderByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isImmutableByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _copyShowsEveryChangeByType = new();
 
@@ -157,21 +157,22 @@ internal static class ValueComparer
 	/// <exception cref="InvalidOperationException">The collection changed while it was being copied.</exception>
 	public static object? Capture(object? value, ComparisonMode mode)
 	{
-		var shouldCopyElements =
-			mode == ComparisonMode.Collection && value is IEnumerable and not string && IsMaterializedCollection(value.GetType());
-		if (!shouldCopyElements)
+		var readCount = mode == ComparisonMode.Collection && value is IEnumerable and not string ? CountReaderFor(value.GetType()) : null;
+		if (readCount is null)
 			return value;
 
 		var items = new List<object?>();
-		var count = 0;
 		foreach (var item in (IEnumerable)value!)
 		{
-			if (count < MaxCollectionItems)
-				items.Add(item);
-			count++;
+			// The collection's own count stands in for the rest, so a million items cost no more than the cap. A copy
+			// that stopped here is truncated whatever that count says, since a wrong one mustn't pass it off as whole.
+			var isPastTheCap = items.Count == MaxCollectionItems;
+			if (isPastTheCap)
+				return new CollectionSnapshot([.. items], Math.Max(readCount(value!), MaxCollectionItems + 1));
+			items.Add(item);
 		}
 
-		return new CollectionSnapshot([.. items], count);
+		return new CollectionSnapshot([.. items], items.Count);
 	}
 
 	/// <summary>Whether two captured values are the same for the purposes of deciding whether a render was needed.</summary>
@@ -234,22 +235,30 @@ internal static class ValueComparer
 		return (a, b) => comparer.Equals((T)a, (T)b);
 	}
 
-	private static bool IsMaterializedCollection(Type type) =>
-		_isMaterializedCollectionByType
-			.GetValue(
-				type,
-				static t =>
-					new(
-						typeof(ICollection).IsAssignableFrom(t)
-							|| t.GetInterfaces()
-								.Any(i =>
-									i.IsGenericType
-									&& (
-										i.GetGenericTypeDefinition() == typeof(ICollection<>)
-										|| i.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
-									)
-								)
-					)
-			)
-			.Value;
+	/// <summary>
+	/// Reads a materialized collection's count without enumerating it, or null for a type that isn't one
+	/// (<see cref="ICollection"/>, <see cref="ICollection{T}"/> or <see cref="IReadOnlyCollection{T}"/>).
+	/// </summary>
+	private static Func<object, int>? CountReaderFor(Type type) =>
+		_countReaderByType.GetValue(type, static t => new(CreateCountReader(t))).Value;
+
+	private static Func<object, int>? CreateCountReader(Type type)
+	{
+		if (typeof(ICollection).IsAssignableFrom(type))
+			return static collection => ((ICollection)collection).Count;
+
+		var genericCollection = type.GetInterfaces()
+			.FirstOrDefault(i =>
+				i.IsGenericType
+				&& (i.GetGenericTypeDefinition() == typeof(ICollection<>) || i.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>))
+			);
+		if (genericCollection is null)
+			return null;
+
+		var create = typeof(ValueComparer).GetMethod(nameof(CreateGenericCountReader), BindingFlags.NonPublic | BindingFlags.Static)!;
+		return (Func<object, int>)create.MakeGenericMethod(genericCollection.GetGenericArguments()[0]).Invoke(null, null)!;
+	}
+
+	private static Func<object, int> CreateGenericCountReader<T>() =>
+		static collection => collection is ICollection<T> mutable ? mutable.Count : ((IReadOnlyCollection<T>)collection).Count;
 }

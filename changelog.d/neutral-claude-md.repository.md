@@ -1,0 +1,1 @@
+- `CLAUDE.md` and the release guard hook refer to "the maintainer" instead of personal names, home paths and private tools.

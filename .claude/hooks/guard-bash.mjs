@@ -1,5 +1,5 @@
 // PreToolUse hook for Bash: blocks commands that publish, release, merge or rewrite shared history.
-// Those are Jay's calls (see CLAUDE.md, "Never publish"). Exit code 2 blocks the call and shows stderr to Claude.
+// Those are the maintainer's calls (see CLAUDE.md, "Never publish"). Exit code 2 blocks the call and shows stderr to Claude.
 //
 // Blocked: dotnet nuget push, git tag (listing tags is fine), gh release create, gh pr merge, and git push with
 // --force, -f or a +refspec unless it uses --force-with-lease. git merge is fine: branches catch up with main by
@@ -18,7 +18,7 @@ const git = String.raw`\bgit(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|\S+))*\s+`;
 const rules = [
 	{
 		test: (s) => /\bdotnet\s+nuget\s+push\b/.test(s),
-		reason: "`dotnet nuget push` publishes to a NuGet feed. Releases are Jay's call; publish.yml does it from a GitHub release.",
+		reason: "`dotnet nuget push` publishes to a NuGet feed. Releases are the maintainer's call; publish.yml does it from a GitHub release.",
 	},
 	{
 		test: (s) => {
@@ -30,15 +30,15 @@ const rules = [
 				args.some((a) => ["-l", "--list", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged"].includes(a));
 			return !isListing;
 		},
-		reason: "`git tag` creates or deletes a tag, and a pushed v* tag is a release. Releases are Jay's call. (Listing tags with `git tag -l` is fine.)",
+		reason: "`git tag` creates or deletes a tag, and a pushed v* tag is a release. Releases are the maintainer's call. (Listing tags with `git tag -l` is fine.)",
 	},
 	{
 		test: (s) => /\bgh\s+release\s+create\b/.test(s),
-		reason: "`gh release create` triggers publish.yml, which pushes to nuget.org for good. Releases are Jay's call.",
+		reason: "`gh release create` triggers publish.yml, which pushes to nuget.org for good. Releases are the maintainer's call.",
 	},
 	{
 		test: (s) => /\bgh\s+pr\s+merge\b/.test(s),
-		reason: "`gh pr merge` merges a pull request. Jay reviews and merges every pull request himself.",
+		reason: "`gh pr merge` merges a pull request. The maintainer reviews and merges every pull request himself.",
 	},
 	{
 		test: (s) => {

@@ -43,7 +43,7 @@ jobs:
       - id: version
         env:
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
-          PRERELEASE: ${{ github.event_name == 'release' && github.event.release.prerelease || 'manual' }}
+          PRERELEASE: ${{ github.event_name == 'release' && format('{0}', github.event.release.prerelease) || 'manual' }}
           EVENT_NAME: ${{ github.event_name }}
           DRY_RUN_INPUT: ${{ inputs.dry_run }}
           REF_INPUT: ${{ inputs.ref }}

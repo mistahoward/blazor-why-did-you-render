@@ -8,7 +8,8 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// <summary>
 /// Holds the current <see cref="TrackingOptions"/> for the whole app: one subscription to configuration
 /// changes, however many circuits or sessions there are. A reload with invalid settings keeps the last good
-/// snapshot instead of breaking every render; invalid settings at startup switch tracking off.
+/// snapshot instead of breaking every render; invalid settings at startup switch tracking off. With tracking switched
+/// off in the settings, invalid ones are only a warning.
 /// </summary>
 internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 {
@@ -86,6 +87,16 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 		}
 
 		var errors = string.Join(" ", validation.Errors);
+		if (!config.Enabled)
+		{
+			// Settings nobody is using shouldn't stop the app or read as an error, but they will once tracking is turned on.
+			LogMessages.ConfigurationWarning(
+				_logger,
+				$"Tracking is off, so these invalid settings are ignored. Fix them before turning it on: {errors}"
+			);
+			return TrackingOptions.Disabled;
+		}
+
 		if (previous is null)
 		{
 			LogMessages.ConfigurationInvalidAtStartup(_logger, errors);

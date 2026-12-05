@@ -134,7 +134,7 @@ wins.
 
 4.0 checks the settings itself when the app starts, on every hosting model. A Server app with settings that can't
 mean anything (a negative count, a threshold that isn't a number) fails to start and tells you which setting is
-wrong. In WebAssembly and MAUI, tracking switches off and the reason gets logged. So these `WhyDidYouRenderConfig`
+wrong, unless `Enabled` is `false`. In WebAssembly and MAUI, tracking switches off and the reason gets logged. So these `WhyDidYouRenderConfig`
 methods are obsolete, and removed in 5.0:
 
 - `Validate` and `ValidateAndThrow` return or throw 4.0's errors. The hosting model you pass doesn't matter.

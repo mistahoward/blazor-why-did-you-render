@@ -115,6 +115,24 @@ public class TrackingRegistrationTests
 		Assert.Contains($"[session {session.Id}]", click.Message);
 	}
 
+	[Fact]
+	public void Invalid_settings_while_tracking_is_off_log_no_error_when_a_component_renders()
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		bunit.Services.AddWhyDidYouRender(c =>
+		{
+			c.Enabled = false;
+			c.MaxTrackedFieldsPerComponent = -1;
+		});
+
+		bunit.Render<Counter>();
+
+		var logs = bunit.Services.GetFakeLogCollector().GetSnapshot();
+		Assert.DoesNotContain(logs, r => r.Level >= LogLevel.Error);
+		Assert.Single(logs, r => r.Id.Id == 1202 && r.Message.Contains("MaxTrackedFieldsPerComponent"));
+	}
+
 	private static ServiceProvider BuildProvider(bool validateScopes = false, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
@@ -351,9 +369,9 @@ public class OptionsHolderTests
 	[Fact]
 	public async Task Startup_validation_stops_a_hosted_app_with_invalid_settings()
 	{
-		var monitor = new TestOptionsMonitor(new WhyDidYouRenderConfig { FrequentRerenderThreshold = -1 });
+		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = -1);
 
-		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => new StartupValidation(monitor).StartAsync(default));
+		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
 
 		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
 	}
@@ -361,8 +379,61 @@ public class OptionsHolderTests
 	[Fact]
 	public async Task Startup_validation_passes_valid_settings()
 	{
-		await new StartupValidation(new TestOptionsMonitor(new WhyDidYouRenderConfig())).StartAsync(default);
+		using var provider = HostedAppProvider(_ => { });
+
+		await StartupValidationOf(provider).StartAsync(default);
 	}
+
+	[Fact]
+	public async Task Startup_validation_only_warns_once_about_invalid_settings_while_tracking_is_off()
+	{
+		using var provider = HostedAppProvider(c =>
+		{
+			c.Enabled = false;
+			c.MaxTrackedFieldsPerComponent = -1;
+		});
+
+		await StartupValidationOf(provider).StartAsync(default);
+		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+
+		Assert.False(holder.Current.Enabled);
+		var warning = Assert.Single(provider.GetFakeLogCollector().GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", warning.Message);
+	}
+
+	[Fact]
+	public void Invalid_settings_while_tracking_is_off_are_a_warning_not_an_error()
+	{
+		var (holder, logs, _) = CreateHolder(new WhyDidYouRenderConfig { Enabled = false, MaxTrackedFieldsPerComponent = -1 });
+
+		Assert.False(holder.Current.Enabled);
+		var warning = Assert.Single(logs.GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", warning.Message);
+	}
+
+	[Fact]
+	public void A_reload_that_turns_tracking_off_with_invalid_settings_turns_it_off()
+	{
+		var (holder, logs, monitor) = CreateHolder(new WhyDidYouRenderConfig());
+
+		monitor.Change(new WhyDidYouRenderConfig { Enabled = false, MaxTrackedFieldsPerComponent = -1 });
+
+		Assert.False(holder.Current.Enabled);
+		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Message.Contains("kept the previous settings"));
+	}
+
+	private static ServiceProvider HostedAppProvider(Action<WhyDidYouRenderConfig> configure)
+	{
+		var services = new ServiceCollection();
+		services.AddFakeLogging();
+		services.AddWhyDidYouRender(configure);
+		return services.BuildServiceProvider();
+	}
+
+	private static IHostedService StartupValidationOf(IServiceProvider provider) =>
+		provider.GetServices<IHostedService>().OfType<StartupValidation>().Single();
 
 	private static (WhyDidYouRenderOptionsHolder Holder, FakeLogCollector Logs, TestOptionsMonitor Monitor) CreateHolder(
 		WhyDidYouRenderConfig config

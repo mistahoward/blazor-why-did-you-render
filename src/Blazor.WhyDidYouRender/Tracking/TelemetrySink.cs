@@ -99,8 +99,8 @@ internal sealed class TelemetrySink : IRenderEventSink
 			activity.SetTag(WhyDidYouRenderTelemetry.ComponentTag, renderEvent.ComponentName);
 			activity.SetTag(WhyDidYouRenderTelemetry.TriggerTag, trigger);
 			activity.SetTag(WhyDidYouRenderTelemetry.VerdictTag, verdict);
-			activity.SetTag("whydidyourender.render_number", renderEvent.RenderNumber);
-			activity.SetTag("whydidyourender.session", session.Id);
+			activity.SetTag(WhyDidYouRenderTelemetry.RenderNumberTag, renderEvent.RenderNumber);
+			activity.SetTag(WhyDidYouRenderTelemetry.SessionTag, session.Id);
 			activity.SetEndTime(renderEvent.Timestamp.UtcDateTime);
 		}
 		finally

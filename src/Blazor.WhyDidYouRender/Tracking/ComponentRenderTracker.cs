@@ -199,19 +199,43 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>Records an event handler about to run.</summary>
-	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait)
+	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait) =>
+		OnEvent(callback, argument, isAfterAwait, static (ref EventCallbackWorkItem workItem) => ComponentInternals.Delegate(ref workItem));
+
+	/// <param name="callback">The work item about to run.</param>
+	/// <param name="argument">The event's argument.</param>
+	/// <param name="isAfterAwait">Whether this is the render after an async handler finished.</param>
+	/// <param name="readHandler">Reads the handler out of the work item. Tests pass one that throws, as a renamed Blazor field would.</param>
+	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait, ReadEventHandler readHandler)
 	{
 		if (!IsTracking(out _))
 			return;
 
 		try
 		{
-			var handlerName = EventHandlerNames.Describe(ComponentInternals.Delegate(ref callback), argument);
+			var handlerName = EventHandlerNames.Describe(ReadHandlerOrNull(ref callback, readHandler), argument);
 			(_pendingEvents ??= []).Add(isAfterAwait ? $"{handlerName} (after await)" : handlerName);
 		}
 		catch (Exception exception)
 		{
 			Fail(TrackingFailure.Event, exception);
+		}
+	}
+
+	/// <summary>
+	/// The handler, or null if a Blazor release renamed the field it lives in. The event still counts then, named
+	/// after its argument, and the instance stays tracked.
+	/// </summary>
+	private MulticastDelegate? ReadHandlerOrNull(ref EventCallbackWorkItem callback, ReadEventHandler readHandler)
+	{
+		try
+		{
+			return readHandler(ref callback);
+		}
+		catch (MissingFieldException exception)
+		{
+			ReportOnce(TrackingFailure.EventHandlerName, exception);
+			return null;
 		}
 	}
 
@@ -624,6 +648,9 @@ public sealed class ComponentRenderTracker
 		return (null, null);
 #endif
 	}
+
+	/// <summary>Reads the handler an <see cref="EventCallbackWorkItem"/> invokes.</summary>
+	internal delegate MulticastDelegate ReadEventHandler(ref EventCallbackWorkItem workItem);
 
 	private readonly record struct PendingRender(
 		ComponentRenderTracker Tracker,

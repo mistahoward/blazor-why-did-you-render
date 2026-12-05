@@ -24,6 +24,7 @@ public sealed class HarnessSelfTests(E2EAppFixture app) : E2ETest(app)
 					.Any(r => r.Category?.StartsWith(WhyDidYouRenderLogCategoryPrefix, StringComparison.Ordinal) == true),
 			"a log record from the library"
 		);
+		await AssertNoErrorsAsync();
 	}
 
 	[Fact]

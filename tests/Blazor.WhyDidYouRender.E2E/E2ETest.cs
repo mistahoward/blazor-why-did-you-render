@@ -32,7 +32,8 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	private readonly ConcurrentQueue<ConsoleEntry> _warmUpConsoleMessages = new();
 	private readonly List<IPage> _pages = [];
 
-	private IBrowserContext _context = default!;
+	private IBrowserContext? _context;
+	private bool _isTracing;
 
 	protected E2EAppFixture App { get; } = app;
 
@@ -49,6 +50,7 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 		_context = await App.Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
 		_context.SetDefaultTimeout(15_000);
 		await _context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
+		_isTracing = true;
 
 		Page = await OpenWatchedPageAsync(_consoleMessages);
 	}
@@ -56,7 +58,7 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	/// <summary>A new tab whose errors and console AssertNoErrorsAsync checks, with its console kept in <paramref name="console"/>.</summary>
 	private async Task<IPage> OpenWatchedPageAsync(ConcurrentQueue<ConsoleEntry> console)
 	{
-		var page = await _context.NewPageAsync();
+		var page = await _context!.NewPageAsync();
 		page.PageError += (_, error) => _pageErrors.Enqueue(error);
 		page.Console += (_, message) => console.Enqueue(ConsoleEntry.From(message));
 		_pages.Add(page);
@@ -65,9 +67,15 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	public async ValueTask DisposeAsync()
 	{
-		// xUnit sets the test's result once the test method has finished, before this runs.
-		var hasFailed = TestContext.Current.TestState?.Result is TestResult.Failed;
-		await _context.Tracing.StopAsync(new() { Path = hasFailed ? TracePath() : null });
+		// When InitializeAsync failed part way, undo only what it got to, so its own exception is the one reported.
+		if (_context is null)
+			return;
+		if (_isTracing)
+		{
+			// xUnit sets the test's result once the test method has finished, before this runs.
+			var hasFailed = TestContext.Current.TestState?.Result is TestResult.Failed;
+			await _context.Tracing.StopAsync(new() { Path = hasFailed ? TracePath() : null });
+		}
 		await _context.DisposeAsync();
 	}
 

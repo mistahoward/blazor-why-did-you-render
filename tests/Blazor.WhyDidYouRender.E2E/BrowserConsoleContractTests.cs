@@ -11,7 +11,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 {
 	private const string DurationSuffix = @" \(\d+(\.\d+)? ms\)$";
 
-	public static TheoryData<string> PrerenderedModes => ["server", "wasm"];
+	public static TheoryData<string> ServerAndWebAssemblyModes => ["server", "wasm"];
 
 	[Theory]
 	[MemberData(nameof(InteractiveModes))]
@@ -171,7 +171,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	}
 
 	[Theory]
-	[MemberData(nameof(PrerenderedModes))]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
 	public async Task InvokeAsync_from_a_background_thread_is_fine_and_the_render_says_it_came_through_InvokeAsync(string mode)
 	{
 		var frame = await OpenScenarioAsync(mode, "background-thread");
@@ -204,7 +204,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	}
 
 	[Theory]
-	[MemberData(nameof(PrerenderedModes))]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
 	public async Task The_prerender_stays_in_the_server_log_and_the_interactive_render_comes_once(string mode)
 	{
 		var frame = await OpenScenarioAsync(mode, "counter");

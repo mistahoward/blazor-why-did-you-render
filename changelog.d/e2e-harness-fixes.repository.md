@@ -1,0 +1,4 @@
+-   The solution is now `Blazor.WhyDidYouRender.sln` (it was `BlazorRenderTracker.sln`, the 3.x name). Build with `dotnet build Blazor.WhyDidYouRender.sln`.
+-   The E2E tests now cover Auto's WebAssembly half: plain `auto` cases expect Server (a fresh browser always gets it), and new `auto-cached` cases load WebAssembly first and expect Auto to use it.
+-   The E2E tests now also fail when the library logs a warning of its own in WebAssembly's browser console, not only in the server log.
+-   Every test project uses `xunit.runner.visualstudio` 3.1.5 from `Directory.Packages.props`, instead of the E2E project overriding the version.

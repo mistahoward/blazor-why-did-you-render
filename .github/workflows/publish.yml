@@ -99,7 +99,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: packages
           path: nupkgs
@@ -130,13 +130,16 @@ jobs:
     needs: [version, inspect]
     # Compared to the literal 'false', so a missing or unexpected value never publishes.
     if: needs.version.outputs.dry_run == 'false'
+    # A real publish waits here for the maintainer's approval in Actions before anything reaches nuget.org.
+    # Dry runs skip this job, so they never wait.
+    environment: nuget
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # lets NuGet Trusted Publishing verify this workflow via OIDC
     steps:
       # The exact packages CI built, tested and counted.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: packages
           path: nupkgs
@@ -146,9 +149,18 @@ jobs:
       # bound to mistahoward/blazor-why-did-you-render and this workflow file.
       - name: NuGet login
         id: login
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: mistahoward
 
+      # A release pushes a new version, so one already on nuget.org fails loudly. A manual retry may follow a run
+      # that pushed one package before it failed, so it skips what's already there.
       - name: Push to NuGet
-        run: dotnet nuget push "nupkgs/*.nupkg" -k ${{ steps.login.outputs.NUGET_API_KEY }} -s https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then args+=(--skip-duplicate); fi
+          dotnet nuget push "nupkgs/*.nupkg" -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json "${args[@]}"

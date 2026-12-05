@@ -34,7 +34,7 @@ output without a restart. WebAssembly and MAUI read their settings once, at star
 | `Output` | `Both` | Where renders go: `Console` (through `ILogger`), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once. |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
 | `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
-| `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, renders the component asks for itself (events, `StateHasChanged`) are never called avoidable. |
+| `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, renders the component asks for itself (events, `StateHasChanged`) are "can't tell" whenever it has a field that could have changed. |
 | `AutoTrackSimpleTypes` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple types by value, everything else by reference. Despite the name, it isn't only simple types. With it off, only `[TrackState]` members are compared. |
 | `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase`. |
 | `MaxTrackedFieldsPerComponent` | `50` | The most fields compared per component. `[TrackState]` members go first. Fields past the limit aren't compared, so they make the component's own renders "can't tell". |
@@ -61,12 +61,14 @@ list and an exclude list, the exclusion wins.
 ### Settings that can't mean anything
 
 A negative `MaxTrackedFieldsPerComponent` or `MaxParameterChangesToLog`, a `FrequentRerenderThreshold` below zero or
-not a number, and an `OpenTelemetrySpans` value that doesn't exist are all errors. A Server app with one of them stops
-at startup and tells you which. In WebAssembly and MAUI, tracking switches off and logs why. If a reload brings one
+not a number, and an `OpenTelemetrySpans`, `Verbosity` or `Output` value that doesn't exist are all errors. A Server
+app with one of them stops at startup and tells you which. In WebAssembly and MAUI, tracking switches off and logs
+why. If a reload brings one
 in, the previous settings stay put.
 
-Settings that are allowed but probably not what you meant get one warning at startup: `Output` set to `None` while
-tracking is on, and `EnableStateTracking` off.
+Settings that are allowed but probably not what you meant get one warning at startup: tracking on with nothing
+written anywhere (`Output` set to `None`, say), `OpenTelemetry` output with `EnableOtelMetrics` off and
+`OpenTelemetrySpans` set to `None`, and `EnableStateTracking` off.
 
 3.x settings still load, but most of them don't do anything anymore. The
 [migration guide](migrating-to-v4.md#settings-that-do-nothing) lists them.

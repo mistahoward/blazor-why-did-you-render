@@ -67,6 +67,34 @@ public partial class MigrationGuideTests
 		);
 	}
 
+	/// <summary>
+	/// The links are baked into each binary for good, and 5.0 removes the guide from main, so each binary links to the
+	/// guide as of its own release tag (publish.yml builds <c>v4.0.0-rc.1</c> as version <c>4.0.0-rc.1</c>). The anchors
+	/// are checked against the local file by the tests above, not by following these links. A local <c>-dev</c> build
+	/// has no tag, so it links to main.
+	/// </summary>
+	[Fact]
+	public void Obsolete_messages_link_to_the_guide_at_their_own_release_tag()
+	{
+		var mainPackage = typeof(TrackedComponentBase).Assembly;
+		var aspirePackage = typeof(WhyDidYouRenderTelemetryExtensions).Assembly;
+		Assert.Equal(global::Blazor.WhyDidYouRender.GuideRef.Name, GuideRefFor(mainPackage));
+		Assert.Equal(global::Blazor.WhyDidYouRender.Aspire.GuideRef.Name, GuideRefFor(aspirePackage));
+
+		Assert.All(
+			ObsoleteMembers(),
+			member =>
+			{
+				var package = (member.Member as Type ?? member.Member.DeclaringType!).Assembly;
+				var guideAtTag =
+					$"https://github.com/mistahoward/blazor-why-did-you-render/blob/{GuideRefFor(package)}/docs/migrating-to-v4.md#";
+
+				Assert.Contains(guideAtTag, member.Attribute.Message);
+				Assert.StartsWith(guideAtTag, member.Attribute.UrlFormat);
+			}
+		);
+	}
+
 	[Fact]
 	public void The_migration_guide_shows_how_to_silence_WDYR001()
 	{
@@ -154,6 +182,17 @@ public partial class MigrationGuideTests
 				yield return ($"{type.Name}.{member.Name}", nameInGuide, member, onMember);
 			}
 		}
+	}
+
+	/// <summary>
+	/// The git ref a package's links should use: <c>v</c> and the version it was built as (without the commit hash the
+	/// SDK appends after <c>+</c>), or main for a <c>-dev</c> build.
+	/// </summary>
+	private static string GuideRefFor(Assembly package)
+	{
+		var version = package.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+		Assert.NotEmpty(version);
+		return version.EndsWith("-dev", StringComparison.Ordinal) ? "main" : $"v{version}";
 	}
 
 	private static HashSet<string> ReadGuideSectionAnchors() =>

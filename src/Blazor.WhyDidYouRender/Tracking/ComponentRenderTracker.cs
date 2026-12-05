@@ -163,7 +163,14 @@ public sealed class ComponentRenderTracker
 	/// </summary>
 	public void OnStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
 
-	private void RecordStateHasChanged(bool isIntentional)
+	/// <summary>
+	/// <see cref="OnStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
+	/// connected tracker: only then may <see cref="AfterStateHasChangedIntentionally"/> follow.
+	/// </summary>
+	internal bool MarkStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
+
+	/// <returns>Whether the request was recorded on the renderer's thread of a connected tracker.</returns>
+	private bool RecordStateHasChanged(bool isIntentional)
 	{
 		Dispatcher? dispatcher = null;
 		var isConnected = Volatile.Read(ref _context) is not null;
@@ -171,7 +178,7 @@ public sealed class ComponentRenderTracker
 		if (isOffRendererThread)
 		{
 			WarnAboutRendererThread(dispatcher);
-			return;
+			return false;
 		}
 
 		if (isIntentional)
@@ -179,11 +186,13 @@ public sealed class ComponentRenderTracker
 		Interlocked.Increment(ref _stateHasChangedCalls);
 		if (isConnected && _invokeAsyncDepth > 0)
 			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
+		return isConnected;
 	}
 
 	/// <summary>
-	/// Called right after <c>StateHasChanged</c> for an intentional request. If no render ran and none is queued,
-	/// <c>ShouldRender</c> said no, so the mark is dropped instead of landing on some later, unrelated render.
+	/// Called right after <c>StateHasChanged</c> for an intentional request, on the renderer's thread only (it reads
+	/// Blazor's own field). If no render ran and none is queued, <c>ShouldRender</c> said no, so the mark is dropped
+	/// instead of landing on some later, unrelated render.
 	/// </summary>
 	internal void AfterStateHasChangedIntentionally()
 	{

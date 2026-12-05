@@ -107,9 +107,10 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// </remarks>
 	protected void StateHasChangedIntentionally()
 	{
-		_tracker.OnStateHasChangedIntentionally();
+		var isMarkedOnRendererThread = _tracker.MarkStateHasChangedIntentionally();
 		base.StateHasChanged();
-		_tracker.AfterStateHasChangedIntentionally();
+		if (isMarkedOnRendererThread)
+			_tracker.AfterStateHasChangedIntentionally();
 	}
 
 	private async Task RenderWhenHandlerCompletesAsync(Task task, EventCallbackWorkItem callback, object? arg)

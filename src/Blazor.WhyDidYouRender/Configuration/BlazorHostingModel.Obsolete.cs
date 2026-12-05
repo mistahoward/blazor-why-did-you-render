@@ -4,7 +4,7 @@ namespace Blazor.WhyDidYouRender.Configuration;
 /// The Blazor hosting models. Only used by 3.x settings that do nothing in 4.0, because tracking works the same on
 /// every hosting model. Removed in 5.0.
 /// </summary>
-[Obsolete(ObsoleteMessages.TypeOfRemovedSetting)]
+[Obsolete(ObsoleteMessages.TypeOfRemovedSetting, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 public enum BlazorHostingModel
 {
 	/// <summary>

@@ -8,6 +8,15 @@ internal static class ObsoleteMessages
 {
 	public const string MigrationGuide = "https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/migrating-to-v4.md";
 
+	/// <summary>
+	/// The one diagnostic id every shim in both packages warns under, so an app can silence only these warnings. Users
+	/// put it in their project files: it can never change once 4.0.0 ships.
+	/// </summary>
+	public const string DiagnosticId = "WDYR001";
+
+	/// <summary>Where the IDE's link for <see cref="DiagnosticId"/> goes: the guide's section on silencing it.</summary>
+	public const string UrlFormat = MigrationGuide + "#wdyr001-silencing-the-3x-warnings";
+
 	public const string InitializeCalls =
 		"AddWhyDidYouRender sets everything up in 4.0, so this call does nothing. Remove it. See "
 		+ MigrationGuide

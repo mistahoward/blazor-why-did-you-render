@@ -35,7 +35,7 @@ public enum TrackingOutput
 	/// Still works in 4.0, as a second name for <see cref="Console"/>: render logs go through <c>ILogger</c>, so they
 	/// reach whatever logging the app has set up, Aspire's included.
 	/// </summary>
-	[Obsolete(ObsoleteMessages.SettingMoved)]
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	Logger = 4,
 
 	/// <summary>

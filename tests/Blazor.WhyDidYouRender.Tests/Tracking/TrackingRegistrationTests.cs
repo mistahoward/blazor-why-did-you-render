@@ -424,6 +424,96 @@ public class OptionsHolderTests
 		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Message.Contains("kept the previous settings"));
 	}
 
+	[Fact]
+	public void A_reload_with_the_same_values_keeps_the_snapshot_and_logs_nothing_again()
+	{
+		var (holder, logs, monitor) = CreateHolder(
+			new WhyDidYouRenderConfig { Output = TrackingOutput.None, ExcludeComponents = ["Grid*"] }
+		);
+		var before = holder.Current;
+		var logsBefore = logs.GetSnapshot().Count;
+
+		monitor.Change(new WhyDidYouRenderConfig { Output = TrackingOutput.None, ExcludeComponents = ["Grid*"] });
+
+		Assert.Same(before, holder.Current);
+		Assert.Equal(logsBefore, logs.GetSnapshot().Count);
+	}
+
+	[Fact]
+	public void A_reload_back_to_the_settings_in_use_after_an_invalid_one_keeps_the_snapshot()
+	{
+		var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose });
+		var before = holder.Current;
+
+		monitor.Change(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose, MaxTrackedFieldsPerComponent = -1 });
+		monitor.Change(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose });
+
+		Assert.Same(before, holder.Current);
+	}
+
+	[Fact]
+	public void A_reload_back_to_invalid_startup_settings_after_turning_tracking_off_says_they_are_invalid()
+	{
+		var invalid = () => new WhyDidYouRenderConfig { MaxTrackedFieldsPerComponent = -1 };
+		var (holder, logs, monitor) = CreateHolder(invalid());
+
+		monitor.Change(new WhyDidYouRenderConfig { Enabled = false, FrequentRerenderThreshold = -1 });
+		monitor.Change(invalid());
+
+		Assert.False(holder.Current.Enabled);
+		var reloadError = Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1201);
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", reloadError.Message);
+	}
+
+	[Fact]
+	public void A_reload_with_an_equal_list_keeps_the_snapshot()
+	{
+		var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig { IncludeNamespaces = ["App.Pages", "App.Shared"] });
+		var before = holder.Current;
+
+		monitor.Change(new WhyDidYouRenderConfig { IncludeNamespaces = ["App.Pages", "App.Shared"] });
+
+		Assert.Same(before, holder.Current);
+	}
+
+	[Fact]
+	public void A_reload_that_changes_any_setting_replaces_the_snapshot()
+	{
+		var settings = typeof(WhyDidYouRenderConfig).GetProperties().Where(p => p.CanWrite).ToList();
+		Assert.NotEmpty(settings);
+
+		Assert.All(
+			settings,
+			setting =>
+			{
+				var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig());
+				var before = holder.Current;
+				var changed = new WhyDidYouRenderConfig();
+				setting.SetValue(changed, DifferentValue(setting.PropertyType, setting.GetValue(changed)));
+
+				monitor.Change(changed);
+
+				Assert.True(!ReferenceEquals(before, holder.Current), $"Changing {setting.Name} kept the old snapshot.");
+			}
+		);
+	}
+
+	/// <summary>A valid value other than <paramref name="current"/>. A setting of a new type fails here until it's added.</summary>
+	private static object DifferentValue(Type type, object? current)
+	{
+		var enumType = Nullable.GetUnderlyingType(type) ?? type;
+		return type switch
+		{
+			_ when type == typeof(bool) => !(bool)current!,
+			_ when type == typeof(int) => (int)current! + 1,
+			_ when type == typeof(double) => (double)current! + 1,
+			_ when enumType.IsEnum => Enum.GetValues(enumType).Cast<object>().First(v => !v.Equals(current)),
+			_ when type == typeof(List<string>) => new List<string> { "Changed" },
+			_ when type == typeof(HashSet<string>) => new HashSet<string> { "Changed" },
+			_ => throw new InvalidOperationException($"No test value for a setting of type {type}."),
+		};
+	}
+
 	private static ServiceProvider HostedAppProvider(Action<WhyDidYouRenderConfig> configure)
 	{
 		var services = new ServiceCollection();

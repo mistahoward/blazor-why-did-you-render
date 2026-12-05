@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using Blazor.WhyDidYouRender.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,10 +15,16 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// </summary>
 internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 {
+	private static readonly PropertyInfo[] _settings = typeof(WhyDidYouRenderConfig).GetProperties(
+		BindingFlags.Public | BindingFlags.Instance
+	);
+
+	private readonly object _reloadLock = new();
 	private readonly ILogger _logger;
 	private readonly IHostEnvironment? _serverEnvironment;
 	private readonly IDisposable? _subscription;
 	private TrackingOptions _current;
+	private object?[] _lastInputs;
 	private int _hasLoggedBrowserConsoleHeldBack;
 
 	public WhyDidYouRenderOptionsHolder(
@@ -37,13 +45,52 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	{
 		_logger = loggerFactory.CreateLogger(LogCategories.Library);
 		_serverEnvironment = serverEnvironment;
-		_current = Build(monitor.CurrentValue, previous: null);
-		_subscription = monitor.OnChange(config => Volatile.Write(ref _current, Build(config, Volatile.Read(ref _current))));
+		_lastInputs = InputsOf(monitor.CurrentValue);
+		_current = Build(monitor.CurrentValue, isStartup: true) ?? TrackingOptions.Disabled;
+		_subscription = monitor.OnChange(Reload);
 	}
 
 	public TrackingOptions Current => Volatile.Read(ref _current);
 
 	public void Dispose() => _subscription?.Dispose();
+
+	/// <summary>
+	/// A bound section reloads when any key in the file changes, even one that isn't ours. Equal settings keep the same
+	/// snapshot, because a new one makes every component's next render a first render again.
+	/// </summary>
+	private void Reload(WhyDidYouRenderConfig config)
+	{
+		lock (_reloadLock)
+		{
+			var inputs = InputsOf(config);
+			if (AreEqual(inputs, _lastInputs))
+				return;
+			var options = Build(config, isStartup: false);
+			// Null: the reload was rejected, so the current snapshot and its inputs stay the ones to compare with.
+			if (options is null)
+				return;
+			_lastInputs = inputs;
+			Volatile.Write(ref _current, options);
+		}
+	}
+
+	/// <summary>
+	/// Every public setting, lists by their items, and the server's environment: all that <see cref="Build"/> reads.
+	/// Read by reflection, so a new setting can't be left out of the comparison.
+	/// </summary>
+	private object?[] InputsOf(WhyDidYouRenderConfig config) =>
+		[.. _settings.Select(setting => ItemsOrValue(setting.GetValue(config))), _serverEnvironment?.EnvironmentName];
+
+	private static object? ItemsOrValue(object? value) =>
+		value is IEnumerable items and not string ? items.Cast<object?>().ToArray() : value;
+
+	private static bool AreEqual(object?[] inputs, object?[] previous) =>
+		inputs.Length == previous.Length
+		&& inputs
+			.Zip(previous)
+			.All(pair =>
+				pair is (object?[] items, object?[] previousItems) ? items.SequenceEqual(previousItems) : Equals(pair.First, pair.Second)
+			);
 
 	/// <summary>
 	/// The environment of the ASP.NET Core host serving the app. <c>IHostEnvironment</c> alone can't tell a server from
@@ -70,7 +117,8 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 		}
 	}
 
-	private TrackingOptions Build(WhyDidYouRenderConfig config, TrackingOptions? previous)
+	/// <returns>The new snapshot, or null when a reload is invalid and the current snapshot stays.</returns>
+	private TrackingOptions? Build(WhyDidYouRenderConfig config, bool isStartup)
 	{
 		var validation = WhyDidYouRenderConfigValidator.Validate(config);
 		foreach (var warning in validation.Warnings)
@@ -97,13 +145,13 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 			return TrackingOptions.Disabled;
 		}
 
-		if (previous is null)
+		if (isStartup)
 		{
 			LogMessages.ConfigurationInvalidAtStartup(_logger, errors);
 			return TrackingOptions.Disabled;
 		}
 
 		LogMessages.ConfigurationInvalidOnReload(_logger, errors);
-		return previous;
+		return null;
 	}
 }

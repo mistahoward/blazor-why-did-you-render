@@ -24,7 +24,8 @@ builder.Services.AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouR
 ```
 
 On Server, settings read from configuration follow along when it reloads, so you can turn tracking off or change the
-output without a restart. WebAssembly and MAUI read their settings once, at startup.
+output without a restart. A reload that leaves WhyDidYouRender's settings as they were, because another key in the
+file changed, changes nothing. WebAssembly and MAUI read their settings once, at startup.
 
 ## Settings
 

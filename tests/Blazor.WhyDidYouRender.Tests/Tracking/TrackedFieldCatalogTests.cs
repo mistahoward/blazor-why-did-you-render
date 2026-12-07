@@ -254,8 +254,8 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
-		// Configuration can reload. Not IgnoredCart ([IgnoreState]), Logger, JS, Http, Services or Session.
-		Assert.Equal(["Cart", "Configuration"], plan.UnobservedServices.Order());
+		// Configuration can reload, and Services hands out any service. Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Session.
+		Assert.Equal(["Cart", "Configuration", "Services"], plan.UnobservedServices.Order());
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.InjectedService);
 	}
 

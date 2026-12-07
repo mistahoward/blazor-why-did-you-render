@@ -151,6 +151,107 @@ public class TrackerResilienceTests
 	}
 
 	[Fact]
+	public void A_parameter_whose_Equals_throws_makes_only_that_render_cannot_tell_and_names_it() =>
+		AssertOnlyThatRenderIsCannotTell<Plain>(nameof(PriceCard<Plain>.Price), (p, price) => p.Add(c => c.Price, price));
+
+	[Fact]
+	public void A_TrackState_parameter_whose_Equals_throws_is_compared_twice_and_reported_once() =>
+		AssertOnlyThatRenderIsCannotTell<Tracked>(nameof(PriceCard<Tracked>.TrackedPrice), (p, price) => p.Add(c => c.TrackedPrice, price));
+
+	[Fact]
+	public void A_collection_parameter_holding_an_item_whose_Equals_throws_is_cannot_tell() =>
+		AssertOnlyThatRenderIsCannotTell<Listed>(nameof(PriceCard<Listed>.Prices), (p, price) => p.Add(c => c.Prices, [price]));
+
+	[Fact]
+	public void A_captured_attribute_whose_Equals_throws_is_cannot_tell() =>
+		AssertOnlyThatRenderIsCannotTell<Captured>(
+			nameof(PriceCard<Captured>.Attributes),
+			(p, price) => p.AddUnmatched("data-price", price)
+		);
+
+	private static void AssertOnlyThatRenderIsCannotTell<TTest>(
+		string parameter,
+		Action<ComponentParameterCollectionBuilder<PriceCard<TTest>>, Money> pass
+	)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceCard<TTest>>(p => pass(p, new Money(0)));
+
+		for (var amount = 1; amount <= 2; amount++)
+		{
+			cut.Render(p => pass(p, new Money(amount)));
+			AssertCannotCompare(parameter, tracking.LastFor<PriceCard<TTest>>());
+		}
+
+		// Both values were read, so the next one has the last to compare with.
+		cut.Render(p => pass(p, new Money(2)));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceCard<TTest>>().Verdict);
+		AssertReportedOnce<PriceCard<TTest>>(tracking);
+	}
+
+	[Fact]
+	public void A_change_beside_a_parameter_or_attribute_whose_Equals_throws_is_still_necessary()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceCard<Beside>>(p => Pass(p, new Money(0), "old", "same"));
+
+		cut.Render(p => Pass(p, new Money(1), "new", "same"));
+		AssertOnlyChanged(nameof(PriceCard<Beside>.Title));
+
+		cut.Render(p => Pass(p, new Money(2), "new", "other"));
+		AssertOnlyChanged(nameof(PriceCard<Beside>.Attributes));
+
+		static void Pass(ComponentParameterCollectionBuilder<PriceCard<Beside>> parameters, Money price, string title, string cssClass) =>
+			parameters.Add(c => c.Price, price).Add(c => c.Title, title).AddUnmatched("data-price", price).AddUnmatched("class", cssClass);
+
+		void AssertOnlyChanged(string name)
+		{
+			var render = tracking.LastFor<PriceCard<Beside>>();
+			Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+			Assert.Equal(name, Assert.Single(render.Triggers.Parameters, p => p.Kind == ParameterChangeKind.Changed).Name);
+		}
+	}
+
+	[Fact]
+	public void A_collection_parameter_that_changes_mid_copy_is_cannot_tell_until_there_is_a_copy_to_compare_with()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var items = new ItemsChangedMidCopy();
+		var cut = bunit.Render<ItemLabel>(p => p.Add(c => c.Items, items));
+
+		items.AddDuringNextCopy = 3;
+		for (var i = 0; i < 2; i++)
+		{
+			cut.Render(p => p.Add(c => c.Items, items));
+			AssertCannotCompare(nameof(ItemLabel.Items), tracking.LastFor<ItemLabel>());
+		}
+
+		cut.Render(p => p.Add(c => c.Items, items));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<ItemLabel>().Verdict);
+		Assert.Single(tracking.Failures);
+	}
+
+	[Fact]
+	public void A_parameter_whose_getter_throws_makes_only_that_render_cannot_tell()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<LateLabel>(p => p.Add(c => c.Title, "a"));
+
+		cut.Instance.IsReady = false;
+		cut.Render(p => p.Add(c => c.Title, "a"));
+		AssertCannotCompare(nameof(LateLabel.Title), tracking.LastFor<LateLabel>());
+
+		cut.Instance.IsReady = true;
+		cut.Render(p => p.Add(c => c.Title, "a"));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<LateLabel>().Verdict);
+		Assert.Single(tracking.Failures);
+	}
+
+	[Fact]
 	public void A_component_created_with_new_and_never_injected_renders_untracked()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
@@ -165,6 +266,13 @@ public class TrackerResilienceTests
 	{
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
 		Assert.Equal([name], render.UnobservedFields);
+		Assert.Empty(render.StateChanges);
+	}
+
+	private static void AssertCannotCompare(string parameter, RenderEvent render)
+	{
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		Assert.Equal(parameter, Assert.Single(render.Triggers.Parameters, p => p.Kind == ParameterChangeKind.CannotCompare).Name);
 		Assert.Empty(render.StateChanges);
 	}
 
@@ -201,6 +309,59 @@ public class TrackerResilienceTests
 	{
 		[Parameter]
 		public Money? Price { get; set; }
+	}
+
+	/// <summary>A failure is reported once per component type, so each test that counts them uses its own.</summary>
+	private sealed class PriceCard<TTest> : TrackedComponentBase
+	{
+		[Parameter]
+		public Money? Price { get; set; }
+
+		[Parameter, TrackState]
+		public Money? TrackedPrice { get; set; }
+
+		[Parameter, TrackState(TrackCollectionContents = true)]
+		public List<Money>? Prices { get; set; }
+
+		[Parameter]
+		public string? Title { get; set; }
+
+		[Parameter(CaptureUnmatchedValues = true)]
+		public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+	}
+
+	private sealed class Plain;
+
+	private sealed class Tracked;
+
+	private sealed class Listed;
+
+	private sealed class Captured;
+
+	private sealed class Beside;
+
+	private sealed class ItemLabel : TrackedComponentBase
+	{
+		[Parameter, TrackState(TrackCollectionContents = true)]
+		public ItemsChangedMidCopy? Items { get; set; }
+	}
+
+	private class Label : TrackedComponentBase
+	{
+		[Parameter]
+		public virtual string? Title { get; set; }
+	}
+
+	private sealed class LateLabel : Label
+	{
+		[IgnoreState]
+		public bool IsReady { get; set; } = true;
+
+		public override string? Title
+		{
+			get => IsReady ? base.Title : throw new InvalidOperationException("not ready");
+			set => base.Title = value;
+		}
 	}
 
 	/// <summary>Draws a component it created itself, so Blazor never injects that component's services.</summary>

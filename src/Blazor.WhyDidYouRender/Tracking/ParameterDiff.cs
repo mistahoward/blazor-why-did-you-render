@@ -12,6 +12,9 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// </summary>
 internal static class ParameterDiff
 {
+	/// <summary>Stands in for a collection parameter's copy when there isn't one, so the next call knows it has nothing to compare with.</summary>
+	private static readonly object _notCopied = new();
+
 	/// <param name="component">The component, still holding its previous parameter values.</param>
 	/// <param name="catalog">The component type's catalog.</param>
 	/// <param name="parameters">The incoming parameters.</param>
@@ -19,6 +22,10 @@ internal static class ParameterDiff
 	/// <param name="unmatchedValues">The unmatched values from this call, to keep for the next one.</param>
 	/// <param name="previousCollectionSnapshots">Element copies of <c>[TrackState(TrackCollectionContents = true)]</c> parameters from the last call.</param>
 	/// <param name="collectionSnapshots">This call's element copies, to keep for the next one.</param>
+	/// <param name="failure">
+	/// The first exception from the component's own code (a value's <c>Equals</c>, a getter, a collection), if any. The
+	/// parameter it came from can't be compared this time, and the rest still are.
+	/// </param>
 	public static List<ParameterChange> Compute(
 		object component,
 		TrackedFieldCatalog catalog,
@@ -26,19 +33,34 @@ internal static class ParameterDiff
 		IReadOnlyDictionary<string, object?>? previousUnmatchedValues,
 		out Dictionary<string, object?>? unmatchedValues,
 		IReadOnlyDictionary<string, object?>? previousCollectionSnapshots,
-		out Dictionary<string, object?>? collectionSnapshots
+		out Dictionary<string, object?>? collectionSnapshots,
+		out Exception? failure
 	)
 	{
 		var changes = new List<ParameterChange>();
 		unmatchedValues = null;
 		collectionSnapshots = null;
+		failure = null;
 
 		foreach (var parameter in parameters)
 		{
 			if (catalog.TryGetParameter(parameter.Name, out var member))
 			{
-				var previous = member.Read(component);
-				var kind = Classify(member, previous, parameter.Value, previousCollectionSnapshots, ref collectionSnapshots);
+				object? previous = null;
+				ParameterChangeKind kind;
+				try
+				{
+					previous = member.Read(component);
+					kind = Classify(member, previous, parameter.Value, previousCollectionSnapshots, ref collectionSnapshots);
+				}
+				catch (Exception exception)
+				{
+					failure ??= exception;
+					kind = ParameterChangeKind.CannotCompare;
+					// A copy that was made is still there for the next call; only comparing it failed.
+					(collectionSnapshots ??= new(StringComparer.OrdinalIgnoreCase)).TryAdd(member.Name, _notCopied);
+				}
+
 				changes.Add(new(member.Name, previous, parameter.Value, kind, parameter.Cascading));
 			}
 			else if (catalog.UnmatchedValuesParameter is not null)
@@ -58,11 +80,14 @@ internal static class ParameterDiff
 			// Blazor builds a new dictionary for these on every call, so compare their contents, not the dictionary.
 			var current = (IReadOnlyDictionary<string, object?>?)unmatchedValues ?? new Dictionary<string, object?>();
 			var previous = previousUnmatchedValues ?? new Dictionary<string, object?>();
-			changes.Add(new(unmatched.Name, previous, current, ClassifyUnmatchedValues(previous, current), false));
+			changes.Add(new(unmatched.Name, previous, current, ClassifyUnmatchedValues(previous, current, ref failure), false));
 		}
 
 		return changes;
 	}
+
+	/// <summary>Forgets every type, after Hot Reload changed some.</summary>
+	public static void ClearCache() => EventCallbackFields.ClearCache();
 
 	private static ParameterChangeKind Classify(
 		ParameterMember member,
@@ -79,6 +104,8 @@ internal static class ParameterDiff
 			(collectionSnapshots ??= new(StringComparer.OrdinalIgnoreCase))[member.Name] = snapshot;
 			object? previousSnapshot = null;
 			var hasPrevious = previousCollectionSnapshots?.TryGetValue(member.Name, out previousSnapshot) == true;
+			if (ReferenceEquals(previousSnapshot, _notCopied))
+				return ParameterChangeKind.CannotCompare;
 			if (!hasPrevious || !ValueComparer.AreEqual(previousSnapshot, snapshot, ComparisonMode.Collection))
 				return ParameterChangeKind.Changed;
 
@@ -169,7 +196,9 @@ internal static class ParameterDiff
 	/// <summary>EventCallback's internal <c>Delegate</c> and <c>Receiver</c> fields, looked up once per callback type.</summary>
 	private sealed class EventCallbackFields(FieldInfo @delegate, FieldInfo receiver)
 	{
-		private static readonly ConditionalWeakTable<Type, EventCallbackFields?> _byType = new();
+		private static ConditionalWeakTable<Type, EventCallbackFields?> _byType = new();
+
+		public static void ClearCache() => Interlocked.Exchange(ref _byType, new());
 
 		public FieldInfo Delegate { get; } = @delegate;
 
@@ -194,7 +223,8 @@ internal static class ParameterDiff
 	/// </summary>
 	private static ParameterChangeKind ClassifyUnmatchedValues(
 		IReadOnlyDictionary<string, object?> previous,
-		IReadOnlyDictionary<string, object?> current
+		IReadOnlyDictionary<string, object?> current,
+		ref Exception? failure
 	)
 	{
 		if (previous.Count != current.Count)
@@ -206,7 +236,17 @@ internal static class ParameterDiff
 			if (!previous.TryGetValue(name, out var previousValue))
 				return ParameterChangeKind.Changed;
 
-			var valueKind = ClassifyValue(previousValue, value, ComparisonMode.Value);
+			ParameterChangeKind valueKind;
+			try
+			{
+				valueKind = ClassifyValue(previousValue, value, ComparisonMode.Value);
+			}
+			catch (Exception exception)
+			{
+				failure ??= exception;
+				valueKind = ParameterChangeKind.CannotCompare;
+			}
+
 			if (valueKind == ParameterChangeKind.Changed)
 				return ParameterChangeKind.Changed;
 			if (Strength(valueKind) > Strength(kind))

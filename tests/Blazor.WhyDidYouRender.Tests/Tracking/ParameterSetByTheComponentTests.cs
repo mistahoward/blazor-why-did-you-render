@@ -67,6 +67,22 @@ public class ParameterSetByTheComponentTests
 	}
 
 	[Fact]
+	public void A_record_its_Equals_calls_equal_is_still_set_by_the_component_when_it_holds_something_else()
+	{
+		using var child = new TrackedChild<Child>(c => c.Person = new(1, "Ada"));
+		child.Assign(c => c.Person = new(1, "Grace"));
+
+		var render = child.Pass(nameof(Child.Person), new Person(1, "Grace"));
+
+		Assert.Equal(ParameterChangeKind.EqualValue, KindOf(render, nameof(Child.Person)));
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		var change = Assert.Single(render.StateChanges);
+		Assert.Equal((nameof(Child.Person), true), (change.Name, change.IsParameter));
+		// By name: the two are equal as far as their own Equals goes.
+		Assert.Equal(("Ada", "Grace"), (((Person)change.Previous!).Name, ((Person)change.Current!).Name));
+	}
+
+	[Fact]
 	public void A_change_the_parent_rejects_is_a_parameter_change()
 	{
 		// Parameters are compared with what the component had, and it had its own new value.
@@ -163,6 +179,13 @@ public class ParameterSetByTheComponentTests
 
 	internal sealed record Range(int Start, int End);
 
+	private sealed record Person(int Id, string Name)
+	{
+		public bool Equals(Person? other) => other?.Id == Id;
+
+		public override int GetHashCode() => Id;
+	}
+
 	/// <summary>A rendered <see cref="Child"/> whose parameters the test sets as the component or passes as the parent.</summary>
 	private sealed class TrackedChild<TChild> : IDisposable
 		where TChild : Child
@@ -206,6 +229,9 @@ public class ParameterSetByTheComponentTests
 	{
 		[Parameter]
 		public Range? Range { get; set; }
+
+		[Parameter]
+		public Person? Person { get; set; }
 
 		[Parameter, TrackState(MaxComparisonDepth = 0)]
 		public Range? ByReference { get; set; }

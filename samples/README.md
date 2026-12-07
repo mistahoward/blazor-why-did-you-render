@@ -37,6 +37,9 @@ It needs the MAUI workload, installed once from an elevated prompt. Chocolatey h
 sudo dotnet workload install maui
 ```
 
+Run it from the repository root, so it installs for the 10.0.1xx SDK that `global.json` picks; if you installed MAUI for
+a newer SDK band, run it again.
+
 `ILogger` output goes to Visual Studio's Output window when you run it under the debugger. The browser console output
 is in the WebView's own developer tools: press F12 in the app's window.
 

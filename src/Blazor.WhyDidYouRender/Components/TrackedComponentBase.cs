@@ -8,10 +8,11 @@ namespace Blazor.WhyDidYouRender.Components;
 /// what changed, and whether it could have been skipped. Inherit from it instead of <see cref="ComponentBase"/>.
 /// </summary>
 /// <remarks>
-/// Tracking hooks Blazor where derived code can't bypass it (the render delegate,
+/// Tracking hooks Blazor below the methods components usually override (the render delegate,
 /// <see cref="IComponent.SetParametersAsync"/> and <see cref="IHandleEvent"/>), so overrides don't have to call
-/// base methods. Components that already inherit from another base class can host a
-/// <see cref="ComponentRenderTracker"/> themselves instead.
+/// base methods. A derived class that re-implements <see cref="IComponent"/> or <see cref="IHandleEvent"/> itself
+/// takes those hooks over, and what it does there goes untracked. Components that already inherit from another
+/// base class can host a <see cref="ComponentRenderTracker"/> themselves instead.
 /// </remarks>
 public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleEvent
 {
@@ -65,8 +66,9 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// <returns>The task <see cref="ComponentBase.InvokeAsync(Action)"/> returns.</returns>
 	protected new Task InvokeAsync(Action workItem)
 	{
-		if (!_tracker.IsConnected)
-			return base.InvokeAsync(workItem);
+		// Null goes straight to ComponentBase, so it fails exactly as it does on each Blazor version.
+		if (workItem is null || !_tracker.IsConnected)
+			return base.InvokeAsync(workItem!);
 
 		return base.InvokeAsync(() =>
 			_tracker.RunInvokeAsyncWork(() =>
@@ -87,8 +89,8 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// <returns>The task <see cref="ComponentBase.InvokeAsync(Func{Task})"/> returns.</returns>
 	protected new Task InvokeAsync(Func<Task> workItem)
 	{
-		if (!_tracker.IsConnected)
-			return base.InvokeAsync(workItem);
+		if (workItem is null || !_tracker.IsConnected)
+			return base.InvokeAsync(workItem!);
 
 		return base.InvokeAsync(() => _tracker.RunInvokeAsyncWork(workItem));
 	}
@@ -105,9 +107,10 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// </remarks>
 	protected void StateHasChangedIntentionally()
 	{
-		_tracker.OnStateHasChangedIntentionally();
+		var isMarkedOnRendererThread = _tracker.MarkStateHasChangedIntentionally();
 		base.StateHasChanged();
-		_tracker.AfterStateHasChangedIntentionally();
+		if (isMarkedOnRendererThread)
+			_tracker.AfterStateHasChangedIntentionally();
 	}
 
 	private async Task RenderWhenHandlerCompletesAsync(Task task, EventCallbackWorkItem callback, object? arg)

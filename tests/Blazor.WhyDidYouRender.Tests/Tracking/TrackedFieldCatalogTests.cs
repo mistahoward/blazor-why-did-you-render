@@ -87,7 +87,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_tracks_simple_types_by_value_and_everything_else_by_reference()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default);
 
 		Assert.Equal(ComparisonMode.Value, ModeOf(plan, "_count"));
 		Assert.Equal(ComparisonMode.Reference, ModeOf(plan, "_items"));
@@ -96,7 +96,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_skips_readonly_fields_unless_they_are_explicitly_tracked()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default);
 		var names = plan.Members.Select(m => m.DisplayName).ToList();
 
 		Assert.DoesNotContain("_neverReassigned", names);
@@ -106,7 +106,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_honors_IgnoreState_and_TrackState_modes()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default);
 
 		Assert.DoesNotContain(plan.Members, m => m.DisplayName == "_ignored");
 		Assert.Equal(ComparisonMode.Value, ModeOf(plan, "_model"));
@@ -116,7 +116,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_tracks_a_computed_property_marked_TrackState_through_its_getter()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default);
 
 		var member = Assert.Single(plan.Members, m => m.DisplayName == nameof(StatefulComponent.Summary));
 		Assert.Null(member.Field);
@@ -126,7 +126,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_keeps_only_explicitly_tracked_members_when_auto_tracking_is_off()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { AutoTrackFields = false });
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default with { AutoTrackFields = false });
 
 		var state = plan.Members.Where(m => m.Kind == MemberKind.State).ToList();
 		Assert.All(state, m => Assert.NotNull(m.Track));
@@ -136,17 +136,19 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_tracks_no_state_when_state_tracking_is_off_or_the_component_opts_out()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { EnableStateTracking = false });
+		var plan = TrackedFieldCatalog
+			.For(typeof(StatefulComponent))
+			.GetPlan(TestTrackingOptions.Default with { EnableStateTracking = false });
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.State);
 		Assert.Contains("_count", plan.UnobservedFields);
-		Assert.True(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(new TrackingOptions()).IsEmpty);
-		Assert.True(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(new TrackingOptions()).IsEmpty);
+		Assert.True(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(TestTrackingOptions.Default).IsEmpty);
+		Assert.True(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(TestTrackingOptions.Default).IsEmpty);
 	}
 
 	[Fact]
 	public void Plan_tracks_no_state_for_components_the_state_filter_excludes()
 	{
-		var options = new TrackingOptions
+		var options = TestTrackingOptions.Default with
 		{
 			StateTrackedComponents = new ComponentFilter(null, [nameof(StatefulComponent)], namePatternsMatchFullNames: true),
 		};
@@ -157,7 +159,9 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_skips_inherited_fields_when_told_to()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(DerivedComponent)).GetPlan(new TrackingOptions { TrackInheritedFields = false });
+		var plan = TrackedFieldCatalog
+			.For(typeof(DerivedComponent))
+			.GetPlan(TestTrackingOptions.Default with { TrackInheritedFields = false });
 
 		Assert.DoesNotContain(plan.Members, m => m.InheritanceDepth > 0);
 	}
@@ -165,7 +169,9 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_caps_tracked_members_and_keeps_explicit_ones_first()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { MaxTrackedFieldsPerComponent = 4 });
+		var plan = TrackedFieldCatalog
+			.For(typeof(StatefulComponent))
+			.GetPlan(TestTrackingOptions.Default with { MaxTrackedFieldsPerComponent = 4 });
 
 		var state = plan.Members.Where(m => m.Kind == MemberKind.State).ToList();
 		Assert.Equal(4, state.Count);
@@ -177,7 +183,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_lists_mutable_members_it_can_only_compare_by_reference_as_unobserved()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default);
 
 		// Mutable and compared by reference (or [TrackState] by value, which can't see changes in place).
 		Assert.Contains("_items", plan.UnobservedFields);
@@ -192,7 +198,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_watches_parameters_and_lists_the_ones_it_cannot_see_inside()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
 		var watched = plan.Members.Where(m => m.Kind == MemberKind.Parameter).Select(m => m.DisplayName);
 		Assert.Equal(["Basket", "Label", "Position"], watched.Order());
@@ -204,7 +210,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_lists_injected_services_it_cannot_see_inside_but_not_ones_that_never_hold_render_state()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
 		// Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Services.
 		Assert.Equal(["Cart"], plan.UnobservedServices);
@@ -216,7 +222,7 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog
 			.For(typeof(ParameterAndServiceComponent))
-			.GetPlan(new TrackingOptions { TrackParameterChanges = false });
+			.GetPlan(TestTrackingOptions.Default with { TrackParameterChanges = false });
 
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.Parameter);
 		Assert.Equal(["Basket", "Label", "Position"], plan.UnobservedFields.Order());
@@ -225,7 +231,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Finds_services_captured_from_a_primary_constructor()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(ConstructorInjectedComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(ConstructorInjectedComponent)).GetPlan(TestTrackingOptions.Default);
 
 		Assert.Equal(["cart"], plan.UnobservedFields);
 	}
@@ -233,7 +239,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Plan_counts_members_left_out_by_options_as_unobserved()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(new TrackingOptions { AutoTrackFields = false });
+		var plan = TrackedFieldCatalog.For(typeof(StatefulComponent)).GetPlan(TestTrackingOptions.Default with { AutoTrackFields = false });
 
 		Assert.Contains("_count", plan.UnobservedFields);
 	}
@@ -241,7 +247,7 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void A_plan_for_a_component_with_no_state_is_empty_and_fully_observed()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(FailureReportingComponent)).GetPlan(new TrackingOptions());
+		var plan = TrackedFieldCatalog.For(typeof(FailureReportingComponent)).GetPlan(TestTrackingOptions.Default);
 
 		Assert.True(plan.IsEmpty);
 		Assert.Empty(plan.UnobservedFields);
@@ -251,10 +257,10 @@ public class TrackedFieldCatalogTests
 	public void Plan_is_cached_per_options_snapshot()
 	{
 		var catalog = TrackedFieldCatalog.For(typeof(StatefulComponent));
-		var options = new TrackingOptions();
+		var options = TestTrackingOptions.Default;
 
 		Assert.Same(catalog.GetPlan(options), catalog.GetPlan(options));
-		Assert.NotSame(catalog.GetPlan(options), catalog.GetPlan(new TrackingOptions()));
+		Assert.NotSame(catalog.GetPlan(options), catalog.GetPlan(TestTrackingOptions.Default with { }));
 	}
 
 	[Fact]

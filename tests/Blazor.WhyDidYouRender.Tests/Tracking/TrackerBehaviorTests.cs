@@ -90,14 +90,14 @@ public class TrackerBehaviorTests
 	[Fact]
 	public void Disabled_tracking_publishes_nothing_and_re_enabling_starts_a_new_baseline()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
 		using var _ = bunit;
 		var cut = bunit.Render<NoBaseCalls>();
 
 		cut.Find("button").Click();
 		Assert.Empty(tracking.EventsFor<NoBaseCalls>());
 
-		tracking.Options = new TrackingOptions();
+		tracking.Options = TestTrackingOptions.Default;
 		cut.Find("button").Click();
 
 		var render = Assert.Single(tracking.EventsFor<NoBaseCalls>());
@@ -107,7 +107,7 @@ public class TrackerBehaviorTests
 	[Fact]
 	public void Components_the_filter_excludes_are_not_tracked()
 	{
-		var options = new TrackingOptions { Components = new ComponentFilter(null, [nameof(NoBaseCalls)]) };
+		var options = TestTrackingOptions.Default with { Components = new ComponentFilter(null, [nameof(NoBaseCalls)]) };
 		var (bunit, tracking) = RecordingTrackingContext.Create(options);
 		using var _ = bunit;
 
@@ -153,7 +153,7 @@ public class TrackerBehaviorTests
 	[Fact]
 	public void Rapid_renders_are_marked_frequent()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { FrequentRenderThreshold = 2 });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { FrequentRenderThreshold = 2 });
 		using var _ = bunit;
 		var cut = bunit.Render<NoBaseCalls>();
 
@@ -174,7 +174,7 @@ public class TrackerBehaviorTests
 			withTiming.Render<NoBaseCalls>();
 		Assert.NotNull(timed.LastFor<NoBaseCalls>().Duration);
 
-		var (withoutTiming, untimed) = RecordingTrackingContext.Create(new TrackingOptions { TrackRenderDuration = false });
+		var (withoutTiming, untimed) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { TrackRenderDuration = false });
 		using (withoutTiming)
 			withoutTiming.Render<NoBaseCalls>();
 		Assert.Null(untimed.LastFor<NoBaseCalls>().Duration);
@@ -213,7 +213,7 @@ public class TrackerBehaviorTests
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static WeakReference RenderAndDispose(bool trackingEnabled)
 	{
-		var (bunit, _) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = trackingEnabled });
+		var (bunit, _) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = trackingEnabled });
 		var cut = bunit.Render<NoBaseCalls>();
 		cut.Find("button").Click();
 		var reference = new WeakReference(cut.Instance);

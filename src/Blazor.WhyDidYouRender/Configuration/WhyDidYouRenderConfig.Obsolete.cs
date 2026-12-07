@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Blazor.WhyDidYouRender.Tracking;
 
 namespace Blazor.WhyDidYouRender.Configuration;
@@ -7,7 +8,7 @@ namespace Blazor.WhyDidYouRender.Configuration;
 public partial class WhyDidYouRenderConfig
 {
 	/// <summary>Still works in 4.0: <c>true</c> adds <see cref="TrackingOutput.OpenTelemetry"/> to <see cref="Output"/>.</summary>
-	[Obsolete(ObsoleteMessages.SettingMoved)]
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public bool EnableOpenTelemetry { get; set; }
 
 	/// <summary>
@@ -15,127 +16,154 @@ public partial class WhyDidYouRenderConfig
 	/// <see cref="OpenTelemetrySpans"/> = <see cref="TelemetrySpans.All"/> does. <see cref="OpenTelemetrySpans"/> wins
 	/// when both are set. Defaults to <c>false</c>, because spans are opt-in in 4.0.
 	/// </summary>
-	[Obsolete(ObsoleteMessages.SettingMoved)]
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public bool EnableOtelTraces { get; set; }
 
 	/// <summary>Does nothing in 4.0: render logs always go through <c>ILogger</c> when <see cref="Output"/> includes it.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool EnableOtelLogs { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: every render shows its session id.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool IncludeSessionInfo { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: every render is reported once, with its verdict.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogOnlyWhenParametersChange { get; set; }
 
 	/// <summary>Does nothing in 4.0: the browser console always colors each render by its verdict.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool HighlightUnnecessaryRerenders { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: <see cref="Verbosity"/> decides how much each render shows.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogStateChanges { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: <see cref="Verbosity"/> decides how much each render shows.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogDetailedStateChanges { get; set; }
 
 	/// <summary>Does nothing in 4.0: values are compared one level deep.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxStateComparisonDepth { get; set; } = 3;
 
 	/// <summary>Does nothing in 4.0: use <c>[TrackState(TrackCollectionContents = true)]</c> on each collection field.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool EnableCollectionContentTracking { get; set; }
 
 	/// <summary>Does nothing in 4.0: each component keeps its own state, which goes when the component does.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int StateSnapshotCleanupIntervalMinutes { get; set; } = 10;
 
 	/// <summary>Does nothing in 4.0: each component keeps its own state, which goes when the component does.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxStateSnapshotAgeMinutes { get; set; } = 30;
 
 	/// <summary>Does nothing in 4.0: there's no limit, because each component keeps its own state.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxTrackedComponents { get; set; } = 1000;
 
 	/// <summary>Does nothing in 4.0: set the level of the <c>Blazor.WhyDidYouRender.Renders</c> log category instead.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public Logging.LogLevel MinimumLogLevel { get; set; } = Logging.LogLevel.Info;
 
 	/// <summary>Does nothing in 4.0: render logs are always structured.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool EnableStructuredLogging { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: the session id ties a user's renders together.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool EnableCorrelationIds { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: use <see cref="IncludeComponents"/>.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public HashSet<string>? ComponentWhitelist { get; set; }
 
 	/// <summary>Does nothing in 4.0: no user information is ever collected.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool IncludeUserInfo { get; set; }
 
 	/// <summary>Does nothing in 4.0: no client information is ever collected.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool IncludeClientInfo { get; set; }
 
 	/// <summary>Does nothing in 4.0: no user or client information is ever collected.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool EnableSecurityMode { get; set; }
 
 	/// <summary>Does nothing in 4.0: prerendered renders are logged on the server and never sent to the browser.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool TrackDuringPrerendering { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: renders are tracked the same way before and after a component becomes interactive.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool TrackDuringHydration { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: sessions keep no data after they end.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxConcurrentSessions { get; set; } = 1000;
 
 	/// <summary>Does nothing in 4.0: sessions keep no data after they end.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int SessionCleanupIntervalMinutes { get; set; } = 30;
 
 	/// <summary>Does nothing in 4.0: the library's own problems are logged once each, under the <c>Blazor.WhyDidYouRender</c> category.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool EnableErrorTracking { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: no error history is kept.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxErrorHistorySize { get; set; } = 1000;
 
 	/// <summary>Does nothing in 4.0: no error history is kept.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int ErrorCleanupIntervalMinutes { get; set; } = 60;
 
 	/// <summary>Does nothing in 4.0: tracking works the same on every hosting model, so there's nothing to detect.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool AutoDetectEnvironment { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: tracking works the same on every hosting model, so there's nothing to detect.</summary>
-	[Obsolete(ObsoleteMessages.SettingDoesNothing)]
+	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public BlazorHostingModel? ForceHostingModel { get; set; }
 
 	/// <summary>Returns the errors 4.0 finds in these settings. The hosting model doesn't matter any more.</summary>
 	/// <param name="hostingModel">Not used.</param>
 	/// <returns>The errors, empty when the settings are valid.</returns>
-	[Obsolete(ObsoleteMessages.ConfigurationMethods)]
+	[Obsolete(ObsoleteMessages.ConfigurationMethods, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public List<string> Validate(BlazorHostingModel hostingModel) => [.. WhyDidYouRenderConfigValidator.Validate(this).Errors];
 
 	/// <summary>Throws when 4.0 finds errors in these settings. The hosting model doesn't matter any more.</summary>
 	/// <param name="hostingModel">Not used.</param>
 	/// <exception cref="InvalidOperationException">The settings have errors.</exception>
-	[Obsolete(ObsoleteMessages.ConfigurationMethods)]
+	[Obsolete(ObsoleteMessages.ConfigurationMethods, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public void ValidateAndThrow(BlazorHostingModel hostingModel)
 	{
 		var errors = Validate(hostingModel);
@@ -146,12 +174,12 @@ public partial class WhyDidYouRenderConfig
 	/// <summary>Does nothing and returns <c>false</c>: 4.0 adapts to WebAssembly by itself.</summary>
 	/// <param name="hostingModel">Not used.</param>
 	/// <returns><c>false</c>.</returns>
-	[Obsolete(ObsoleteMessages.ConfigurationMethods)]
+	[Obsolete(ObsoleteMessages.ConfigurationMethods, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public bool AdaptForEnvironment(BlazorHostingModel hostingModel) => false;
 
 	/// <summary>Returns the main settings by name.</summary>
 	/// <returns>The main settings and their values.</returns>
-	[Obsolete(ObsoleteMessages.ConfigurationMethods)]
+	[Obsolete(ObsoleteMessages.ConfigurationMethods, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public Dictionary<string, object> GetConfigurationSummary() =>
 		new()
 		{
@@ -168,7 +196,7 @@ public partial class WhyDidYouRenderConfig
 			[nameof(OpenTelemetrySpans)] = OpenTelemetrySpans.ToString(),
 		};
 
-#pragma warning disable CS0618 // Reads the 3.x settings: the moved ones to forward them, all of them to say which are in use.
+#pragma warning disable WDYR001 // Reads the 3.x settings: the moved ones to forward them, all of them to say which are in use.
 	internal bool AsksForOpenTelemetryTheOldWay => EnableOpenTelemetry;
 
 	internal bool AsksForAllSpansTheOldWay => EnableOtelTraces;
@@ -232,5 +260,5 @@ public partial class WhyDidYouRenderConfig
 				inUse.Add(name);
 		}
 	}
-#pragma warning restore CS0618
+#pragma warning restore WDYR001
 }

@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Blazor.WhyDidYouRender.Aspire;
@@ -36,6 +38,103 @@ public partial class MigrationGuideTests
 		);
 	}
 
+	/// <summary>
+	/// Every shim warns under the one id WDYR001, so an app that treats warnings as errors can silence only this
+	/// library's warnings. The id is a promise to users: it can never change once 4.0.0 ships, so it's spelled out here
+	/// rather than read from <c>ObsoleteMessages</c>.
+	/// </summary>
+	[Fact]
+	public void Every_obsolete_member_warns_as_WDYR001_and_links_to_how_to_silence_it()
+	{
+		var sections = ReadGuideSectionAnchors();
+
+		Assert.All(
+			ObsoleteMembers(),
+			member =>
+			{
+				Assert.True(
+					member.Attribute.DiagnosticId == "WDYR001",
+					$"{member.Name}'s [Obsolete] has diagnostic id {member.Attribute.DiagnosticId ?? "(none)"}, not WDYR001."
+				);
+				var helpLink = string.Format(CultureInfo.InvariantCulture, member.Attribute.UrlFormat ?? "", member.Attribute.DiagnosticId);
+				var link = GuideLink().Match(helpLink);
+				Assert.True(link.Success, $"{member.Name}'s [Obsolete] help link '{helpLink}' isn't a section of the migration guide.");
+				Assert.True(
+					sections.Contains(link.Groups["anchor"].Value),
+					$"{member.Name}'s help link goes to #{link.Groups["anchor"].Value}, which isn't a heading in docs/migrating-to-v4.md."
+				);
+			}
+		);
+	}
+
+	/// <summary>
+	/// The links are baked into each binary for good, and 5.0 removes the guide from main, so each binary links to the
+	/// guide as of its own release tag (publish.yml builds <c>v4.0.0-rc.1</c> as version <c>4.0.0-rc.1</c>). The anchors
+	/// are checked against the local file by the tests above, not by following these links. A local <c>-dev</c> build
+	/// has no tag, so it links to main.
+	/// </summary>
+	[Fact]
+	public void Obsolete_messages_link_to_the_guide_at_their_own_release_tag()
+	{
+		var mainPackage = typeof(TrackedComponentBase).Assembly;
+		var aspirePackage = typeof(WhyDidYouRenderTelemetryExtensions).Assembly;
+		Assert.Equal(global::Blazor.WhyDidYouRender.GuideRef.Name, GuideRefFor(mainPackage));
+		Assert.Equal(global::Blazor.WhyDidYouRender.Aspire.GuideRef.Name, GuideRefFor(aspirePackage));
+
+		Assert.All(
+			ObsoleteMembers(),
+			member =>
+			{
+				var package = (member.Member as Type ?? member.Member.DeclaringType!).Assembly;
+				var guideAtTag =
+					$"https://github.com/mistahoward/blazor-why-did-you-render/blob/{GuideRefFor(package)}/docs/migrating-to-v4.md#";
+
+				Assert.Contains(guideAtTag, member.Attribute.Message);
+				Assert.StartsWith(guideAtTag, member.Attribute.UrlFormat);
+			}
+		);
+	}
+
+	[Fact]
+	public void The_migration_guide_shows_how_to_silence_WDYR001()
+	{
+		var guide = RepositoryFiles.Read("docs", "migrating-to-v4.md");
+
+		Assert.Contains("<NoWarn>$(NoWarn);WDYR001</NoWarn>", guide);
+		Assert.Contains("<WarningsNotAsErrors>$(WarningsNotAsErrors);WDYR001</WarningsNotAsErrors>", guide);
+		Assert.Contains("`#pragma warning disable CS0618`", guide);
+	}
+
+	/// <summary>
+	/// Members that do nothing in 4.0 still compile, but stay out of IntelliSense so nobody picks them up by accident.
+	/// Members that still work (a setting that moved, say) stay visible until 5.0.
+	/// </summary>
+	[Fact]
+	public void Only_obsolete_members_that_do_nothing_are_hidden_from_IntelliSense()
+	{
+		string[] doNothing =
+		[
+			WhyDidYouRender.ObsoleteMessages.InitializeCalls,
+			WhyDidYouRender.ObsoleteMessages.SettingDoesNothing,
+			WhyDidYouRender.ObsoleteMessages.AttributePropertyDoesNothing,
+		];
+
+		Assert.All(
+			ObsoleteMembers(),
+			member =>
+			{
+				var doesNothing = doNothing.Contains(member.Attribute.Message);
+				var isHidden = member.Member.GetCustomAttribute<EditorBrowsableAttribute>()?.State == EditorBrowsableState.Never;
+				Assert.True(
+					doesNothing == isHidden,
+					doesNothing
+						? $"{member.Name} does nothing in 4.0 but shows in IntelliSense."
+						: $"{member.Name} still works in 4.0 but is hidden from IntelliSense."
+				);
+			}
+		);
+	}
+
 	[Fact]
 	public void The_migration_guide_names_every_obsolete_member()
 	{
@@ -66,23 +165,34 @@ public partial class MigrationGuideTests
 	/// Every obsolete type and member in both packages. <c>NameInGuide</c> is what the guide calls it: the member's
 	/// name, or <c>Type.Value</c> for an enum value, whose bare name (<c>Logger</c>) would match ordinary words.
 	/// </summary>
-	private static IEnumerable<(string Name, string NameInGuide, ObsoleteAttribute Attribute)> ObsoleteMembers()
+	private static IEnumerable<(string Name, string NameInGuide, MemberInfo Member, ObsoleteAttribute Attribute)> ObsoleteMembers()
 	{
 		const BindingFlags declaredPublic = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 		var packages = new[] { typeof(TrackedComponentBase).Assembly, typeof(WhyDidYouRenderTelemetryExtensions).Assembly };
 		foreach (var type in packages.SelectMany(package => package.GetExportedTypes()))
 		{
 			if (type.GetCustomAttribute<ObsoleteAttribute>() is { } onType)
-				yield return (type.FullName!, type.Name, onType);
+				yield return (type.FullName!, type.Name, type, onType);
 
 			foreach (var member in type.GetMembers(declaredPublic))
 			{
 				if (member.GetCustomAttribute<ObsoleteAttribute>() is not { } onMember)
 					continue;
 				var nameInGuide = type.IsEnum ? $"{type.Name}.{member.Name}" : member.Name;
-				yield return ($"{type.Name}.{member.Name}", nameInGuide, onMember);
+				yield return ($"{type.Name}.{member.Name}", nameInGuide, member, onMember);
 			}
 		}
+	}
+
+	/// <summary>
+	/// The git ref a package's links should use: <c>v</c> and the version it was built as (without the commit hash the
+	/// SDK appends after <c>+</c>), or main for a <c>-dev</c> build.
+	/// </summary>
+	private static string GuideRefFor(Assembly package)
+	{
+		var version = package.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+		Assert.NotEmpty(version);
+		return version.EndsWith("-dev", StringComparison.Ordinal) ? "main" : $"v{version}";
 	}
 
 	private static HashSet<string> ReadGuideSectionAnchors() =>

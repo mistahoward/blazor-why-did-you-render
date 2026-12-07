@@ -190,11 +190,13 @@ Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnStateHasChanged() -> vo
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnStateHasChangedIntentionally() -> void
 Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ActivitySourceName = "Blazor.WhyDidYouRender" -> string!
-const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ComponentTag = "blazor.component" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ComponentTag = "whydidyourender.component" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.MeterName = "Blazor.WhyDidYouRender" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RenderDurationInstrument = "blazor.whydidyourender.render.duration" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RenderNumberTag = "whydidyourender.render_number" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RendersInstrument = "blazor.whydidyourender.renders" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.RenderSpanName = "WhyDidYouRender.Render" -> string!
+const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.SessionTag = "whydidyourender.session" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.TriggerTag = "whydidyourender.trigger" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.VerdictTag = "whydidyourender.verdict" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.WarningsInstrument = "blazor.whydidyourender.warnings" -> string!

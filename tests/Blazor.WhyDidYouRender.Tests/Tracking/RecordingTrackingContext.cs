@@ -11,7 +11,7 @@ internal sealed class RecordingTrackingContext : IRenderTrackingContext
 	private readonly List<TrackingWarning> _warnings = [];
 	private readonly List<(TrackingFailure Failure, Type ComponentType, Exception Exception)> _failures = [];
 
-	public TrackingOptions Options { get; set; } = new();
+	public TrackingOptions Options { get; set; } = TestTrackingOptions.Default;
 
 	/// <summary>Throws from <see cref="Publish"/> when set, to test that a failing sink can't break a render.</summary>
 	public Exception? ThrowOnPublish { get; set; }
@@ -28,7 +28,7 @@ internal sealed class RecordingTrackingContext : IRenderTrackingContext
 	/// <summary>Creates a bUnit context with this tracking context registered, as AddWhyDidYouRender will in v4.</summary>
 	public static (BunitContext Bunit, RecordingTrackingContext Tracking) Create(TrackingOptions? options = null)
 	{
-		var tracking = new RecordingTrackingContext { Options = options ?? new TrackingOptions() };
+		var tracking = new RecordingTrackingContext { Options = options ?? TestTrackingOptions.Default };
 		var bunit = new BunitContext();
 		bunit.Services.AddSingleton<IRenderTrackingContext>(tracking);
 		return (bunit, tracking);

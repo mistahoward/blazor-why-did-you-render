@@ -6,54 +6,63 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// <summary>
 /// An immutable snapshot of the settings the tracker reads on every render, with the filters already
 /// compiled. A new snapshot replaces it when configuration reloads, so a render never sees half of one.
+/// The only way to make one is <see cref="From(WhyDidYouRenderConfig, bool, IHostEnvironment?)"/>, so the defaults live
+/// in one place, <see cref="WhyDidYouRenderConfig"/>. Every property is <c>required</c>, so <c>From</c> can't leave one
+/// out. Tests change one with <c>with</c>.
 /// </summary>
-internal sealed class TrackingOptions
+internal sealed record TrackingOptions
 {
-	/// <summary>Tracking switched off, for when the configuration can't be used.</summary>
-	public static TrackingOptions Disabled { get; } = new() { Enabled = false };
+	/// <summary>
+	/// Tracking switched off and writing nowhere, for when the configuration can't be used. With every output off too,
+	/// nothing reaches a browser console even if something reads the outputs without checking <see cref="Enabled"/>.
+	/// </summary>
+	public static TrackingOptions Disabled { get; } =
+		From(new WhyDidYouRenderConfig { Enabled = false, Output = TrackingOutput.None }, isBrowser: false);
 
-	public bool Enabled { get; init; } = true;
+	private TrackingOptions() { }
 
-	public bool TrackParameterChanges { get; init; } = true;
+	public required bool Enabled { get; init; }
 
-	public bool DetectAvoidableRenders { get; init; } = true;
+	public required bool TrackParameterChanges { get; init; }
 
-	public bool EnableStateTracking { get; init; } = true;
+	public required bool DetectAvoidableRenders { get; init; }
 
-	public bool AutoTrackFields { get; init; } = true;
+	public required bool EnableStateTracking { get; init; }
 
-	public bool TrackInheritedFields { get; init; } = true;
+	public required bool AutoTrackFields { get; init; }
 
-	public int MaxTrackedFieldsPerComponent { get; init; } = 50;
+	public required bool TrackInheritedFields { get; init; }
 
-	public bool TrackRenderDuration { get; init; } = true;
+	public required int MaxTrackedFieldsPerComponent { get; init; }
+
+	public required bool TrackRenderDuration { get; init; }
 
 	/// <summary>Renders in one second above which a component counts as rendering frequently.</summary>
-	public double FrequentRenderThreshold { get; init; } = 5.0;
+	public required double FrequentRenderThreshold { get; init; }
 
-	public ComponentFilter Components { get; init; } = ComponentFilter.All;
+	public required ComponentFilter Components { get; init; }
 
-	public ComponentFilter StateTrackedComponents { get; init; } = ComponentFilter.All;
+	public required ComponentFilter StateTrackedComponents { get; init; }
 
-	public TrackingVerbosity Verbosity { get; init; } = TrackingVerbosity.Normal;
+	public required TrackingVerbosity Verbosity { get; init; }
 
 	/// <summary>How many parameter and state changes output lists per render before it says "and N more".</summary>
-	public int MaxChangesListed { get; init; } = 10;
+	public required int MaxChangesListed { get; init; }
 
 	/// <summary>Write renders through <c>ILogger</c>.</summary>
-	public bool WritesToLogger { get; init; } = true;
+	public required bool WritesToLogger { get; init; }
 
-	public bool WritesToBrowserConsole { get; init; }
+	public required bool WritesToBrowserConsole { get; init; }
 
 	/// <summary>
 	/// Whether the settings ask for the browser console but it's off, because this is a server outside the Development
 	/// environment and <see cref="WhyDidYouRenderConfig.AllowBrowserConsoleOutsideDevelopment"/> isn't set.
 	/// </summary>
-	public bool IsBrowserConsoleHeldBack { get; init; }
+	public required bool IsBrowserConsoleHeldBack { get; init; }
 
-	public bool WritesTelemetryMetrics { get; init; }
+	public required bool WritesTelemetryMetrics { get; init; }
 
-	public TelemetrySpans TelemetrySpans { get; init; } = TelemetrySpans.None;
+	public required TelemetrySpans TelemetrySpans { get; init; }
 
 	public static TrackingOptions From(WhyDidYouRenderConfig config) => From(config, OperatingSystem.IsBrowser());
 

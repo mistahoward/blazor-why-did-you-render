@@ -184,7 +184,7 @@ public class ParameterVerdictTests
 	[Fact]
 	public void With_parameter_tracking_off_a_render_parameters_asked_for_is_never_called_avoidable()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { TrackParameterChanges = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { TrackParameterChanges = false });
 		using var _ = bunit;
 		var cut = bunit.Render<SettingsChild>(p => p.Add(c => c.Settings, new Settings(1)));
 
@@ -270,7 +270,7 @@ public class ParameterVerdictTests
 	public void With_parameter_tracking_off_an_event_in_a_component_with_parameters_is_never_called_avoidable()
 	{
 		// Nothing watches the parameters, so one the component assigned itself would go unseen.
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { TrackParameterChanges = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { TrackParameterChanges = false });
 		using var _ = bunit;
 		var cut = bunit.Render<LabelOnly>(p => p.Add(c => c.Label, "Name"));
 

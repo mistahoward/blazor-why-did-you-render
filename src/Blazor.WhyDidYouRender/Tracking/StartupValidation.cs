@@ -1,22 +1,28 @@
 using Blazor.WhyDidYouRender.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
 /// <summary>
-/// Stops a hosted app (Server, a Blazor Web App) from starting with a configuration that can't mean anything,
-/// with a message saying what's wrong. Hosts that don't run hosted services (WebAssembly, MAUI) never call it;
-/// there, <see cref="WhyDidYouRenderOptionsHolder"/> logs the error and switches tracking off instead.
+/// Checks the settings when a hosted app (Server, a Blazor Web App) starts. A configuration that can't mean anything
+/// stops the app with a message saying what's wrong, unless tracking is switched off: then a setting nobody is using
+/// is only a warning. Otherwise it creates <see cref="WhyDidYouRenderOptionsHolder"/>, which logs the warnings, so
+/// they appear at startup instead of at the first tracked render. Hosts that don't run hosted services (WebAssembly,
+/// MAUI) never call it; there, the holder does all of it at the first tracked render.
 /// </summary>
-internal sealed class StartupValidation(IOptionsMonitor<WhyDidYouRenderConfig> monitor) : IHostedService
+internal sealed class StartupValidation(IOptionsMonitor<WhyDidYouRenderConfig> monitor, IServiceProvider services) : IHostedService
 {
 	public Task StartAsync(CancellationToken cancellationToken)
 	{
-		var validation = WhyDidYouRenderConfigValidator.Validate(monitor.CurrentValue);
-		return validation.IsValid
-			? Task.CompletedTask
-			: throw new OptionsValidationException(Options.DefaultName, typeof(WhyDidYouRenderConfig), validation.Errors);
+		var config = monitor.CurrentValue;
+		var validation = WhyDidYouRenderConfigValidator.Validate(config);
+		if (!validation.IsValid && config.Enabled)
+			throw new OptionsValidationException(Options.DefaultName, typeof(WhyDidYouRenderConfig), validation.Errors);
+
+		services.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+		return Task.CompletedTask;
 	}
 
 	public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

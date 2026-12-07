@@ -9,6 +9,33 @@ The rest of this guide is everything else that changed, for apps that used more 
 [3.x migration guide](https://github.com/mistahoward/blazor-why-did-you-render/blob/v3.3.1/MIGRATION-GUIDE.md)
 covers that step first.
 
+## WDYR001: silencing the 3.x warnings
+
+Everything 4.0 keeps only so 3.x code compiles is marked `[Obsolete]`, and every one of them warns under the same
+id, `WDYR001`, in both packages. If your project treats warnings as errors, those warnings stop the build. The
+sections below say what to change for each one. While you work through them, you can silence only this library's
+warnings in your `.csproj`:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);WDYR001</NoWarn>
+</PropertyGroup>
+```
+
+Or keep seeing them, without failing the build:
+
+```xml
+<PropertyGroup>
+  <WarningsNotAsErrors>$(WarningsNotAsErrors);WDYR001</WarningsNotAsErrors>
+</PropertyGroup>
+```
+
+In 3.x these warnings were the general `CS0618`. An existing `#pragma warning disable CS0618` or
+`<NoWarn>CS0618</NoWarn>` no longer covers this library's warnings, so switch it to `WDYR001`.
+
+Using `RenderTrackerService` stays a compile error either way, because there's nothing left to call. Settings and
+calls that do nothing in 4.0 are also hidden from IntelliSense, so new code doesn't pick them up.
+
 ## Remove the Initialize calls
 
 `AddWhyDidYouRender` does all of the setup now, on every hosting model. These calls still compile, but they don't
@@ -134,7 +161,7 @@ wins.
 
 4.0 checks the settings itself when the app starts, on every hosting model. A Server app with settings that can't
 mean anything (a negative count, a threshold that isn't a number) fails to start and tells you which setting is
-wrong. In WebAssembly and MAUI, tracking switches off and the reason gets logged. So these `WhyDidYouRenderConfig`
+wrong, unless `Enabled` is `false`. In WebAssembly and MAUI, tracking switches off and the reason gets logged. So these `WhyDidYouRenderConfig`
 methods are obsolete, and removed in 5.0:
 
 - `Validate` and `ValidateAndThrow` return or throw 4.0's errors. The hosting model you pass doesn't matter.

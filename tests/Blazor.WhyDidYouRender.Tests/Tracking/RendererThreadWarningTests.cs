@@ -89,7 +89,7 @@ public class RendererThreadWarningTests
 	[Fact]
 	public async Task Nothing_is_reported_while_tracking_is_off()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create(new TrackingOptions { Enabled = false });
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
 		using var _ = bunit;
 		var cut = bunit.Render<Clock>();
 
@@ -110,8 +110,56 @@ public class RendererThreadWarningTests
 		Assert.Equal(1, cut.Instance.Failures);
 	}
 
+	[Fact]
+	public async Task A_background_intentional_call_is_reported_and_leaves_the_renderer_threads_mark_alone()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Gauge>();
+
+		await cut.InvokeAsync(cut.Instance.RefreshIntentionallyWhileABackgroundCallRuns);
+		await cut.InvokeAsync(() => { });
+
+		var renders = tracking.EventsFor<Gauge>();
+		Assert.Equal(2, renders.Count);
+		Assert.True(renders[1].Triggers.IsIntentional);
+		Assert.Equal((RenderVerdict.Necessary, RenderReason.Intentional), (renders[1].Verdict, renders[1].Reason));
+		Assert.Equal(TrackingWarningKind.StateHasChangedOffRendererThread, Assert.Single(tracking.Warnings).Kind);
+	}
+
 	/// <summary>The warning is posted to the renderer's thread; work queued after it runs once it has been published.</summary>
 	private static Task WaitForRendererThreadAsync(IRenderedComponent<Clock> cut) => cut.InvokeAsync(() => { });
+
+	/// <summary>
+	/// Makes a background call to StateHasChangedIntentionally land inside the renderer thread's own: after that
+	/// call has marked its render intentional and before Blazor queues it. The background call's ShouldRender says
+	/// no, so Blazor neither throws nor queues a render for it, and no render is pending while it runs.
+	/// </summary>
+	private sealed class Gauge : TrackedComponentBase
+	{
+		private Action? _duringNextShouldRender;
+		private int _declinesRenders;
+
+		public void RefreshIntentionallyWhileABackgroundCallRuns()
+		{
+			_duringNextShouldRender = () =>
+			{
+				Volatile.Write(ref _declinesRenders, 1);
+				Task.Run(StateHasChangedIntentionally).Wait();
+				Volatile.Write(ref _declinesRenders, 0);
+			};
+			StateHasChangedIntentionally();
+		}
+
+		protected override bool ShouldRender()
+		{
+			var duringThisShouldRender = Interlocked.Exchange(ref _duringNextShouldRender, null);
+			duringThisShouldRender?.Invoke();
+			return duringThisShouldRender is not null || Volatile.Read(ref _declinesRenders) == 0;
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, "gauge");
+	}
 
 	private sealed class Clock : TrackedComponentBase
 	{

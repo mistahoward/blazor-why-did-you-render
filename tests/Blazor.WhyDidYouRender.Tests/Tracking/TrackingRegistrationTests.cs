@@ -115,6 +115,42 @@ public class TrackingRegistrationTests
 		Assert.Contains($"[session {session.Id}]", click.Message);
 	}
 
+	[Fact]
+	public void Invalid_settings_while_tracking_is_off_log_no_error_when_a_component_renders()
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		bunit.Services.AddWhyDidYouRender(c =>
+		{
+			c.Enabled = false;
+			c.MaxTrackedFieldsPerComponent = -1;
+		});
+
+		bunit.Render<Counter>();
+
+		var logs = bunit.Services.GetFakeLogCollector().GetSnapshot();
+		Assert.DoesNotContain(logs, r => r.Level >= LogLevel.Error);
+		Assert.Single(logs, r => r.Id.Id == 1202 && r.Message.Contains("MaxTrackedFieldsPerComponent"));
+	}
+
+	[Fact]
+	public async Task A_hosted_app_logs_a_settings_warning_at_startup_and_not_again_when_a_component_renders()
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		bunit.Services.AddWhyDidYouRender(c => c.EnableStateTracking = false);
+		var startupValidation = bunit.Services.GetServices<IHostedService>().OfType<StartupValidation>().Single();
+		var logs = bunit.Services.GetFakeLogCollector();
+
+		await startupValidation.StartAsync(default);
+		var atStartup = logs.GetSnapshot();
+		bunit.Render<Counter>();
+
+		var warning = Assert.Single(atStartup);
+		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1202);
+	}
+
 	private static ServiceProvider BuildProvider(bool validateScopes = false, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
@@ -239,7 +275,7 @@ public class OptionsHolderTests
 	[Fact]
 	public void Every_combination_of_the_defined_output_flags_is_valid()
 	{
-#pragma warning disable CS0618 // 3.x configs still set Logger, so it must stay a valid flag.
+#pragma warning disable WDYR001 // 3.x configs still set Logger, so it must stay a valid flag.
 		TrackingOutput[] flags =
 		[
 			TrackingOutput.Console,
@@ -247,7 +283,7 @@ public class OptionsHolderTests
 			TrackingOutput.Logger,
 			TrackingOutput.OpenTelemetry,
 		];
-#pragma warning restore CS0618
+#pragma warning restore WDYR001
 		var combinations = Enumerable
 			.Range(0, 1 << flags.Length)
 			.Select(mask => flags.Where((_, bit) => (mask & (1 << bit)) != 0).Aggregate(TrackingOutput.None, (all, flag) => all | flag))
@@ -294,9 +330,9 @@ public class OptionsHolderTests
 	[Fact]
 	public void No_output_warning_when_a_3x_setting_still_turns_OpenTelemetry_on()
 	{
-#pragma warning disable CS0618 // EnableOpenTelemetry is the 3.x setting under test.
+#pragma warning disable WDYR001 // EnableOpenTelemetry is the 3.x setting under test.
 		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.None, EnableOpenTelemetry = true };
-#pragma warning restore CS0618
+#pragma warning restore WDYR001
 
 		Assert.True(TrackingOptions.From(config).WritesTelemetryMetrics);
 		Assert.DoesNotContain(WhyDidYouRenderConfigValidator.Validate(config).Warnings, w => w.Contains("nothing is written anywhere"));
@@ -351,9 +387,9 @@ public class OptionsHolderTests
 	[Fact]
 	public async Task Startup_validation_stops_a_hosted_app_with_invalid_settings()
 	{
-		var monitor = new TestOptionsMonitor(new WhyDidYouRenderConfig { FrequentRerenderThreshold = -1 });
+		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = -1);
 
-		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => new StartupValidation(monitor).StartAsync(default));
+		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
 
 		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
 	}
@@ -361,8 +397,164 @@ public class OptionsHolderTests
 	[Fact]
 	public async Task Startup_validation_passes_valid_settings()
 	{
-		await new StartupValidation(new TestOptionsMonitor(new WhyDidYouRenderConfig())).StartAsync(default);
+		using var provider = HostedAppProvider(_ => { });
+
+		await StartupValidationOf(provider).StartAsync(default);
 	}
+
+	[Fact]
+	public async Task Startup_validation_only_warns_once_about_invalid_settings_while_tracking_is_off()
+	{
+		using var provider = HostedAppProvider(c =>
+		{
+			c.Enabled = false;
+			c.MaxTrackedFieldsPerComponent = -1;
+		});
+
+		await StartupValidationOf(provider).StartAsync(default);
+		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+
+		Assert.False(holder.Current.Enabled);
+		var warning = Assert.Single(provider.GetFakeLogCollector().GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", warning.Message);
+	}
+
+	[Fact]
+	public void Invalid_settings_while_tracking_is_off_are_a_warning_not_an_error()
+	{
+		var (holder, logs, _) = CreateHolder(new WhyDidYouRenderConfig { Enabled = false, MaxTrackedFieldsPerComponent = -1 });
+
+		Assert.False(holder.Current.Enabled);
+		var warning = Assert.Single(logs.GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", warning.Message);
+	}
+
+	[Fact]
+	public void A_reload_that_turns_tracking_off_with_invalid_settings_turns_it_off()
+	{
+		var (holder, logs, monitor) = CreateHolder(new WhyDidYouRenderConfig());
+
+		monitor.Change(new WhyDidYouRenderConfig { Enabled = false, MaxTrackedFieldsPerComponent = -1 });
+
+		Assert.False(holder.Current.Enabled);
+		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Message.Contains("kept the previous settings"));
+	}
+
+	[Fact]
+	public void A_reload_with_the_same_values_keeps_the_snapshot_and_logs_nothing_again()
+	{
+		var (holder, logs, monitor) = CreateHolder(
+			new WhyDidYouRenderConfig { Output = TrackingOutput.None, ExcludeComponents = ["Grid*"] }
+		);
+		var before = holder.Current;
+		var logsBefore = logs.GetSnapshot().Count;
+
+		monitor.Change(new WhyDidYouRenderConfig { Output = TrackingOutput.None, ExcludeComponents = ["Grid*"] });
+
+		Assert.Same(before, holder.Current);
+		Assert.Equal(logsBefore, logs.GetSnapshot().Count);
+	}
+
+	[Fact]
+	public void A_reload_back_to_the_settings_in_use_after_an_invalid_one_keeps_the_snapshot()
+	{
+		var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose });
+		var before = holder.Current;
+
+		monitor.Change(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose, MaxTrackedFieldsPerComponent = -1 });
+		monitor.Change(new WhyDidYouRenderConfig { Verbosity = TrackingVerbosity.Verbose });
+
+		Assert.Same(before, holder.Current);
+	}
+
+	[Fact]
+	public void A_reload_back_to_invalid_startup_settings_after_turning_tracking_off_says_they_are_invalid()
+	{
+		var invalid = () => new WhyDidYouRenderConfig { MaxTrackedFieldsPerComponent = -1 };
+		var (holder, logs, monitor) = CreateHolder(invalid());
+
+		monitor.Change(new WhyDidYouRenderConfig { Enabled = false, FrequentRerenderThreshold = -1 });
+		monitor.Change(invalid());
+
+		Assert.False(holder.Current.Enabled);
+		var reloadError = Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1201);
+		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", reloadError.Message);
+	}
+
+	[Fact]
+	public void A_reload_with_an_equal_list_keeps_the_snapshot()
+	{
+		var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig { IncludeNamespaces = ["App.Pages", "App.Shared"] });
+		var before = holder.Current;
+
+		monitor.Change(new WhyDidYouRenderConfig { IncludeNamespaces = ["App.Pages", "App.Shared"] });
+
+		Assert.Same(before, holder.Current);
+	}
+
+	[Fact]
+	public void A_reload_that_changes_any_setting_replaces_the_snapshot()
+	{
+		var settings = typeof(WhyDidYouRenderConfig).GetProperties().Where(p => p.CanWrite).ToList();
+		Assert.NotEmpty(settings);
+
+		Assert.All(
+			settings,
+			setting =>
+			{
+				var (holder, _, monitor) = CreateHolder(new WhyDidYouRenderConfig());
+				var before = holder.Current;
+				var changed = new WhyDidYouRenderConfig();
+				setting.SetValue(changed, DifferentValue(setting.PropertyType, setting.GetValue(changed)));
+
+				monitor.Change(changed);
+
+				Assert.True(!ReferenceEquals(before, holder.Current), $"Changing {setting.Name} kept the old snapshot.");
+			}
+		);
+	}
+
+	[Fact]
+	public void A_reload_logs_only_the_warnings_it_did_not_log_last_time()
+	{
+		var (_, logs, monitor) = CreateHolder(new WhyDidYouRenderConfig { Output = TrackingOutput.None });
+
+		monitor.Change(new WhyDidYouRenderConfig { Output = TrackingOutput.None, EnableStateTracking = false });
+
+		var warnings = logs.GetSnapshot().Select(r => r.Message).ToList();
+		Assert.Equal(2, warnings.Count);
+		Assert.Contains("nothing is written anywhere", warnings[0]);
+		Assert.Contains("EnableStateTracking is off", warnings[1]);
+	}
+
+	/// <summary>A valid value other than <paramref name="current"/>. A setting of a new type fails here until it's added.</summary>
+	private static object DifferentValue(Type type, object? current)
+	{
+		var enumType = Nullable.GetUnderlyingType(type) ?? type;
+		return type switch
+		{
+			_ when type == typeof(bool) => !(bool)current!,
+			_ when type == typeof(int) => (int)current! + 1,
+			_ when type == typeof(double) => (double)current! + 1,
+			_ when enumType.IsEnum => Enum.GetValues(enumType).Cast<object>().First(v => !v.Equals(current)),
+			_ when type == typeof(List<string>) => new List<string> { "Changed" },
+			_ when type == typeof(HashSet<string>) => new HashSet<string> { "Changed" },
+			_ => throw new InvalidOperationException($"No test value for a setting of type {type}."),
+		};
+	}
+
+	private static ServiceProvider HostedAppProvider(Action<WhyDidYouRenderConfig> configure)
+	{
+		var services = new ServiceCollection();
+		services.AddFakeLogging();
+		services.AddWhyDidYouRender(configure);
+		return services.BuildServiceProvider();
+	}
+
+	private static IHostedService StartupValidationOf(IServiceProvider provider) =>
+		provider.GetServices<IHostedService>().OfType<StartupValidation>().Single();
 
 	private static (WhyDidYouRenderOptionsHolder Holder, FakeLogCollector Logs, TestOptionsMonitor Monitor) CreateHolder(
 		WhyDidYouRenderConfig config

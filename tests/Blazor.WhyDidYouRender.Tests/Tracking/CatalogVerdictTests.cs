@@ -1,4 +1,5 @@
 using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -75,6 +76,45 @@ public class CatalogVerdictTests
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
 		var parameter = Assert.Single(render.Triggers.Parameters);
 		Assert.Equal(("Words", false, ParameterChangeKind.CannotCompare), (parameter.Name, parameter.IsCascading, parameter.Kind));
+	}
+
+	[Fact]
+	public void A_plain_value_captured_from_a_primary_constructor_is_compared_like_a_field()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<CapturedValues>();
+
+		cut.Find("#change").Click();
+
+		var render = tracking.LastFor<CapturedValues>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(["count", "label"], render.StateChanges.Select(c => c.Name).Order());
+
+		cut.Find("#nothing").Click();
+
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<CapturedValues>().Verdict);
+	}
+
+	private sealed class CapturedValues(int count, string label) : TrackedComponentBase
+	{
+		public CapturedValues()
+			: this(1, "one") { }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "change", () => (count, label) = (2, "two"));
+			Button(builder, this, 10, "nothing", () => { });
+			builder.AddContent(20, $"{count} {label}");
+		}
+	}
+
+	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)
+	{
+		builder.OpenElement(sequence, "button");
+		builder.AddAttribute(sequence + 1, "id", id);
+		builder.AddAttribute(sequence + 2, "onclick", EventCallback.Factory.Create(receiver, onClick));
+		builder.CloseElement();
 	}
 
 	private sealed class HostedLayout : LayoutComponentBase

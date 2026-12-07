@@ -17,6 +17,7 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// [Inject, IgnoreState]
 /// private NavigationManager Navigation { get; set; } = default!;
 /// </code>
+/// Leave it off if the component shows something from the service, like <c>Navigation.Uri</c>.
 /// On a primary constructor's parameter, it says the same about a service the component gets that way (.NET 9 and
 /// later). Another constructor with a parameter of the same name has to mark it too. Without a primary constructor, put
 /// it on the field the service is kept in: on the parameter it does nothing.

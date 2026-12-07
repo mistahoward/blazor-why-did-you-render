@@ -18,6 +18,12 @@ Drop both lines in an `_Imports.razor` and every component in that folder (and b
 a `ComponentBase`, so nothing else about the component changes. Your overrides don't have to call their `base`
 methods for tracking to work, either.
 
+With the lines in `_Imports.razor`, a component whose code-behind names another base class, like
+`partial class Orders : ComponentBase`, stops compiling (error CS0263). Take the base class off the code-behind, or
+change it to `TrackedComponentBase`. If the component needs its own base class, put an `@inherits` for that one in its
+`.razor` file, which wins over `_Imports.razor`, and see
+[Components that already have a base class](#components-that-already-have-a-base-class).
+
 ## Blazor Web App
 
 Register it in the server's `Program.cs`:

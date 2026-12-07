@@ -179,6 +179,9 @@ component's renders into "can't tell". An `@inject` directive can't take an attr
 }
 ```
 
+That's for a component that only navigates. If it shows something from the service, like `Navigation.Uri`, leave
+`[IgnoreState]` off, or a render that shows a new address can be called avoidable.
+
 A component that gets its services through a primary constructor (.NET 9 and later) can mark the parameter:
 
 ```csharp

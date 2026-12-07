@@ -50,7 +50,7 @@ public class HotReloadRegistrationTests
 		cut.Render(Pass);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Shown<Probe>>().Verdict);
 		var caches = TypesInStaticCaches();
-		Assert.Equal(7, caches.Count);
+		Assert.Equal(8, caches.Count);
 		Assert.All(
 			caches,
 			cache => Assert.True(KnowsTheProbe(cache.Value), $"{cache.Key} never saw the probe: use it in the render above.")

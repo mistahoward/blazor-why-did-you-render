@@ -111,14 +111,23 @@ internal static class ParameterDiff
 			if (!hasPrevious || !ValueComparer.AreEqual(previousSnapshot, snapshot, ComparisonMode.Collection))
 				return ParameterChangeKind.Changed;
 
-			// Equal copies only mean nothing changed when the copy covers every element and none can change in place.
+			// Equal copies only mean nothing changed when both are of all there is, and no element can change in place.
 			var copyShowsEveryChange =
 				current is null
 				|| (
-					snapshot is CollectionSnapshot { IsTruncated: false } && ValueComparer.CollectionCopyShowsEveryChange(current.GetType())
+					previousSnapshot is CollectionSnapshot { ShowsEveryChange: true }
+					&& snapshot is CollectionSnapshot { ShowsEveryChange: true }
+					&& ValueComparer.CollectionCopyShowsEveryChange(current.GetType())
 				);
 			return copyShowsEveryChange ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
+
+		var isSameJavaScriptObject =
+			current is not null
+			&& ReferenceEquals(previous, current)
+			&& ValueComparer.IsAsyncJavaScriptObject(member.Property.PropertyType);
+		if (isSameJavaScriptObject)
+			return ParameterChangeKind.Unchanged;
 
 		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
 		return ClassifyValue(previous, current, mode);

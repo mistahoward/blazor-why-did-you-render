@@ -113,7 +113,9 @@ record with the same values isn't a change.
   items added, removed or replaced in place all count as changes. It copies up to 1,000 elements. It works on lists,
   arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On
   something that isn't a collection, like a record or a string, it does nothing: the value is compared as if it weren't
-  set.
+  set. Only the items get copied, so a collection that can hold more than those, like a page with a total count, is
+  "can't tell" when its items didn't change. Use a collection from `System.Collections` or a namespace under it (any but
+  `BlockingCollection<T>`), and keep the total in a field of the component.
 - `Description` is a note for whoever reads the code. WhyDidYouRender doesn't show it.
 
 It also works on a computed property with no backing field (it reads the getter), and on a `[Parameter]`.

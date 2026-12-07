@@ -4,6 +4,7 @@ using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Attributes;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 [assembly: MetadataUpdateHandler(typeof(Blazor.WhyDidYouRender.Tracking.TrackedFieldCatalog))]
 
@@ -58,6 +59,15 @@ internal sealed record TrackedMember(
 	MemberKind Kind = MemberKind.State
 )
 {
+	/// <summary>
+	/// A <c>DotNetObjectReference</c> to the type that declares it, as a component makes to itself for JavaScript to call.
+	/// Only its <c>Value</c> says whether it's to this component, so the tracker looks at every render.
+	/// </summary>
+	public bool IsReferenceToItsOwnType { get; } =
+		Kind == MemberKind.State
+		&& TrackedFieldCatalog.IsDotNetObjectReference(ValueType)
+		&& ValueType.GetGenericArguments()[0] == DeclaringType;
+
 	public object? Read(object component) => Field is not null ? Field.GetValue(component) : Property!.GetValue(component);
 }
 
@@ -231,7 +241,7 @@ internal sealed class TrackedFieldCatalog
 			if (!autoTrackFields || member.IsReadOnly || isInheritedAndExcluded)
 				continue;
 
-			autoTracked.Add((member, DefaultModeFor(member.ValueType)));
+			autoTracked.Add((member, IsLateReference(member.ValueType) ? ComparisonMode.LateReference : DefaultModeFor(member.ValueType)));
 		}
 
 		return [.. explicitlyTracked.Concat(autoTracked.Take(Math.Max(0, maxFields - explicitlyTracked.Count)))];
@@ -282,6 +292,16 @@ internal sealed class TrackedFieldCatalog
 	/// <summary>A component that hosts its own tracker keeps it in a field; that's no state of the component's.</summary>
 	private static bool NeverHoldsWhatItShows(Type type) => type == typeof(ComponentRenderTracker) || IsStatelessService(type);
 
+	/// <summary>An <c>@ref</c>, and what JavaScript interop hands out: Blazor or the component sets them after a render.</summary>
+	private static bool IsLateReference(Type type) =>
+		typeof(IComponent).IsAssignableFrom(type)
+		|| typeof(IJSObjectReference).IsAssignableFrom(type)
+		|| (Nullable.GetUnderlyingType(type) ?? type) == typeof(ElementReference)
+		|| IsDotNetObjectReference(type);
+
+	internal static bool IsDotNetObjectReference(Type type) =>
+		type.IsGenericType && type.GetGenericTypeDefinition() == typeof(DotNetObjectReference<>);
+
 	private static bool IsStatelessService(Type type)
 	{
 		var name = type.IsGenericType ? type.GetGenericTypeDefinition().FullName : type.FullName;
@@ -295,7 +315,7 @@ internal sealed class TrackedFieldCatalog
 	private static bool IsFullyObserved(TrackedMember member, ComparisonMode mode) =>
 		mode == ComparisonMode.Collection
 			? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
-			: ValueComparer.IsImmutable(member.ValueType);
+			: ValueComparer.IsImmutable(member.ValueType) || member.IsReferenceToItsOwnType;
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
 	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>

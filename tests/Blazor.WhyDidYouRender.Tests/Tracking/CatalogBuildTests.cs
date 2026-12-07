@@ -70,6 +70,53 @@ public class CatalogBuildTests
 		AssertRendersTwice(bunit, DefineComponentWithAMissingFieldType("UnreadableAndUnregistered"));
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void The_first_tracked_render_says_what_asked_for_it(bool trackParameterChanges)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(
+			TestTrackingOptions.Default with
+			{
+				TrackParameterChanges = trackParameterChanges,
+			}
+		);
+		using var _ = bunit;
+
+		bunit.Render<Counter<TrackedFromTheStart>>();
+
+		Assert.True(Assert.Single(tracking.EventsFor<Counter<TrackedFromTheStart>>()).Triggers.ParametersSet);
+	}
+
+	[Fact]
+	public async Task The_render_that_builds_the_catalog_says_what_asked_for_it()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
+		using var _ = bunit;
+		var cut = bunit.Render<Counter<TurnedOnLater>>();
+
+		tracking.Options = TestTrackingOptions.Default;
+		await cut.InvokeAsync(cut.Instance.Refresh);
+
+		var render = Assert.Single(tracking.EventsFor<Counter<TurnedOnLater>>());
+		Assert.Equal((RenderVerdict.FirstRender, 1), (render.Verdict, render.Triggers.StateHasChangedCalls));
+	}
+
+	[Fact]
+	public async Task A_warning_names_the_component_before_it_has_a_tracked_render()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
+		using var _ = bunit;
+		var cut = bunit.Render<Counter<WarnedAbout>>();
+
+		tracking.Options = TestTrackingOptions.Default;
+		await Assert.ThrowsAsync<InvalidOperationException>(() => Task.Run(cut.Instance.Refresh));
+		await cut.InvokeAsync(() => { });
+
+		Assert.Equal("Counter<WarnedAbout>", Assert.Single(tracking.Warnings).ComponentName);
+		Assert.Empty(tracking.Failures);
+	}
+
 	private static async Task AssertBuiltOnceItIsTracked<TCase>(TrackingOptions untracked)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create(untracked);
@@ -125,6 +172,12 @@ public class CatalogBuildTests
 	private sealed class TurnedOff;
 
 	private sealed class FilteredOut;
+
+	private sealed class TrackedFromTheStart;
+
+	private sealed class TurnedOnLater;
+
+	private sealed class WarnedAbout;
 
 	private sealed class Counter<TCase> : CounterBase;
 

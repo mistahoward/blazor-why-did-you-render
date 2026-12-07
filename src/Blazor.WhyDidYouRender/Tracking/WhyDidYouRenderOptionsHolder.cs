@@ -24,7 +24,6 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 		BindingFlags.Public | BindingFlags.Instance
 	);
 
-	private readonly object _reloadLock = new();
 	private readonly ILogger _logger;
 	private readonly IHostEnvironment? _serverEnvironment;
 	private readonly IOptionsFactory<WhyDidYouRenderConfig> _factory;
@@ -34,6 +33,9 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private IReadOnlyList<string> _lastWarnings = [];
 	private string? _lastUnreadableProblem;
 	private int _hasLoggedBrowserConsoleHeldBack;
+
+	/// <summary>0 when nobody is reading, otherwise how many reads were asked for since the thread that's reading began. It starts at 1 for the first read.</summary>
+	private int _pendingReads = 1;
 
 	public WhyDidYouRenderOptionsHolder(
 		IOptionsFactory<WhyDidYouRenderConfig> factory,
@@ -57,25 +59,9 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 		_logger = NonThrowingLogger.Create(loggerFactory);
 		_serverEnvironment = serverEnvironment;
 		_factory = factory;
-		// Subscribed before the first read, so a reload during it isn't missed: it waits for the lock, then reads again.
-		lock (_reloadLock)
-		{
-			_subscriptions =
-			[
-				.. changeSources.Where(IsForOurSettings).Select(source => ChangeToken.OnChange(source.GetChangeToken, Reload)),
-			];
-			try
-			{
-				var config = _factory.Create(Options.DefaultName);
-				_lastInputs = InputsOf(config);
-				_current = Build(config, isStartup: true) ?? TrackingOptions.Disabled;
-			}
-			catch (Exception exception)
-			{
-				_lastUnreadableProblem = ProblemOf(exception);
-				LogMessages.ConfigurationInvalidAtStartup(_logger, DescribeUnreadable(exception));
-			}
-		}
+		// Subscribed before the first read, so a reload during it isn't missed.
+		_subscriptions = [.. changeSources.Where(IsForOurSettings).Select(source => ChangeToken.OnChange(source.GetChangeToken, Reload))];
+		ReadUntilUpToDate(isStartup: true);
 	}
 
 	public TrackingOptions Current => Volatile.Read(ref _current);
@@ -98,8 +84,21 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	{
 		var problem = "";
 		for (var current = exception; current is not null; current = current.InnerException)
-			problem += $"{current.GetType()}: {current.Message}; ";
+			problem += $"{current.GetType()}: {MessageOf(current)}; ";
 		return problem;
+	}
+
+	/// <summary>An exception from the app's own code can have a message that's null or throws.</summary>
+	private static string MessageOf(Exception exception)
+	{
+		try
+		{
+			return exception.Message ?? "";
+		}
+		catch (Exception)
+		{
+			return "";
+		}
 	}
 
 	/// <summary>
@@ -110,34 +109,58 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private static string DescribeUnreadable(Exception exception)
 	{
 		// The binder quotes the path of the setting it couldn't convert: 'WhyDidYouRender:Output'.
-		var messageParts = exception.Message.Split('\'', ':');
+		var messageParts = MessageOf(exception).Split('\'', ':');
 		var settingNames = _settings.Select(setting => setting.Name).Intersect(messageParts, StringComparer.OrdinalIgnoreCase).ToList();
 		var what = settingNames.Count == 0 ? "the settings" : string.Join(", ", settingNames);
 		return $"{what} couldn't be read ({exception.GetType()}). The exception's message isn't logged, because it can contain a setting's value.";
 	}
 
 	/// <summary>
-	/// Reads the settings again. Reading happens under the lock too, so of two reloads at once the last to read wins.
-	/// Nothing may escape: this runs inside the app's own configuration reload. One reload can arrive here several times,
-	/// once per change source, so the same unreadable value is logged once until the settings can be read again.
+	/// One thread reads at a time and nobody waits for it, because reading and logging run the app's own code, which may
+	/// wait for a lock the app holds around its reload. So a reload during a read returns at once, before its settings are
+	/// in use: the thread that's reading reads them next.
 	/// </summary>
 	private void Reload()
 	{
-		lock (_reloadLock)
+		var isNobodyReading = Interlocked.Increment(ref _pendingReads) == 1;
+		if (isNobodyReading)
+			ReadUntilUpToDate(isStartup: false);
+	}
+
+	/// <summary>Stops being the reader only if no reload arrived since the last read started, in one step, so none is lost.</summary>
+	private void ReadUntilUpToDate(bool isStartup)
+	{
+		int answered;
+		do
 		{
-			try
-			{
-				Apply(_factory.Create(Options.DefaultName));
-				_lastUnreadableProblem = null;
-			}
-			catch (Exception exception)
-			{
-				var problem = ProblemOf(exception);
-				if (problem == _lastUnreadableProblem)
-					return;
-				_lastUnreadableProblem = problem;
+			answered = Volatile.Read(ref _pendingReads);
+			Read(isStartup);
+			isStartup = false;
+		} while (Interlocked.CompareExchange(ref _pendingReads, 0, answered) != answered);
+	}
+
+	/// <summary>
+	/// Nothing may escape: this runs inside the app's own configuration reload, and the next read depends on this one
+	/// ending. One reload can bring several reads, so the same unreadable value is logged once until the settings can be
+	/// read again.
+	/// </summary>
+	private void Read(bool isStartup)
+	{
+		try
+		{
+			Apply(_factory.Create(Options.DefaultName), isStartup);
+			_lastUnreadableProblem = null;
+		}
+		catch (Exception exception)
+		{
+			var problem = ProblemOf(exception);
+			if (problem == _lastUnreadableProblem)
+				return;
+			_lastUnreadableProblem = problem;
+			if (isStartup)
+				LogMessages.ConfigurationInvalidAtStartup(_logger, DescribeUnreadable(exception));
+			else
 				LogMessages.ConfigurationInvalidOnReload(_logger, DescribeUnreadable(exception));
-			}
 		}
 	}
 
@@ -145,12 +168,12 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	/// A bound section reloads when any key in the file changes, even one that isn't ours. Equal settings keep the same
 	/// snapshot, because a new one makes every component's next render a first render again.
 	/// </summary>
-	private void Apply(WhyDidYouRenderConfig config)
+	private void Apply(WhyDidYouRenderConfig config, bool isStartup)
 	{
 		var inputs = InputsOf(config);
 		if (AreEqual(inputs, _lastInputs))
 			return;
-		var options = Build(config, isStartup: false);
+		var options = Build(config, isStartup);
 		// Null: the reload was rejected, so the current snapshot and its inputs stay the ones to compare with.
 		if (options is null)
 			return;

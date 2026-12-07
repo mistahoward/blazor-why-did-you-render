@@ -3,6 +3,7 @@ using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
@@ -96,11 +97,32 @@ public class TrackerResilienceTests
 		Assert.Equal(["First", "Second"], tracking.LastFor<TwoBrokenGetters>().UnobservedFields);
 	}
 
+	[Fact]
+	public void A_component_created_with_new_and_never_injected_renders_untracked()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+
+		Assert.Equal("True", bunit.Render<HostOfANewComponent>().Markup);
+
+		Assert.Empty(tracking.EventsFor<LateTitle>());
+	}
+
 	private static void AssertCannotSee(string name, RenderEvent render)
 	{
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
 		Assert.Equal([name], render.UnobservedFields);
 		Assert.Empty(render.StateChanges);
+	}
+
+	/// <summary>Draws a component it created itself, so Blazor never injects that component's services.</summary>
+	private sealed class HostOfANewComponent : IComponent
+	{
+		private readonly IComponent _component = new LateTitle { IsReady = true };
+
+		public void Attach(RenderHandle renderHandle) => _component.Attach(renderHandle);
+
+		public Task SetParametersAsync(ParameterView parameters) => _component.SetParametersAsync(parameters);
 	}
 
 	private sealed class ItemList : TrackedComponentBase

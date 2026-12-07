@@ -377,9 +377,10 @@ public sealed class ComponentRenderTracker
 		{
 			return services.GetService(typeof(IRenderTrackingContext)) as IRenderTrackingContext;
 		}
-		catch (InvalidOperationException)
+		catch (Exception)
 		{
-			// Rendering from the root provider (HtmlRenderer, for one) can't resolve a scoped service.
+			// Rendering from the root provider (HtmlRenderer, for one) can't resolve a scoped service, and a component
+			// created with new has no provider at all. Unreadable settings don't end up here: the options holder logs them.
 			return null;
 		}
 	}

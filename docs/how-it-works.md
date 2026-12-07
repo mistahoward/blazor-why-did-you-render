@@ -15,7 +15,8 @@ of components and nothing to clean up. Each user's renders go to that user's ses
 request, WebAssembly app or MAUI WebView.
 
 Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type and stops tracking that one component.
+type. It carries on when it can (one field it can't read, an event handler's name), and otherwise stops tracking that
+one component.
 
 ## What asked for the render
 
@@ -36,10 +37,14 @@ event in a component that hosts its own tracker.
 
 **Parameters,** when the parent passes them, against what the component had:
 
-- Simple values (numbers, strings, dates, enums, `Guid`s) by value.
+- Simple values (numbers, strings, dates, enums, `Guid`s) by value. Values that .NET calls equal but that can
+  print differently are a change, like `1.5m` and `1.50m`, `0.0` and `-0.0`, a `DateTime` of another `Kind`, a
+  `DateTimeOffset` at the same moment with another offset, or a `Uri` written another way.
 - Records and other types with value equality, by value. A new instance with the same values is "new instance, equal
   value", not a change, as long as its type can't change: every member is a simple value or another immutable type,
-  set only when it's created.
+  set only when it's created. The tracker doesn't take the type's own `Equals` at its word, since a hand-written one
+  may compare only an `Id`. It compares every field as well, private ones and nested objects included, and a
+  difference in any of them is a change.
 - A mutable object can't be compared when it's the same instance again, since the parent may have changed it in
   place, or when a new one is equal to the old. Equal says nothing about what it holds: a record or tuple holding a
   `List<T>` compares the list by reference, and an entity's `Equals` may compare only its `Id`. That holds with
@@ -48,16 +53,19 @@ event in a component that hosts its own tracker.
   draws whatever its parent's state is now.
 - Handlers and `EventCallback`s are unchanged when they call the same method on the same object. A new lambda can't
   be compared - it could capture anything.
+- An expression, like the `ValueExpression` that `@bind-Value` passes, can't be compared. Razor builds a new one on
+  every parent render.
 - Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above. One that can't be
   compared makes the whole set "can't tell".
 
 **Fields,** from one render to the next. That's every instance field and auto-property of the component and its base
 classes, up to `TrackedComponentBase`, except parameters and injected services:
 
-- Simple values by value.
-- Everything else by reference, so a new instance is a change.
-- `[TrackState]` members by value, and `[TrackState(TrackCollectionContents = true)]` collections by their
-  elements. [Configuration](configuration.md#attributes) has the details.
+- Simple values and structs, tuples included, by value.
+- Other objects by reference, so a new instance is a change.
+- `[TrackState]` members by value, every field of an immutable type included, and
+  `[TrackState(TrackCollectionContents = true)]` collections by their elements.
+  [Configuration](configuration.md#attributes) has the details.
 - `readonly` fields aren't compared. One that holds an immutable value can't change at all. But one that holds a
   mutable object, like a `readonly List<T>`, can change on the inside without ever being reassigned, so it counts as
   something the tracker can't see into.
@@ -108,6 +116,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A collection marked that way whose items are mutable objects, since the copy holds the same objects.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
   so a change past them would go unseen.
+- A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was
+  being copied. That render is "can't tell", and so is the next one, which has nothing to compare that member with.
 - A `readonly` field that holds a mutable object.
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
   or not marked `[TrackState]` with `AutoTrackFields` off.
@@ -122,7 +132,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 
 Renders the parent asks for are also "can't tell" when a parameter or captured attribute can't be compared: a mutable
 object, whether the same instance or a new equal one, a new `RenderFragment` (like the page a layout gets as its
-`Body`), a new lambda, or a parameter with no property, which the component reads itself in `SetParametersAsync`.
+`Body`), a new lambda, an expression, or a parameter with no property, which the component reads itself in
+`SetParametersAsync`.
 
 To get a real verdict instead:
 

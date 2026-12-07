@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
@@ -113,6 +114,44 @@ public class TrackingRegistrationTests
 		Assert.Contains("Counter render #2: necessary — _count changed [event: Increment]", click.Message);
 		var session = await cut.InvokeAsync(() => bunit.Services.GetRequiredService<IRenderTrackingSession>());
 		Assert.Contains($"[session {session.Id}]", click.Message);
+	}
+
+	[Fact]
+	public void A_setting_that_cannot_be_read_turns_tracking_off_and_names_it_without_its_value()
+	{
+		// WebAssembly and MAUI run no startup check, so the first tracked render is what reads the settings.
+		var configuration = JsonConfiguration("""{ "WhyDidYouRender": { "Output": "hunter2" } }""");
+
+		var error = RenderWithUnreadableSettings(s => s.AddWhyDidYouRender(configuration.GetSection("WhyDidYouRender")));
+
+		Assert.Contains("tracking is off: Output couldn't be read (System.InvalidOperationException)", error);
+	}
+
+	[Fact]
+	public void An_exception_from_the_code_that_sets_the_settings_is_logged_instead_of_thrown_into_the_render()
+	{
+		var error = RenderWithUnreadableSettings(s => s.AddWhyDidYouRender(_ => throw new FormatException("hunter2 isn't a number")));
+
+		Assert.Contains("tracking is off: the settings couldn't be read (System.FormatException)", error);
+	}
+
+	/// <returns>The one error logged, which never holds the settings' value, <c>hunter2</c>.</returns>
+	private static string RenderWithUnreadableSettings(Action<IServiceCollection> register)
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		register(bunit.Services);
+
+		Assert.Equal("0", bunit.Render<Counter>().Find("button").TextContent);
+		bunit.Render<Counter>();
+
+		var logs = bunit.Services.GetFakeLogCollector().GetSnapshot();
+		Assert.DoesNotContain(logs, r => r.Category == LogCategories.Renders);
+		var error = Assert.Single(logs, r => r.Level >= LogLevel.Warning);
+		Assert.Equal((LogLevel.Error, 1200), (error.Level, error.Id.Id));
+		Assert.DoesNotContain("hunter2", error.Message);
+		Assert.Null(error.Exception);
+		return error.Message;
 	}
 
 	[Fact]
@@ -394,6 +433,21 @@ public class OptionsHolderTests
 		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
 	}
 
+	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	public async Task Startup_validation_stops_a_hosted_app_with_a_setting_that_cannot_be_read(string enabled)
+	{
+		var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Enabled", enabled), new("Output", "Browser")]).Build();
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRender(configuration);
+		using var provider = services.BuildServiceProvider();
+
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartupValidationOf(provider).StartAsync(default));
+
+		Assert.Contains("'Output'", exception.Message);
+	}
+
 	[Fact]
 	public async Task Startup_validation_passes_valid_settings()
 	{
@@ -418,6 +472,29 @@ public class OptionsHolderTests
 		var warning = Assert.Single(provider.GetFakeLogCollector().GetSnapshot());
 		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
 		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", warning.Message);
+	}
+
+	[Fact]
+	public void Settings_that_cannot_be_read_write_nowhere_until_a_reload_fixes_them()
+	{
+		var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Output", "Browser")]).Build();
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRender(configuration);
+		using var provider = services.BuildServiceProvider();
+		using var holder = new WhyDidYouRenderOptionsHolder(
+			provider.GetRequiredService<IOptionsMonitor<WhyDidYouRenderConfig>>(),
+			new LoggerFactory(),
+			new HostingEnvironment { EnvironmentName = Environments.Production }
+		);
+		Assert.Same(TrackingOptions.Disabled, holder.Current);
+		Assert.False(holder.Current.WritesToBrowserConsole);
+
+		configuration["Output"] = "Both";
+		configuration.Reload();
+
+		// The server's browser console guard still holds for settings that only became readable later.
+		Assert.Equal((true, true), (holder.Current.Enabled, holder.Current.WritesToLogger));
+		Assert.False(holder.Current.WritesToBrowserConsole);
 	}
 
 	[Fact]

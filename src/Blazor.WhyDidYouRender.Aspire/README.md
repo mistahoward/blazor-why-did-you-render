@@ -22,6 +22,7 @@ In a Blazor Web App or Blazor Server app, call it on the `WebApplicationBuilder`
 Configure WhyDidYouRender itself with `AddWhyDidYouRender`, before or after:
 
 ```csharp
+using Blazor.WhyDidYouRender.Aspire;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 

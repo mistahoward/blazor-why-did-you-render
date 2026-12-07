@@ -38,18 +38,16 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 
 		AddSnippet(server, "WebAppServer", ServerBuilder, guide.Take("Blazor Web App"));
 		AddSnippet(client, "WebAppClient", ClientBuilder, guide.Take("Blazor Web App"));
-		// The template's own Program.cs has these usings and the App component.
-		var standaloneUsings = "using Microsoft.AspNetCore.Components.WebAssembly.Hosting;\nusing App = ReadmeCheck.Client.Pages.Counter;";
-		AddSnippet(client, "Standalone", "string[] args", guide.Take("Standalone WebAssembly"), standaloneUsings);
-		AddSnippet(server, "Settings", ServerBuilder, guide.Take("Settings"));
-		// It wraps the registration the reader already has, whose using is already there.
+		// The reader's own App component.
 		AddSnippet(
-			server,
-			"OnlyInDevelopment",
-			ServerBuilder,
-			guide.Take("Only in development"),
-			"using Blazor.WhyDidYouRender.Extensions;"
+			client,
+			"Standalone",
+			"string[] args",
+			guide.Take("Standalone WebAssembly"),
+			"using App = ReadmeCheck.Client.Pages.Counter;"
 		);
+		AddSnippet(server, "Settings", ServerBuilder, guide.Take("Settings"));
+		AddSnippet(server, "OnlyInDevelopment", ServerBuilder, guide.Take("Only in development"));
 		await File.WriteAllTextAsync(
 			Path.Combine(server, "Components", "Pages", "SessionId.razor"),
 			"@page \"/session-id\"\n" + guide.Take("Only in development", "razor")
@@ -92,8 +90,7 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		await DotnetAsync(app, "add", "package", "OpenTelemetry.Exporter.OpenTelemetryProtocol", "--version", "1.15.3");
 
 		AddRegistration(app, readme.Take("Set it up"), "var app = builder.Build();");
-		// It adds to the block above it, whose using is already there.
-		AddSnippet(app, "Configured", ServerBuilder, readme.Take("Set it up"), $"using {Aspire};");
+		AddSnippet(app, "Configured", ServerBuilder, readme.Take("Set it up"));
 		AddSnippet(app, "OwnProvider", ServerBuilder, readme.Take("Your own OpenTelemetry setup"));
 		readme.AssertAllTaken();
 		var track = new CodeBlocks(packages.Root, "README.md").Take("Set it up", "razor");

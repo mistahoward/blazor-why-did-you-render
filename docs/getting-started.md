@@ -52,6 +52,7 @@ gets its own session, so each user's browser console only shows that user's rend
 
 ```csharp
 using Blazor.WhyDidYouRender.Extensions;
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -110,6 +111,8 @@ you set `AllowBrowserConsoleOutsideDevelopment`, and still writes them through `
 [Privacy](configuration.md#privacy) says more. To leave it out entirely, only register it where you want it:
 
 ```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
 if (builder.Environment.IsDevelopment())
     builder.Services.AddWhyDidYouRender();
 ```

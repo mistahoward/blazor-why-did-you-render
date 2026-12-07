@@ -127,6 +127,12 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
 - A collection marked that way whose items are mutable objects, since the copy holds the same objects.
+- A collection marked that way that can hold more than its items, like a `PagedList<T>` with a `TotalCount`. Only the
+  items get copied, so a new total would go unseen. The collections in `System.Collections` and the namespaces under it
+  don't count, except `BlockingCollection<T>`, which also has `IsAddingCompleted`. Neither does a class that only adds
+  methods to one of them. Any other class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET
+  Core's `StringValues` included. It goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>`
+  counts too.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
   so a change past them would go unseen.
 - A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was
@@ -159,7 +165,9 @@ be compared either.
 To get a real verdict instead:
 
 - Use immutable records for what you show, and replace them instead of changing them.
-- Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable.
+- Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use the
+  collections in `System.Collections` and the namespaces under it there, like `List<T>` and `Dictionary<TKey, TValue>`,
+  and keep anything else, like a page's total count, in a field or parameter of its own.
 - If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
   that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
   the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.

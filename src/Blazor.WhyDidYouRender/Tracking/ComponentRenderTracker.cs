@@ -590,8 +590,8 @@ public sealed class ComponentRenderTracker
 	/// <param name="compare">Whether to compare with the previous render's values.</param>
 	/// <param name="unseen">
 	/// Members a change could have gone unseen in this time: ones that couldn't be read now or at the last render, ones
-	/// that couldn't be compared, references that have just been set or are to another component, and collections too
-	/// long to copy whole.
+	/// that couldn't be compared, references that have just been set or are to another component, and collections that
+	/// are too long to copy whole or hold more than their items.
 	/// </param>
 	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string> unseen)
 	{
@@ -608,7 +608,10 @@ public sealed class ComponentRenderTracker
 			// An older value won't do instead: whether it matches or not says nothing about what the last render showed.
 			var isMissingAValue = ReferenceEquals(captured, _unread) || (compare && ReferenceEquals(previous, _unread));
 			var isToSomethingElse = member.IsReferenceToItsOwnType && !isMissingAValue && !IsNullOrToThisComponent(captured);
-			if (isMissingAValue || isToSomethingElse || captured is CollectionSnapshot { IsTruncated: true })
+			var canMissAChange =
+				captured is CollectionSnapshot { ShowsEveryChange: false }
+				|| (compare && previous is CollectionSnapshot { ShowsEveryChange: false });
+			if (isMissingAValue || isToSomethingElse || canMissAChange)
 				unseen.Add(member.DisplayName);
 			if (!compare || isMissingAValue || AreEqualOrUnseen(member.DisplayName, previous, captured, mode, unseen))
 				continue;

@@ -58,6 +58,38 @@ Code that used `RenderTrackerService` won't compile anymore. If a component can'
 `ComponentRenderTracker` itself.
 [Getting started](getting-started.md#components-that-already-have-a-base-class) shows how.
 
+## `WhyDidYouRenderConfig` is no longer a service
+
+3.x registered the settings object itself, so a component could inject it. 4.0 uses .NET's options instead. Injecting
+`WhyDidYouRenderConfig` still compiles, but it throws when the component renders, and
+`GetService<WhyDidYouRenderConfig>()` returns null. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read
+`CurrentValue`.
+
+Before:
+
+```razor
+@using Blazor.WhyDidYouRender.Configuration
+@inject WhyDidYouRenderConfig Config
+
+<p>Tracking is @(Config.Enabled ? "on" : "off").</p>
+```
+
+After:
+
+```razor
+@using Blazor.WhyDidYouRender.Configuration
+@using Microsoft.Extensions.Options
+@inject IOptionsMonitor<WhyDidYouRenderConfig> Options
+
+<p>Tracking is @(Options.CurrentValue.Enabled ? "on" : "off").</p>
+```
+
+- **The settings can change while the app runs.** On Server they follow the configuration when it reloads, so read
+  `CurrentValue` each time instead of keeping the object.
+- **Only read it.** Changing the object doesn't change what the tracker does. In 3.x it mostly didn't either: the
+  tracker had its own copy, so `Config.Enabled = false` left tracking on. To change a setting, change the
+  configuration or the `AddWhyDidYouRender` call.
+
 ## `IHttpContextAccessor` is no longer registered for you
 
 v3's `AddWhyDidYouRender` called `AddHttpContextAccessor()`. 4.0 doesn't use `HttpContext` at all. If your app was
@@ -203,6 +235,19 @@ For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumenta
 ## Removed types
 
 These public types were internal plumbing, so 4.0 removes them without an obsolete step first.
+
+3.x also registered some of them as services. If you injected one, this is what to use now:
+
+| 3.x service | 4.0 |
+| --- | --- |
+| `ISessionContextService` | `IRenderTrackingSession`, in the `Blazor.WhyDidYouRender` namespace. Its `Id` replaces `GetSessionId()`. It's scoped, so a singleton can't inject it. |
+| `IErrorTracker` | `ILogger`. The library's own problems are logged under the `Blazor.WhyDidYouRender` category, and 4.0 keeps no list of them to read back. |
+| `IWhyDidYouRenderLogger` | `ILogger<T>` for your own messages. 4.0 logs the renders itself. |
+| `IBrowserConsoleLogger`, `BrowserConsoleLogger` | `IJSRuntime` for your own messages, like `JS.InvokeVoidAsync("console.log", message)`. 4.0 writes the renders itself. |
+| `IHostingEnvironmentDetector` | `OperatingSystem.IsBrowser()`, which is true in WebAssembly. |
+| `ParameterChangeDetector`, `PerformanceTracker` | Nothing. 4.0 reports what changed and how long each render took. |
+
+The full list:
 
 **Replaced by the 4.0 tracker:**
 `AspireWhyDidYouRenderLogger`, `BrowserConsoleLogger`, `CacheConfiguration`, `CacheEntry`, `CacheInfo`,

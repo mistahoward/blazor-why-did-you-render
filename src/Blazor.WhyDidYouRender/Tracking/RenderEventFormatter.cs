@@ -277,7 +277,7 @@ internal static class RenderEventFormatter
 		(render.Verdict, render.Reason) switch
 		{
 			(RenderVerdict.Avoidable, RenderReason.ParametersUnchanged) =>
-				"Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.",
+				"When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.",
 			(RenderVerdict.Avoidable, _) when render.Triggers.StateHasChangedCalls > 0 =>
 				"Only call StateHasChanged when something changed. Event handlers re-render on their own, so they don't need it.",
 			(RenderVerdict.Avoidable, _) =>

@@ -1,0 +1,1 @@
+-   **The tip on a child that was rendered again with the same values is right about `EventCallback`s.** It said one always makes Blazor render the child again, but on .NET 10 one with the same handler doesn't.

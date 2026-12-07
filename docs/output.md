@@ -117,7 +117,7 @@ A child whose parent rendered it again with the same object parameter:
     ├─────────┼───────────┼──────────┼─────────────────┼─────────────────┼───────────┤
     │ 0       │ parameter │ Settings │ (ChildSettings) │ (ChildSettings) │ unchanged │
     └─────────┴───────────┴──────────┴─────────────────┴─────────────────┴───────────┘
-    Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.
+    Tip: When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.
     session 1a2b3c4d · Server
 ```
 

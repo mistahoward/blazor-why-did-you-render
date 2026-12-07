@@ -207,6 +207,7 @@ internal sealed class TrackedFieldCatalog
 	/// <summary>The members this type tracks under these options, worked out once per options snapshot.</summary>
 	public FieldPlan GetPlan(TrackingOptions options) => _plansByOptions.GetValue(options, BuildPlan);
 
+	/// <summary>docs/how-it-works.md describes what's compared and what can't be seen. Change both together.</summary>
 	private FieldPlan BuildPlan(TrackingOptions options)
 	{
 		// Compared for what the parent passes, so it's a parameter even if it has a hand-written get and set, which makes

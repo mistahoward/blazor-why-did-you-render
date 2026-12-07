@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
@@ -426,13 +427,19 @@ public sealed class ComponentRenderTracker
 		}
 	}
 
-	private bool IsTracking(out TrackingOptions options)
+	/// <summary>
+	/// Whether this component is tracked right now. If not, it also forgets the baseline, whichever call notices first:
+	/// what happens from here on goes unseen, so a later render has nothing to be compared with.
+	/// </summary>
+	private bool IsTracking([NotNullWhen(true)] out TrackingOptions? options)
 	{
-		options = _context?.Options!;
-		var isTracking = !_isDisabled && _context is not null && options.Enabled && options.Components.Allows(_componentType);
-		if (!isTracking && _hasBaseline)
+		options = _context?.Options;
+		if (!_isDisabled && options is { Enabled: true } && options.Components.Allows(_componentType))
+			return true;
+
+		if (_hasBaseline)
 			ForgetBaseline();
-		return isTracking;
+		return false;
 	}
 
 	private void RenderAndTrack(RenderTreeBuilder builder)
@@ -529,6 +536,7 @@ public sealed class ComponentRenderTracker
 		);
 	}
 
+	/// <summary>docs/how-it-works.md describes these rules, in this order. Change both together.</summary>
 	private static (RenderVerdict Verdict, RenderReason Reason) Judge(
 		TrackingOptions options,
 		bool hasUnobservedMembers,
@@ -787,6 +795,7 @@ public sealed class ComponentRenderTracker
 		}
 	}
 
+	/// <summary>What asked for a render since the last time this was called. It starts over from nothing.</summary>
 	private RenderTriggers TakeTriggers()
 	{
 		var triggers = new RenderTriggers(
@@ -826,12 +835,7 @@ public sealed class ComponentRenderTracker
 	{
 		_hasBaseline = false;
 		_planOptions = null;
-		_parametersSet = false;
-		_pendingParameterChanges = null;
-		_pendingEvents = null;
-		Interlocked.Exchange(ref _stateHasChangedCalls, 0);
-		Interlocked.Exchange(ref _stateHasChangedViaInvokeAsync, 0);
-		Interlocked.Exchange(ref _isIntentional, 0);
+		_ = TakeTriggers();
 	}
 
 	private void Fail(TrackingFailure failure, Exception exception)

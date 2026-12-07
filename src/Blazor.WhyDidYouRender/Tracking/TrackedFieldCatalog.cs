@@ -92,7 +92,7 @@ internal sealed record ParameterMember(
 
 	/// <summary>Whether <c>[TrackState(TrackCollectionContents = true)]</c> has the tracker compare copies of this value's items.</summary>
 	public bool IsComparedByItsItems(object? value) =>
-		Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 }
+		TrackedFieldCatalog.ModeFor(Track) == ComparisonMode.Collection
 		&& !CapturesUnmatchedValues
 		&& (value is null || ValueComparer.IsSequence(value.GetType()));
 }
@@ -225,7 +225,7 @@ internal sealed class TrackedFieldCatalog
 		var watchedParameters = options.TrackParameterChanges
 			? parameters
 				.Concat(members.Where(m => m.Ignore is not null && IsComparedByItsItems(m)))
-				.Select(p => (Member: p, Mode: p.Track is not null ? ModeFor(p.Track) : DefaultModeFor(p.ValueType)))
+				.Select(p => (Member: p, Mode: ModeFor(p.Track) ?? DefaultModeFor(p.ValueType)))
 				.ToList()
 			: [];
 		var kept = TrackedState(options, stateMembers).Concat(watchedParameters).ToArray();
@@ -268,9 +268,9 @@ internal sealed class TrackedFieldCatalog
 		var autoTracked = new List<(TrackedMember Member, ComparisonMode Mode)>();
 		foreach (var member in stateMembers)
 		{
-			if (member.Track is not null)
+			if (ModeFor(member.Track) is { } mode)
 			{
-				explicitlyTracked.Add((member, ModeFor(member.Track)));
+				explicitlyTracked.Add((member, mode));
 				continue;
 			}
 
@@ -298,10 +298,7 @@ internal sealed class TrackedFieldCatalog
 	{
 		var type = parameter.ValueType;
 		var isCodeToRun =
-			typeof(Delegate).IsAssignableFrom(type)
-			|| typeof(Expression).IsAssignableFrom(type)
-			|| type == typeof(EventCallback)
-			|| (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
+			typeof(Delegate).IsAssignableFrom(type) || typeof(Expression).IsAssignableFrom(type) || ParameterDiff.IsEventCallback(type);
 		var isUnmatchedValues = string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
 		return !isCodeToRun && !isUnmatchedValues;
 	}
@@ -359,10 +356,15 @@ internal sealed class TrackedFieldCatalog
 	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>
 		member.IsReadOnly && ValueComparer.CannotChangeInPlace(member.ValueType);
 
-	private static ComparisonMode ModeFor(TrackStateAttribute track) =>
-		track.MaxComparisonDepth == 0 ? ComparisonMode.Reference
-		: track.TrackCollectionContents ? ComparisonMode.Collection
-		: ComparisonMode.Value;
+	/// <summary>How <c>[TrackState]</c> says to compare a member, or null for one without it.</summary>
+	internal static ComparisonMode? ModeFor(TrackStateAttribute? track) =>
+		track switch
+		{
+			null => null,
+			{ MaxComparisonDepth: 0 } => ComparisonMode.Reference,
+			{ TrackCollectionContents: true } => ComparisonMode.Collection,
+			_ => ComparisonMode.Value,
+		};
 
 	/// <summary>
 	/// The component's own type, then each base type, stopping before <see cref="ComponentBase"/> and the library's own

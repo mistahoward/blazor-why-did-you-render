@@ -158,7 +158,7 @@ internal sealed class TrackedFieldCatalog
 
 	public Type ComponentType { get; }
 
-	/// <summary>The type's name as output shows it, with generic arguments: <c>Grid&lt;Person&gt;</c>.</summary>
+	/// <summary>The type's name from <see cref="TypeNames"/>, kept because every render of the component reports it.</summary>
 	public string FriendlyName { get; }
 
 	public bool IgnoresStateTracking { get; }
@@ -528,20 +528,26 @@ internal sealed class TrackedFieldCatalog
 		return marks.Contains(null) ? null : marks.FirstOrDefault();
 	}
 
+	/// <summary>
+	/// Gives each member a name of its own, since the tracker looks them up by it. Two base types can have the same name
+	/// too, in different namespaces say, so what's still the same after the type's name is numbered.
+	/// </summary>
 	private static TrackedMember[] DisambiguateNames(List<TrackedMember> members)
 	{
 		var duplicates = members.GroupBy(m => m.DisplayName).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-		return
-		[
-			.. members.Select(m =>
-				duplicates.Contains(m.DisplayName) && m.InheritanceDepth > 0
-					? m with
-					{
-						DisplayName = $"{m.DeclaringType.Name}.{m.DisplayName}",
-					}
-					: m
-			),
-		];
+		var timesUsed = new Dictionary<string, int>();
+		return [.. members.Select(m => m with { DisplayName = NumberIfUsed(WithTypeIfShared(m)) })];
+
+		string WithTypeIfShared(TrackedMember member) =>
+			duplicates.Contains(member.DisplayName) && member.InheritanceDepth > 0
+				? $"{TypeNames.Of(member.DeclaringType)}.{member.DisplayName}"
+				: member.DisplayName;
+
+		string NumberIfUsed(string name)
+		{
+			var count = timesUsed[name] = timesUsed.GetValueOrDefault(name) + 1;
+			return count == 1 ? name : $"{name} ({count})";
+		}
 	}
 
 	private static List<ParameterMember> DiscoverParameters(List<Type> hierarchy)

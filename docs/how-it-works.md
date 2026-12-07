@@ -28,9 +28,10 @@ Between two renders, the tracker collects what asked for the next one:
   Calls made through `InvokeAsync` say so: `StateHasChanged (via InvokeAsync)`. A call that `ShouldRender` says no to
   isn't counted. (A component that hosts its own tracker has to call `AfterStateHasChanged()` for that.)
 - **Marked intentional:** the component called `StateHasChangedIntentionally()`.
-- **Async lifecycle:** the render happened while `OnInitializedAsync` or `OnParametersSetAsync` was still running,
-  around an `await`. Blazor asks for renders of its own then, and the tracker can't see whether it asked for this one.
-  So a click or a parent's render in that time lists it too. (A component that hosts its own tracker never lists it.)
+- **Async lifecycle:** `OnInitializedAsync` or `OnParametersSetAsync` was running, waiting on an `await`, or had just
+  finished. Blazor asks for renders of its own then, one of them right after the method finishes, and the tracker can't
+  see whether it asked for this one. So a click or a parent's render in that time lists it too. (A component that hosts
+  its own tracker never lists it.)
 
 When none of those happened, the render came from somewhere the tracker can't see: Blazor itself, Hot Reload, or an
 event in a component that hosts its own tracker.
@@ -112,9 +113,9 @@ The tracker goes down this list in order, and the first one that applies is the 
 7. **Can't tell,** when a parameter can't be compared. It names the parameters.
 8. **Can't tell,** when the component has something the tracker can't see inside, whether the component or its parent
    asked for the render. A parent's render can be the one that shows a change in there. It names them.
-9. **Can't tell,** when an async lifecycle method is still running, whatever else asked for the render. It may be one
-   Blazor makes itself to continue that method, and then there's nothing to skip. (Not in a component that hosts its
-   own tracker, which can't see those methods.)
+9. **Can't tell,** when an async lifecycle method is running or has just finished, whatever else asked for the render.
+   It may be one Blazor makes itself for that method, and then there's nothing to skip. (Not in a component that hosts
+   its own tracker, which can't see those methods.)
 10. **Avoidable:** nothing changed, and the tracker could see everything that could have. A child that its parent
     rendered again gets "the parent re-rendered and passed the same values". A render the component asked for gets
     "nothing it tracks changed since the last render".
@@ -220,9 +221,9 @@ A tracker that a component hosts itself can't see the component's events. A rend
 "can't tell" when nothing the tracker compares changed. Sometimes handling the event makes the parent render the
 component too. Blazor does both in one render then, and it's judged like any other render the parent asks for.
 
-It can't see `OnInitializedAsync` or `OnParametersSetAsync` running either. A render the parent asks for in that time is
-judged like any other, so it can be "avoidable". One that only Blazor asked for is "can't tell" when nothing the tracker
-compares changed.
+It also can't see that `OnInitializedAsync` or `OnParametersSetAsync` is running or has just finished. A render the
+parent asks for in that time is judged like any other, so it can be "avoidable". One that only Blazor asked for is
+"can't tell" when nothing the tracker compares changed.
 
 ## Where renders show up
 

@@ -72,8 +72,10 @@ or device.
 
 The include and exclude lists take names with `*` for any run of characters, matched against the whole name and
 ignoring case: `Counter`, `*Layout`, `Grid*`. Component names are class names, and a generic `Grid<T>` is ``Grid`1``,
-so `Grid*` matches it. The state-tracking lists also match full type names. If a component matches both an include
-list and an exclude list, the exclusion wins.
+so `Grid*` matches it. A class nested in a generic one goes by its own name here: a component that prints as
+`Grid<Person>.Row` is matched by `Row`, not by `Grid*`, though `MyApp.Grid*` in a namespace list does match it. The
+state-tracking lists also match full type names. If a component matches both an include list and an exclude list, the
+exclusion wins.
 
 ### Settings that can't mean anything
 

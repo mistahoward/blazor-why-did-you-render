@@ -26,4 +26,12 @@
     <ProjectReference Include="..\..\src\Blazor.WhyDidYouRender\Blazor.WhyDidYouRender.csproj" />
     <ProjectReference Include="..\..\src\Blazor.WhyDidYouRender.Aspire\Blazor.WhyDidYouRender.Aspire.csproj" />
   </ItemGroup>
+
+  <!-- The sample pages are net10.0 only, so the tests that check their text are too. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="..\..\samples\Shared\Blazor.WhyDidYouRender.Samples.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <Compile Remove="Samples\**" />
+  </ItemGroup>
 </Project>

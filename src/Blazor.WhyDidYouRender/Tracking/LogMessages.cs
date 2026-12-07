@@ -82,9 +82,29 @@ internal static partial class LogMessages
 	[LoggerMessage(
 		EventId = 1100,
 		Level = LogLevel.Warning,
-		Message = "WhyDidYouRender stopped tracking an instance of {Component} after a {Failure} failure. Other components are still tracked."
+		Message = "WhyDidYouRender hit a failure ({Failure}) while tracking an instance of {Component}. {Outcome}"
 	)]
-	public static partial void TrackingFailed(ILogger logger, string component, TrackingFailure failure, Exception exception);
+	public static partial void TrackingFailed(
+		ILogger logger,
+		string component,
+		TrackingFailure failure,
+		string outcome,
+		Exception exception
+	);
+
+	/// <summary>What a failure meant for the instance it happened in. It has to match what <see cref="ComponentRenderTracker"/> does.</summary>
+	public static string OutcomeOf(TrackingFailure failure) =>
+		failure switch
+		{
+			TrackingFailure.State or TrackingFailure.EventHandlerName or TrackingFailure.PublishWarning =>
+				"That instance is still tracked.",
+			TrackingFailure.Setup
+			or TrackingFailure.Parameters
+			or TrackingFailure.Render
+			or TrackingFailure.Event
+			or TrackingFailure.Publish => "That instance is no longer tracked.",
+			_ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Decide what the log says about this kind."),
+		};
 
 	[LoggerMessage(
 		EventId = 1101,
@@ -148,11 +168,18 @@ internal static partial class LogMessages
 	[LoggerMessage(
 		EventId = 2100,
 		Level = LogLevel.Warning,
-		Message = "{Component} called StateHasChanged from a background thread. {Advice} [session {SessionId}]"
+		Message = "{Component} " + RenderEventFormatter.OffRendererThreadProblem + ". {Advice} [session {SessionId}]"
 	)]
 	public static partial void StateHasChangedOffRendererThread(ILogger logger, string component, string advice, string sessionId);
 
-	[LoggerMessage(EventId = 2000, Message = "{Component} render #{RenderNumber}: {Verdict}{Details} [session {SessionId}]")]
+	/// <summary>For a kind of warning that has no event id of its own yet, so it never goes out under another kind's.</summary>
+	[LoggerMessage(EventId = 2199, Level = LogLevel.Warning, Message = "{Component} {Problem}. {Advice} [session {SessionId}]")]
+	public static partial void OtherWarning(ILogger logger, string component, string problem, string advice, string sessionId);
+
+	[LoggerMessage(
+		EventId = 2000,
+		Message = "{Component} " + RenderEventFormatter.RenderNumberLabel + "{RenderNumber}: {Verdict}{Details} [session {SessionId}]"
+	)]
 	public static partial void Render(
 		ILogger logger,
 		LogLevel level,

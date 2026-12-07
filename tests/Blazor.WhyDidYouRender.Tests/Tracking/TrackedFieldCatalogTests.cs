@@ -1,3 +1,4 @@
+using System.Reflection;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
@@ -72,6 +73,21 @@ public class TrackedFieldCatalogTests
 		// An exception is mutable, so comparing it by reference misses changes inside it.
 		Assert.Equal(["CurrentException"], plan.UnobservedFields);
 		Assert.Empty(plan.UnobservedServices);
+	}
+
+	[Fact]
+	public void Blazors_own_bases_compute_no_other_property_a_component_could_show()
+	{
+		// The catalog finds auto-properties on these by itself. If a Blazor release adds a computed one, decide here.
+		const BindingFlags declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+		var bases = typeof(ComponentBase).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(ComponentBase)));
+		var computed = bases.SelectMany(t =>
+			t.GetProperties(declared)
+				.Where(p => p.GetMethod is { IsPrivate: false } && t.GetField($"<{p.Name}>k__BackingField", declared) is null)
+				.Select(p => p.Name)
+		);
+
+		Assert.Equal(["ScopedServices", "Service"], computed.Order());
 	}
 
 	[Fact]

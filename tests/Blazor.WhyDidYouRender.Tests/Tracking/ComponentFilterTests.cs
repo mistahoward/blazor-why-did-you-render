@@ -18,6 +18,20 @@ public class ComponentFilterTests
 		Assert.Equal(allowed, new ComponentFilter([pattern], null).Allows(typeof(CounterWidget)));
 
 	[Fact]
+	public void A_cached_answer_allocates_nothing()
+	{
+		// Allows runs on every render of every component, so its hot path mustn't make garbage.
+		var filter = new ComponentFilter(["Counter*"], null);
+		Assert.True(filter.Allows(typeof(CounterWidget)));
+
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		for (var i = 0; i < 100; i++)
+			filter.Allows(typeof(CounterWidget));
+
+		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+	}
+
+	[Fact]
 	public void Exclusions_win_over_inclusions()
 	{
 		var filter = new ComponentFilter(["*"], ["CounterWidget"]);

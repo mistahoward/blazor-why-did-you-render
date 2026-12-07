@@ -148,11 +148,18 @@ internal static partial class LogMessages
 	[LoggerMessage(
 		EventId = 2100,
 		Level = LogLevel.Warning,
-		Message = "{Component} called StateHasChanged from a background thread. {Advice} [session {SessionId}]"
+		Message = "{Component} " + RenderEventFormatter.OffRendererThreadProblem + ". {Advice} [session {SessionId}]"
 	)]
 	public static partial void StateHasChangedOffRendererThread(ILogger logger, string component, string advice, string sessionId);
 
-	[LoggerMessage(EventId = 2000, Message = "{Component} render #{RenderNumber}: {Verdict}{Details} [session {SessionId}]")]
+	/// <summary>For a kind of warning that has no event id of its own yet, so it never goes out under another kind's.</summary>
+	[LoggerMessage(EventId = 2199, Level = LogLevel.Warning, Message = "{Component} {Problem}. {Advice} [session {SessionId}]")]
+	public static partial void OtherWarning(ILogger logger, string component, string problem, string advice, string sessionId);
+
+	[LoggerMessage(
+		EventId = 2000,
+		Message = "{Component} " + RenderEventFormatter.RenderNumberLabel + "{RenderNumber}: {Verdict}{Details} [session {SessionId}]"
+	)]
 	public static partial void Render(
 		ILogger logger,
 		LogLevel level,

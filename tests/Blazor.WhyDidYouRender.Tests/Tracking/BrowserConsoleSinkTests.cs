@@ -76,11 +76,11 @@ public class BrowserConsoleSinkTests
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
 		Assert.Equal((RenderVerdict.Necessary, "necessary"), (message.Verdict, message.VerdictText));
 		Assert.Equal(RenderSeverity.Info, message.Severity);
-		Assert.Equal("_count changed", message.Headline);
-		Assert.Equal(new("Asked for by:", "event: IncrementCount"), message.Triggers);
-		Assert.Equal(("_count", "0", "1"), (message.Changes[0].Name, message.Changes[0].Previous, message.Changes[0].Current));
-		Assert.Equal("session feedc0de · Server", message.Footer);
-		Assert.False(message.Minimal);
+		var details = message.Details!;
+		Assert.Equal("_count changed", details.Headline);
+		Assert.Equal(new("Asked for by:", "event: IncrementCount"), details.Triggers);
+		Assert.Equal(("_count", "0", "1"), (details.Changes[0].Name, details.Changes[0].Previous, details.Changes[0].Current));
+		Assert.Equal("session feedc0de · Server", details.Footer);
 	}
 
 	[Fact]
@@ -105,9 +105,9 @@ public class BrowserConsoleSinkTests
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
 		Assert.Equal(RenderSeverity.Warning, message.Severity);
 		Assert.Equal("(1.5 ms, frequent: 9 renders in the last second)", message.Timing);
-		Assert.Equal("…and 2 more", message.MoreChanges);
-		Assert.Equal("Tip:", message.Tip?.Label);
-		Assert.Equal("session feedc0de", message.Footer);
+		Assert.Equal("…and 2 more", message.Details?.MoreChanges);
+		Assert.Equal("Tip:", message.Details?.Tip?.Label);
+		Assert.Equal("session feedc0de", message.Details?.Footer);
 	}
 
 	[Fact]
@@ -117,8 +117,30 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Renders.Create(stateChanges: [new("_label", "50%", "100%c")]), _session, _browserOn);
 
-		var change = Assert.Single(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Changes);
+		var change = Assert.Single(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Details!.Changes);
 		Assert.Equal(("\"50%\"", "\"100%c\""), (change.Previous, change.Current));
+	}
+
+	[Fact]
+	public async Task A_value_that_changes_after_the_write_is_sent_as_it_was()
+	{
+		var (sink, js, _) = CreateSink();
+		var gate = js.HoldImport();
+		var value = new ChangingValue { Text = "before" };
+
+		sink.Write(Renders.Create(stateChanges: [new("_value", null, value)]), _session, _browserOn);
+		value.Text = "after";
+		gate.SetResult();
+
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal("before", Assert.Single(message.Details!.Changes).Current);
+	}
+
+	private sealed class ChangingValue : IFormattable
+	{
+		public required string Text { get; set; }
+
+		public string ToString(string? format, IFormatProvider? formatProvider) => Text;
 	}
 
 	[Fact]
@@ -435,7 +457,7 @@ public class BrowserConsoleSinkTests
 	}
 
 	[Fact]
-	public async Task Minimal_verbosity_asks_the_script_for_a_single_line()
+	public async Task Minimal_verbosity_sends_the_script_only_the_line_it_draws()
 	{
 		var (sink, js, _) = CreateSink();
 		var minimal = TrackingOptions.From(
@@ -443,9 +465,20 @@ public class BrowserConsoleSinkTests
 			false
 		);
 
-		sink.Write(Render(1), _session, minimal);
+		var render = Renders.Create(
+			RenderVerdict.Avoidable,
+			triggers: Renders.Event("Save"),
+			stateChanges: [new("_count", 0, 1)],
+			duration: TimeSpan.FromMilliseconds(1.5)
+		);
+		sink.Write(render, _session, minimal);
 
-		Assert.True(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Minimal);
+		var entry = Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Entries);
+		var sent = JsonSerializer.SerializeToElement(entry.Render!, BrowserConsoleJsonContext.Default.BrowserRenderMessage);
+		Assert.Equal(
+			["Counter render #3", "Avoidable", "avoidable", "Warning", "(1.5 ms)"],
+			sent.EnumerateObject().Select(p => p.Value).Where(v => v.ValueKind != JsonValueKind.Null).Select(v => v.ToString())
+		);
 	}
 
 	private static IEnumerable<BrowserRenderMessage> RendersIn(BrowserBatch batch) =>

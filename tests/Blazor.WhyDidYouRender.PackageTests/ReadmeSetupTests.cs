@@ -28,7 +28,10 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		await DotnetAsync(client, "add", "package", Core, "--version", packages.Version);
 
 		var registration = readme.Take("Set it up");
-		AddRegistration(server, registration, "var app = builder.Build();");
+		// In Production only the guide's "Only in development" block runs, so nothing is registered there.
+		var (usings, register) = SplitUsings(registration);
+		var byEnvironment = $"if (builder.Environment.IsProduction())\nOnlyInDevelopment.Use(builder);\nelse\n{{\n{register}\n}}";
+		AddRegistration(server, $"{usings}\n{byEnvironment}", "var app = builder.Build();");
 		AddRegistration(client, registration, "await builder.Build().RunAsync();");
 		TrackComponent(Path.Combine(client, "Pages", "Counter.razor"), readme.Take("Set it up", "razor"));
 		TrackComponent(Path.Combine(server, "Components", "Pages", "Weather.razor"), guide.Take("Track a component", "razor"));
@@ -48,6 +51,10 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 			"using Blazor.WhyDidYouRender.Extensions;"
 		);
 		await File.WriteAllTextAsync(
+			Path.Combine(server, "Components", "Pages", "SessionId.razor"),
+			"@page \"/session-id\"\n" + guide.Take("Only in development", "razor")
+		);
+		await File.WriteAllTextAsync(
 			Path.Combine(server, "OrderGrid.cs"),
 			guide.Take("Components that already have a base class")
 				+ "public class SomeLibraryComponentBase : Microsoft.AspNetCore.Components.ComponentBase;"
@@ -65,7 +72,11 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		await running.WaitForLogAsync(RenderOf("Counter"));
 		await running.AssertServesAsync("/weather");
 		await running.WaitForLogAsync(RenderOf("Weather"));
+		Assert.Matches("<p>WhyDidYouRender session [0-9a-f]{8}</p>", await running.AssertServesAsync("/session-id"));
 		await running.AssertServesAsync($"/_content/{Core}/whydidyourender.js");
+
+		await using var unregistered = Run(server, "ReadmeCheck", framework, "Production");
+		Assert.DoesNotContain("WhyDidYouRender session", await unregistered.AssertServesAsync("/session-id"));
 	}
 
 	[Theory(Timeout = 600_000)]
@@ -121,8 +132,11 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 	private static async Task<RunningApp> BuildAndRunAsync(string project, string name, string framework)
 	{
 		await DotnetAsync(project, "build");
-		return new RunningApp(project, Path.Combine(project, "bin", "Debug", framework, $"{name}.dll"));
+		return Run(project, name, framework);
 	}
+
+	private static RunningApp Run(string project, string name, string framework, string environment = "Development") =>
+		new(project, Path.Combine(project, "bin", "Debug", framework, $"{name}.dll"), environment);
 
 	private static string RenderOf(string component) => $@"Blazor\.WhyDidYouRender\.Renders\[\d+\]\s+.*\b{component}\b";
 

@@ -51,6 +51,11 @@ event in a component that hosts its own tracker.
   place, or when a new one is equal to the old. Equal says nothing about what it holds: a record or tuple holding a
   `List<T>` compares the list by reference, and an entity's `Equals` may compare only its `Id`. That holds with
   `[TrackState(MaxComparisonDepth = 0)]` too.
+- A collection marked `[TrackState(TrackCollectionContents = true)]` by its items, against a copy from the last render
+  instead of what the component has now, since either side can change a list in place. Items the component added and
+  already showed aren't a change when the parent passes the list again. Ones that haven't been shown yet are. If the
+  component replaces the list it's passed, by sorting it in `OnParametersSet` for example, it's still the parent's change
+  when the items passed aren't the ones last shown.
 - A `RenderFragment` is unchanged only when it's the exact same instance. A new one can't be compared, because it
   draws whatever its parent's state is now.
 - Handlers and `EventCallback`s are unchanged when they call the same method on the same object. A new lambda can't

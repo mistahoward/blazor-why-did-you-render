@@ -79,7 +79,7 @@ The tracker goes down this list in order, and the first one that applies is the 
    changed, or Hot Reload changed its code. It's the baseline the next render gets compared with.
 2. **Necessary:** a parameter changed, or a field it compares changed. It names them.
 3. **Necessary,** "asked for with StateHasChangedIntentionally": the component said this render is needed.
-4. **Can't tell,** when `DetectUnnecessaryRerenders` is off.
+4. **Can't tell,** when `DetectAvoidableRenders` is off.
 5. **Can't tell,** when nothing the tracker can see asked for the render.
 6. **Can't tell,** when the parent passed parameters but `TrackParameterChanges` is off.
 7. **Can't tell,** when a parameter can't be compared. It names the parameters.
@@ -106,7 +106,7 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   so a change past them would go unseen.
 - A `readonly` field that holds a mutable object.
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
-  or not marked `[TrackState]` with `AutoTrackSimpleTypes` off.
+  or not marked `[TrackState]` with `AutoTrackFields` off.
 - A parameter that holds a mutable object, which the component could change in place.
 - Any parameter but a handler or a `RenderFragment`, when `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold

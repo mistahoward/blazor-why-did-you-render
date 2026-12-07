@@ -1,0 +1,2 @@
+-   Changes to `BannedSymbols.txt`, `Directory.*.targets`, `.editorconfig`, `eng/` and `.claude/` now get the top review tier from `eng/risk-floor.cs`, because each can weaken a check.
+-   `dotnet format` can update the `PublicAPI.Unshipped.txt` files again: the build listed them twice, which stopped it from fixing anything. `CLAUDE.md` has the commands, including how to drop stale entries.

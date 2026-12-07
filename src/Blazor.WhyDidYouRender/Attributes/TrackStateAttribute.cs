@@ -6,8 +6,8 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// every field as well, so a new record with the same values isn't a change.
 /// </summary>
 /// <remarks>
-/// Fields that aren't <c>readonly</c> are tracked without it: simple types by value, everything else by reference.
-/// It also works on a computed property with no backing field, and on a <c>[Parameter]</c>.
+/// Fields that aren't <c>readonly</c> are tracked without it: simple values and structs, tuples included, by value, and
+/// other objects by reference. It also works on a computed property with no backing field, and on a <c>[Parameter]</c>.
 /// <code>
 /// [TrackState]
 /// private Filter _filter = new("all");
@@ -20,8 +20,9 @@ namespace Blazor.WhyDidYouRender.Attributes;
 public sealed partial class TrackStateAttribute : Attribute
 {
 	/// <summary>
-	/// <c>0</c> compares the field by reference only. Any other value (the default is <c>1</c>) compares it by value,
-	/// with the type's own <c>Equals</c> and, for an immutable type, every field as well, nested objects included.
+	/// <c>0</c> compares an object by reference only, and a struct or tuple still by value. Any other value (the default is
+	/// <c>1</c>) compares by value, with the type's own <c>Equals</c> and, for an immutable type, every field as well,
+	/// nested objects included.
 	/// </summary>
 	public int MaxComparisonDepth { get; set; } = 1;
 

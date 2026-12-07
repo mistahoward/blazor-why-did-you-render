@@ -103,20 +103,20 @@ public class TrackerResilienceTests
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
-		var cut = bunit.Render<PriceTag>();
+		var cut = bunit.Render<PriceTag<Plain>>();
 
 		for (var amount = 1; amount <= 2; amount++)
 		{
 			cut.Instance.Price = new Money(amount);
 			cut.InvokeAsync(cut.Instance.Refresh);
-			AssertCannotSee(nameof(PriceTag.Price), tracking.LastFor<PriceTag>());
+			AssertCannotSee(nameof(PriceTag<Plain>.Price), tracking.LastFor<PriceTag<Plain>>());
 		}
 
 		// Both values were read, so the next render has the last one's to compare with.
 		cut.Instance.Price = new Money(2);
 		cut.InvokeAsync(cut.Instance.Refresh);
-		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceTag>().Verdict);
-		AssertReportedOnce<PriceTag>(tracking);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceTag<Plain>>().Verdict);
+		AssertReportedOnce<PriceTag<Plain>>(tracking);
 	}
 
 	[Fact]
@@ -124,14 +124,14 @@ public class TrackerResilienceTests
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
-		var cut = bunit.Render<PriceTag>();
+		var cut = bunit.Render<PriceTag<Beside>>();
 
 		(cut.Instance.Price, cut.Instance.Title) = (new Money(1), "new");
 		cut.InvokeAsync(cut.Instance.Refresh);
 
-		var render = tracking.LastFor<PriceTag>();
+		var render = tracking.LastFor<PriceTag<Beside>>();
 		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
-		Assert.Equal(nameof(PriceTag.Title), Assert.Single(render.StateChanges).Name);
+		Assert.Equal(nameof(PriceTag<Beside>.Title), Assert.Single(render.StateChanges).Name);
 	}
 
 	[Fact]
@@ -297,7 +297,8 @@ public class TrackerResilienceTests
 		public override int GetHashCode() => _amount;
 	}
 
-	private sealed class PriceTag : TrackedComponentBase
+	/// <summary>A failure is reported once per component type, so each test uses its own.</summary>
+	private sealed class PriceTag<TTest> : TrackedComponentBase
 	{
 		[TrackState]
 		public Money Price { get; set; } = new(0);

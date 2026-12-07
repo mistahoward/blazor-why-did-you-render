@@ -187,10 +187,10 @@ At `Minimal` verbosity, each render is one line instead of a group:
 - **Prerendered and static renders.** They happen on the server before there's a browser connection, so they only
   show up in the server log. The browser's first group is the first interactive render.
 - **Renders while the browser can't be reached.** Output pauses, and once the browser is back it tells you how many
-  it missed:
+  it missed, warnings included:
 
   ```text
-  [WhyDidYouRender] 12 render event(s) weren't shown: the browser couldn't be reached, or too many arrived at once.
+  [WhyDidYouRender] 12 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.
   ```
 
 Pausing and resuming an Interactive Server circuit starts a new session, with a new id.

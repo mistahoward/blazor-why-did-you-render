@@ -157,6 +157,48 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	}
 
 	[Fact]
+	public async Task Renders_and_warnings_sent_together_show_in_the_order_they_happened()
+	{
+		await OpenScenarioAsync("static", "counter");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [
+					{ "render": {{RenderJson("First")}}, "warning": null },
+					{ "render": null, "warning": { "title": "Warning", "advice": "advice", "session": "1", "renderer": null } },
+					{ "render": {{RenderJson("Last")}}, "warning": null }
+				],
+				"dropped": 0
+			}
+			"""
+		);
+		await WaitForGroupAsync("Last");
+
+		var titles = (await ShowAsync(ConsoleMessages))
+			.Where(m => m.Type == "startGroupCollapsed" || IsLibraryConsoleWarning(m))
+			.Select(m => m.Text.Split(' ', '\n')[1]);
+		Assert.Equal(["First", "Warning", "Last"], titles);
+		await AssertNoErrorsAsync();
+	}
+
+	/// <summary>
+	/// Calls the script the way .NET does, for what no component can cause on cue. BrowserScriptContractTests checks that
+	/// .NET sends this shape, and BrowserConsoleSinkTests what it sends.
+	/// </summary>
+	private Task LogBatchAsync(string json) =>
+		Page.EvaluateAsync("async json => (await import('/_content/Blazor.WhyDidYouRender/whydidyourender.js')).logBatch(json)", json);
+
+	private static string RenderJson(string title) =>
+		$$"""
+			{
+				"title": "{{title}}", "verdict": "necessary", "headline": "why", "triggers": [], "changes": [],
+				"changesNotListed": 0, "tip": null, "duration": null, "frequency": null, "session": "1", "renderer": null,
+				"minimal": false
+			}
+			""";
+
+	[Fact]
 	public async Task In_WebAssembly_there_is_one_thread_so_the_call_works_and_nothing_is_reported()
 	{
 		var frame = await OpenScenarioAsync("wasm", "background-thread");

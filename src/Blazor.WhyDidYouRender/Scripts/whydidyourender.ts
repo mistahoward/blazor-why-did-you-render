@@ -3,7 +3,7 @@
 // %s argument, never as the format string itself, so a % in a value can't be read as a format code.
 //
 // The build compiles this to wwwroot/whydidyourender.js (see tsconfig.json), which ships as a static web
-// asset. The shapes below mirror BrowserBatch, BrowserRenderMessage and BrowserChange in BrowserConsoleSink.cs.
+// asset. The interfaces below mirror the records in BrowserConsoleSink.cs, and BrowserScriptContractTests compares them.
 
 /** One change shown under a render: a parameter or a tracked field, before and after. */
 interface BrowserChange {
@@ -38,10 +38,15 @@ interface BrowserWarning {
 	renderer: string | null;
 }
 
-/** What one logBatch call receives: the events, the warnings, and how many were dropped since the last batch got through. */
+/** One thing to draw: a render or a warning, never both. */
+interface BrowserEntry {
+	render: BrowserRenderMessage | null;
+	warning: BrowserWarning | null;
+}
+
+/** What one logBatch call receives: what to draw, in order, and how much was dropped since the last batch got through. */
 interface BrowserBatch {
-	events: BrowserRenderMessage[];
-	warnings: BrowserWarning[];
+	entries: BrowserEntry[];
 	dropped: number;
 }
 
@@ -56,19 +61,21 @@ const verdictStyles: Readonly<Record<string, string>> = {
 };
 
 /**
- * Draws a batch: each warning as a console.warn, each render event as one collapsed console group, then a
- * note of any entries the library had to drop (while the browser was unreachable, or because too many arrived
- * at once).
+ * Draws a batch in the order it happened: each warning as a console.warn, each render as one collapsed console
+ * group. Then a note of any the library had to drop (while the browser was unreachable, or because too many
+ * arrived at once).
  * @param json A serialized {@link BrowserBatch}.
  */
 export function logBatch(json: string): void {
 	const batch = JSON.parse(json) as BrowserBatch;
-	for (const warning of batch.warnings) {
-		warn(warning);
-	}
+	for (const entry of batch.entries) {
+		if (entry.warning) {
+			warn(entry.warning);
+		}
 
-	for (const renderEvent of batch.events) {
-		draw(renderEvent);
+		if (entry.render) {
+			draw(entry.render);
+		}
 	}
 
 	if (batch.dropped > 0) {
@@ -76,7 +83,7 @@ export function logBatch(json: string): void {
 			"%c[WhyDidYouRender]%c %s",
 			prefixStyle,
 			resetStyle,
-			`${batch.dropped} render event(s) weren't shown: the browser couldn't be reached, or too many arrived at once.`,
+			`${batch.dropped} message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.`,
 		);
 	}
 }

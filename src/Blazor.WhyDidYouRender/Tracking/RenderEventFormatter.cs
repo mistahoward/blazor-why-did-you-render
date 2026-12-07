@@ -87,23 +87,41 @@ internal static class RenderEventFormatter
 			_ => new($"{warning.ComponentName}: {warning.Kind}", ""),
 		};
 
-	/// <summary>Formats a captured value for output: short, never calls into user code beyond a record's own ToString.</summary>
+	/// <summary>
+	/// Formats a captured value for output, cut short if it's long. The only user code it calls is <c>ToString</c>: an
+	/// <see cref="IFormattable"/>'s, or an immutable type's own (a record's reads its properties). If that throws, the
+	/// value prints as its type's name.
+	/// </summary>
 	public static string FormatValue(object? value)
 	{
-		var text = value switch
+		var text = value is null ? "null" : DescribeOrTypeName(value);
+		return text.Length <= MaxValueLength ? text : string.Concat(text.AsSpan(0, MaxValueLength - 1), "…");
+	}
+
+	private static string DescribeOrTypeName(object value)
+	{
+		try
 		{
-			null => "null",
+			// A user's ToString can return null, whatever its signature says.
+			return Describe(value) ?? "";
+		}
+		catch (Exception)
+		{
+			return $"({value.GetType().Name})";
+		}
+	}
+
+	private static string? Describe(object value) =>
+		value switch
+		{
 			string s => $"\"{s}\"",
 			CollectionSnapshot snapshot => $"[{snapshot.Count} item{(snapshot.Count == 1 ? "" : "s")}]",
 			Delegate handler => handler.Method.Name.StartsWith('<') ? "(lambda)" : handler.Method.Name,
 			IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
 			bool b => b ? "true" : "false",
-			_ when ValueComparer.IsImmutable(value.GetType()) && HasOwnToString(value.GetType()) => SafeToString(value),
+			_ when ValueComparer.IsImmutable(value.GetType()) && HasOwnToString(value.GetType()) => value.ToString(),
 			_ => $"({TrackedFieldCatalog.For(value.GetType()).FriendlyName})",
 		};
-
-		return text.Length <= MaxValueLength ? text : string.Concat(text.AsSpan(0, MaxValueLength - 1), "…");
-	}
 
 	private static string Explain(RenderEvent render) =>
 		render.Verdict switch
@@ -270,19 +288,7 @@ internal static class RenderEventFormatter
 	/// <summary>Records and types that override <c>ToString</c> say something useful; the default just repeats the full type name.</summary>
 	private static bool HasOwnToString(Type type)
 	{
-		var toString = type.GetMethod(nameof(ToString), Type.EmptyTypes);
+		var toString = type.GetMethod(nameof(ToString), genericParameterCount: 0, Type.EmptyTypes);
 		return toString is not null && toString.DeclaringType != typeof(object) && toString.DeclaringType != typeof(ValueType);
-	}
-
-	private static string SafeToString(object value)
-	{
-		try
-		{
-			return value.ToString() ?? "";
-		}
-		catch (Exception)
-		{
-			return $"({value.GetType().Name})";
-		}
 	}
 }

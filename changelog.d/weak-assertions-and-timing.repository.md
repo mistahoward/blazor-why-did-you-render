@@ -1,1 +1,2 @@
 -   Several tests check more than they did: what the settings errors and warnings say, that a component rendered from the root service provider still renders, and that each attribute's properties are in its own section of the configuration page.
+-   Tests no longer depend on how fast the machine is where a clock or a signal will do, and they fail when work on the renderer's thread throws.

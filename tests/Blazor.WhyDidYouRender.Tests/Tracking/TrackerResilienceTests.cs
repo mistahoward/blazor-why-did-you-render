@@ -1,0 +1,163 @@
+using System.Collections;
+using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
+using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components.Rendering;
+
+namespace Blazor.WhyDidYouRender.Tests.Tracking;
+
+/// <summary>What the tracker says, and doesn't break, when something it depends on fails.</summary>
+public class TrackerResilienceTests
+{
+	[Fact]
+	public void A_collection_that_changes_while_it_is_copied_makes_the_render_cannot_tell_and_names_it()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<ItemList>();
+
+		cut.Instance.Items.AddDuringNextCopy = 3;
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
+	}
+
+	[Fact]
+	public void The_render_after_a_failed_copy_has_nothing_to_compare_with_and_the_one_after_that_does()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<ItemList>();
+		cut.Instance.Items.AddDuringNextCopy = 3;
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		// Back to what the first render had. The second one showed the 3, so this render is needed.
+		cut.Instance.Items.Remove(3);
+		cut.InvokeAsync(cut.Instance.Refresh);
+		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<ItemList>().Verdict);
+		Assert.Empty(tracking.LastFor<ItemList>().UnobservedFields);
+	}
+
+	[Fact]
+	public void A_change_the_failed_copy_missed_is_not_blamed_on_the_next_render()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<ItemList>();
+		cut.Instance.Items.AddDuringNextCopy = 3;
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
+	}
+
+	[Fact]
+	public void A_property_that_throws_on_the_first_render_is_not_a_change_on_the_second()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<LateTitle>();
+
+		cut.Instance.IsReady = true;
+		cut.InvokeAsync(cut.Instance.Refresh);
+		AssertCannotSee(nameof(LateTitle.Title), tracking.LastFor<LateTitle>());
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<LateTitle>().Verdict);
+	}
+
+	[Fact]
+	public void A_property_that_always_throws_keeps_every_render_from_being_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<LateTitle>();
+
+		for (var i = 0; i < 2; i++)
+		{
+			cut.InvokeAsync(cut.Instance.Refresh);
+			AssertCannotSee(nameof(LateTitle.Title), tracking.LastFor<LateTitle>());
+		}
+	}
+
+	[Fact]
+	public void Every_member_that_could_not_be_read_is_named()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+
+		bunit.Render<TwoBrokenGetters>();
+
+		Assert.Equal(["First", "Second"], tracking.LastFor<TwoBrokenGetters>().UnobservedFields);
+	}
+
+	private static void AssertCannotSee(string name, RenderEvent render)
+	{
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal([name], render.UnobservedFields);
+		Assert.Empty(render.StateChanges);
+	}
+
+	private sealed class ItemList : TrackedComponentBase
+	{
+		[TrackState(TrackCollectionContents = true)]
+		public ItemsChangedMidCopy Items { get; } = new();
+
+		public void Refresh() => StateHasChanged();
+	}
+
+	/// <summary>Adds an item while it's being copied, as another thread would.</summary>
+	private sealed class ItemsChangedMidCopy : IReadOnlyCollection<int>
+	{
+		private readonly List<int> _items = [1, 2];
+
+		public int? AddDuringNextCopy { get; set; }
+
+		public int Count => _items.Count;
+
+		public void Remove(int item) => _items.Remove(item);
+
+		public IEnumerator<int> GetEnumerator()
+		{
+			foreach (var item in _items)
+			{
+				if (AddDuringNextCopy is { } added)
+				{
+					AddDuringNextCopy = null;
+					_items.Add(added);
+				}
+
+				yield return item;
+			}
+		}
+
+		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+	}
+
+	private sealed class TwoBrokenGetters : TrackedComponentBase
+	{
+		[TrackState]
+		public int First => throw new InvalidOperationException();
+
+		[TrackState]
+		public int Second => throw new InvalidOperationException();
+	}
+
+	private sealed class LateTitle : TrackedComponentBase
+	{
+		[IgnoreState]
+		public bool IsReady { get; set; }
+
+		[TrackState]
+		public string Title => IsReady ? "ready" : throw new InvalidOperationException("not ready");
+
+		public void Refresh() => StateHasChanged();
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, IsReady);
+	}
+}

@@ -1,0 +1,1 @@
+-   **A field the tracker couldn't read no longer makes a render "avoidable".** When a `[TrackState]` property throws, or another thread changes a collection while it's being copied, that render and the next one are "can't tell" and name the member, unless something else changed.

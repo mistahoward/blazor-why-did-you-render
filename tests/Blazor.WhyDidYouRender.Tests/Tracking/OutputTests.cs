@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
 using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
@@ -70,6 +73,16 @@ internal static class CollectedLogs
 internal sealed class ThrowingFormattable : IFormattable
 {
 	public string ToString(string? format, IFormatProvider? formatProvider) => throw new InvalidOperationException("user code");
+}
+
+/// <summary>A logger factory that can't create a logger, as when one of its providers throws from <c>CreateLogger</c>.</summary>
+internal sealed class BrokenLoggerFactory : ILoggerFactory
+{
+	public ILogger CreateLogger(string categoryName) => throw new IOException("log file locked");
+
+	public void AddProvider(ILoggerProvider provider) { }
+
+	public void Dispose() { }
 }
 
 public class RenderEventFormatterTests
@@ -761,7 +774,86 @@ public class RenderTrackingSessionTests
 		Assert.Null(thrown);
 	}
 
-	private static ILoggerFactory LoggerFactoryThrowingFrom(LogLevel level) =>
+	[Fact]
+	public void A_session_whose_logger_cannot_be_created_works_without_one()
+	{
+		var working = new RecordingSink("working");
+		var services = new ServiceCollection()
+			.AddSingleton<IRenderEventSink>(new RecordingSink("failing") { Throws = true })
+			.AddSingleton<IRenderEventSink>(working)
+			.BuildServiceProvider();
+		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), CollectedLogs.Create().Factory);
+		var session = new RenderTrackingSession(holder, services, new BrokenLoggerFactory());
+
+		session.Publish(Renders.Create());
+		session.ReportFailure(TrackingFailure.State, typeof(List<int>), new InvalidOperationException("boom"));
+
+		Assert.Equal(1, working.Calls);
+	}
+
+	[Fact]
+	public void A_renders_log_that_cannot_be_created_turns_off_only_the_logger_output()
+	{
+		var rendersLog = new FailingRendersLogProvider { Fails = true };
+		var working = new RecordingSink("working");
+		var (provider, logs) = CreateApp(rendersLog, working);
+		using var _ = provider;
+		using var scope = provider.CreateScope();
+		var session = scope.ServiceProvider.GetRequiredService<RenderTrackingSession>();
+
+		var thrown = Record.Exception(() =>
+		{
+			session.Publish(Renders.Create());
+			session.PublishWarning(Warnings.OffRendererThread());
+			session.Publish(Renders.Create());
+		});
+
+		Assert.Null(thrown);
+		Assert.Equal(3, working.Calls);
+		Assert.Equal(1, rendersLog.Attempts);
+		var report = Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1101);
+		Assert.Contains("logger output failed", report.Message);
+		Assert.IsType<IOException>(report.Exception);
+	}
+
+	[Fact]
+	public void A_later_session_logs_once_the_renders_log_can_be_created()
+	{
+		var rendersLog = new FailingRendersLogProvider { Fails = true };
+		var working = new RecordingSink("working");
+		var (provider, logs) = CreateApp(rendersLog, working);
+		using var _ = provider;
+		using var firstScope = provider.CreateScope();
+		using var laterScope = provider.CreateScope();
+		var first = firstScope.ServiceProvider.GetRequiredService<RenderTrackingSession>();
+		var later = laterScope.ServiceProvider.GetRequiredService<RenderTrackingSession>();
+
+		first.Publish(Renders.Create());
+		rendersLog.Fails = false;
+		later.Publish(Renders.Create());
+		later.Publish(Renders.Create());
+		first.Publish(Renders.Create());
+
+		var renders = logs.GetSnapshot().Where(r => r.Category == LogCategories.Renders).ToArray();
+		Assert.Equal([later.Id, later.Id], renders.Select(r => r.GetStructuredStateValue("SessionId")));
+		Assert.Equal(4, working.Calls);
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1101);
+	}
+
+	[Fact]
+	public void Reporting_a_tracking_failure_survives_a_component_type_that_cannot_be_read()
+	{
+		var (session, _) = CreateSession();
+
+		var thrown = Record.Exception(() =>
+			session.ReportFailure(TrackingFailure.State, new UnreadableType(), new InvalidOperationException("boom"))
+		);
+
+		Assert.Null(thrown);
+	}
+
+	/// <summary>Logs from this level up throw.</summary>
+	internal static ILoggerFactory LoggerFactoryThrowingFrom(LogLevel level) =>
 		LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new ThrowingLoggerProvider(level)));
 
 	private sealed class ThrowingLoggerProvider(LogLevel level) : ILoggerProvider, ILogger
@@ -782,6 +874,43 @@ public class RenderTrackingSessionTests
 		) => throw new IOException("log file locked");
 
 		public void Dispose() { }
+	}
+
+	/// <summary>The library registered as an app does it, with the logger output on and one more output after it.</summary>
+	private static (ServiceProvider Provider, FakeLogCollector Logs) CreateApp(ILoggerProvider loggerProvider, IRenderEventSink sink)
+	{
+		var logs = new FakeLogCollector();
+		var services = new ServiceCollection();
+		services.AddLogging(builder =>
+			builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new FakeLoggerProvider(logs)).AddProvider(loggerProvider)
+		);
+		services.AddWhyDidYouRender(config => config.Output = TrackingOutput.Console);
+		services.AddSingleton(sink);
+		return (services.BuildServiceProvider(), logs);
+	}
+
+	/// <summary>Throws from <c>CreateLogger</c> for the renders category while <see cref="Fails"/> is set.</summary>
+	private sealed class FailingRendersLogProvider : ILoggerProvider
+	{
+		public bool Fails { get; set; }
+
+		public int Attempts { get; private set; }
+
+		public ILogger CreateLogger(string categoryName)
+		{
+			if (categoryName != LogCategories.Renders)
+				return NullLogger.Instance;
+
+			Attempts++;
+			return Fails ? throw new IOException("log file locked") : NullLogger.Instance;
+		}
+
+		public void Dispose() { }
+	}
+
+	private sealed class UnreadableType() : TypeDelegator(typeof(object))
+	{
+		public override string Name => throw new TypeLoadException("can't be read");
 	}
 
 	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params IRenderEventSink[] sinks)

@@ -13,55 +13,52 @@
     <SupportedPlatform Include="browser" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <!-- The package's own default turns source maps on whatever tsconfig.json says; the shipped script has none. -->
-    <TypeScriptSourceMap>false</TypeScriptSourceMap>
-  </PropertyGroup>
-
   <ItemGroup>
     <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />
   </ItemGroup>
 
   <!--
-    Scripts/*.ts compile to wwwroot/*.js during the build (tsconfig.json), and the Razor SDK ships wwwroot as
-    static web assets. PrivateAssets keeps the compiler out of the package's dependencies.
+    Scripts/*.ts compile to wwwroot/*.js during the build, and the Razor SDK ships wwwroot as static web assets.
+    PrivateAssets keeps the compiler out of the package's dependencies. The package's own compile step passes
+    options that override tsconfig.json (target, noEmitOnError, source maps), so it's off, and
+    CompileBrowserScripts runs the compiler with tsconfig.json alone.
   -->
   <ItemGroup>
     <PackageReference Include="Microsoft.TypeScript.MSBuild" PrivateAssets="all" />
   </ItemGroup>
 
-  <!--
-    The three framework builds run in parallel and would all write the same wwwroot file, so only one of them
-    runs the compiler and the others ask it for the result.
-  -->
   <PropertyGroup>
-    <_BrowserScriptsTargetFramework>net10.0</_BrowserScriptsTargetFramework>
-    <TypeScriptCompileBlocked
-      Condition="'$(TargetFramework)' != '$(_BrowserScriptsTargetFramework)'"
-      >true</TypeScriptCompileBlocked
-    >
+    <TypeScriptCompileBlocked>true</TypeScriptCompileBlocked>
   </PropertyGroup>
 
+  <Target Name="CompileBrowserScripts">
+    <!-- As the package's own step does: NuGet doesn't always leave the compiler executable. -->
+    <Exec Command="chmod +x &quot;$(TscExe)&quot;" Condition="'$(OS)' != 'Windows_NT'" />
+    <Exec Command="&quot;$(TscExe)&quot; --project tsconfig.json" />
+  </Target>
+
+  <!-- `dotnet clean` deletes Clean items. One framework's clean is enough. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Clean Include="wwwroot\**\*.js" />
+  </ItemGroup>
+
   <!--
-    The Razor SDK lists wwwroot's static web assets before AssignTargetPaths, long before the compile step
-    where the TypeScript package runs the compiler. On a clean checkout (CI, every release) the script would be
-    missing from the package. So compile first, then list what's in wwwroot again. Removing before including
-    keeps an incremental build, where the evaluation glob already found the file, from listing it twice.
+    The Razor SDK lists wwwroot's static web assets early in the build. On a clean checkout (CI, every release) the
+    script would be missing from the package. So compile first, then list what's in wwwroot again. Removing before
+    including keeps an incremental build, where the evaluation glob already found the file, from listing it twice.
+
+    The three framework builds run in parallel and would all write the same wwwroot file, so they all ask the
+    net10.0 build to compile. MSBuild runs its target once, however many ask for it.
   -->
   <Target
     Name="CompileBrowserScriptsBeforeStaticWebAssets"
     BeforeTargets="ResolveProjectStaticWebAssets"
-    Condition="'$(TargetFramework)' != '' AND '$(NoBuild)' != 'true'"
+    Condition="'$(NoBuild)' != 'true'"
   >
-    <CallTarget
-      Targets="RunTscCompile"
-      Condition="'$(TargetFramework)' == '$(_BrowserScriptsTargetFramework)'"
-    />
     <MSBuild
       Projects="$(MSBuildProjectFullPath)"
-      Targets="RunTscCompile"
-      Properties="TargetFramework=$(_BrowserScriptsTargetFramework)"
-      Condition="'$(TargetFramework)' != '$(_BrowserScriptsTargetFramework)'"
+      Targets="CompileBrowserScripts"
+      Properties="TargetFramework=net10.0"
     />
     <ItemGroup>
       <_CompiledBrowserScript Include="wwwroot\**\*.js" />

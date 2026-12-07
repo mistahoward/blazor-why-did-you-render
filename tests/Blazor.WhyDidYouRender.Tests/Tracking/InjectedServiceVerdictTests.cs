@@ -110,6 +110,24 @@ public class InjectedServiceVerdictTests
 		Assert.Empty(tracking.Failures);
 	}
 
+	[Fact]
+	public void A_render_that_shows_what_an_in_process_runtime_returns_is_never_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var browser = new Browser { Width = 800 };
+		bunit.Services.AddSingleton<IJSInProcessRuntime>(browser);
+		var cut = bunit.Render<WindowWidth>();
+
+		browser.Width = 1024;
+		cut.InvokeAsync(cut.Instance.OnResize);
+
+		Assert.Equal("1024", cut.Markup);
+		var render = tracking.LastFor<WindowWidth>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["JS"], render.UnobservedServices);
+	}
+
 	internal sealed class Cart
 	{
 		public int Count { get; set; }
@@ -170,6 +188,28 @@ public class InjectedServiceVerdictTests
 			Button(builder, this, 0, "nothing", () => Logger.LogTrace("clicked"));
 			builder.AddContent(10, JS.GetHashCode() + Http.GetHashCode());
 		}
+	}
+
+	private sealed class WindowWidth : TrackedComponentBase
+	{
+		[Inject]
+		private IJSInProcessRuntime JS { get; set; } = default!;
+
+		public void OnResize() => StateHasChanged();
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, JS.Invoke<int>("getWidth"));
+	}
+
+	private sealed class Browser : IJSInProcessRuntime
+	{
+		public int Width { get; set; }
+
+		public TResult Invoke<TResult>(string identifier, params object?[]? args) => (TResult)(object)Width;
+
+		public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => throw new NotSupportedException();
+
+		public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+			throw new NotSupportedException();
 	}
 
 	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)

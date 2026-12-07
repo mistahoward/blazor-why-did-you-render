@@ -1,0 +1,1 @@
+-   **A component with an injected `IJSInProcessRuntime` now gets "can't tell" instead of "avoidable",** because it can show what `Invoke` returns. If yours doesn't, declare it `[Inject, IgnoreState]`. `IJSRuntime` still doesn't count.

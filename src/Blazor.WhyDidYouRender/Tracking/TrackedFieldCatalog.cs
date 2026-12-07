@@ -275,7 +275,6 @@ internal sealed class TrackedFieldCatalog
 		"Microsoft.Extensions.Logging.ILogger",
 		"Microsoft.Extensions.Logging.ILogger`1",
 		"Microsoft.Extensions.Logging.ILoggerFactory",
-		"Microsoft.JSInterop.IJSInProcessRuntime",
 		"Microsoft.JSInterop.IJSRuntime",
 	];
 

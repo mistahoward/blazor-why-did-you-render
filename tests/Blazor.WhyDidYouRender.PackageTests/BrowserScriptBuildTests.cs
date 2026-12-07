@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using Xunit.Sdk;
 
 namespace Blazor.WhyDidYouRender.PackageTests;
 
@@ -51,5 +52,22 @@ public class BrowserScriptBuildTests(LibraryCopy library) : IClassFixture<Librar
 		using var package = ZipFile.OpenRead(Directory.GetFiles(library.PathTo("bin/packages"), "*.nupkg").Single());
 		var scripts = package.Entries.Select(entry => entry.FullName).Where(name => name.EndsWith(".js", StringComparison.Ordinal));
 		Assert.Equal(["staticwebassets/whydidyourender.js"], scripts);
+	}
+
+	[Fact]
+	public async Task A_build_that_cannot_compile_the_script_fails()
+	{
+		File.Delete(_script);
+		var failure = await Assert.ThrowsAsync<TrueException>(() => library.RunAsync("build", "-p:TscExe=no-such-compiler"));
+		Assert.Contains("The browser script can't be compiled", failure.Message);
+	}
+
+	[Fact]
+	public async Task Packing_without_building_fails_when_the_script_is_missing()
+	{
+		await library.RunAsync("build");
+		File.Delete(_script);
+		var failure = await Assert.ThrowsAsync<TrueException>(() => library.RunAsync("pack", "--no-build"));
+		Assert.Contains("wwwroot/whydidyourender.js is missing", failure.Message);
 	}
 }

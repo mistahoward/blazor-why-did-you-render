@@ -58,6 +58,10 @@
     Inputs="@(BrowserScript);tsconfig.json;$(DirectoryPackagesPropsPath);$(MSBuildProjectFullPath)"
     Outputs="@(CompiledBrowserScript)"
   >
+    <Error
+      Condition="!Exists('$(TscExe)')"
+      Text="The browser script can't be compiled: Microsoft.TypeScript.MSBuild has no TypeScript compiler at '$(TscExe)'. It ships one for x64 and Arm64 on Windows, Linux and macOS, so build in a 64-bit shell on one of those. If this is one, delete the package from the NuGet cache and restore again."
+    />
     <!-- As the package's own step does: NuGet doesn't always leave the compiler executable. -->
     <Exec Command="chmod +x &quot;$(TscExe)&quot;" Condition="'$(OS)' != 'Windows_NT'" />
     <Exec Command="&quot;$(TscExe)&quot; --project tsconfig.json" />
@@ -77,6 +81,21 @@
       Projects="$(MSBuildProjectFullPath)"
       Targets="CompileBrowserScripts"
       Properties="TargetFramework=net10.0"
+    />
+  </Target>
+
+  <!--
+    Without the script the library would still build and pack, with no browser console output. This runs in each
+    framework's build, and again before the package is written, because CI packs without building.
+  -->
+  <Target
+    Name="CheckBrowserScript"
+    AfterTargets="CompileBrowserScriptsBeforeStaticWebAssets"
+    BeforeTargets="GenerateNuspec"
+  >
+    <Error
+      Condition="!Exists('wwwroot\whydidyourender.js')"
+      Text="wwwroot/whydidyourender.js is missing, and the library can't write to the browser console without it. The build compiles it from Scripts/whydidyourender.ts into the outDir in tsconfig.json. Check both, then build without --no-build."
     />
   </Target>
 

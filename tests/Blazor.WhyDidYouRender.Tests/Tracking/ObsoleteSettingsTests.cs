@@ -46,17 +46,68 @@ public class ObsoleteSettingsTests
 		Assert.Equal(TelemetrySpans.None, TrackingOptions.From(config, isBrowser: false).TelemetrySpans);
 	}
 
-	[Fact]
-	public void OpenTelemetrySpans_wins_over_EnableOtelTraces()
+	[Theory]
+	[InlineData(true, TelemetrySpans.None, TelemetrySpans.All)]
+	[InlineData(true, TelemetrySpans.Avoidable, TelemetrySpans.Avoidable)]
+	[InlineData(false, TelemetrySpans.Avoidable, TelemetrySpans.None)]
+	[InlineData(false, TelemetrySpans.All, TelemetrySpans.None)]
+	public void The_last_span_setting_in_code_wins(bool oldSetting, TelemetrySpans newSetting, TelemetrySpans whenOldIsLast)
 	{
-		var config = new WhyDidYouRenderConfig
-		{
-			Output = TrackingOutput.OpenTelemetry,
-			EnableOtelTraces = true,
-			OpenTelemetrySpans = TelemetrySpans.Avoidable,
-		};
+		var newLast = new WhyDidYouRenderConfig { EnableOtelTraces = oldSetting, OpenTelemetrySpans = newSetting };
+		var oldLast = new WhyDidYouRenderConfig { OpenTelemetrySpans = newSetting, EnableOtelTraces = oldSetting };
 
-		Assert.Equal(TelemetrySpans.Avoidable, TrackingOptions.From(config, isBrowser: false).TelemetrySpans);
+		Assert.Equal(newSetting, SpansOf(newLast));
+		Assert.Equal(whenOldIsLast, SpansOf(oldLast));
+	}
+
+	[Theory]
+	[InlineData("""{ "EnableOtelTraces": true, "OpenTelemetrySpans": "None" }""", TelemetrySpans.None)]
+	[InlineData("""{ "OpenTelemetrySpans": "None", "EnableOtelTraces": true }""", TelemetrySpans.None)]
+	[InlineData("""{ "OpenTelemetrySpans": "Avoidable", "EnableOtelTraces": false }""", TelemetrySpans.Avoidable)]
+	[InlineData("""{ "OpenTelemetrySpans": "Avoidable" }""", TelemetrySpans.Avoidable)]
+	[InlineData("""{ "EnableOtelTraces": true }""", TelemetrySpans.All)]
+	public void OpenTelemetrySpans_wins_when_configuration_has_both_and_code_wins_over_configuration(string json, TelemetrySpans expected)
+	{
+		Assert.Equal(expected, SpansOf(Bind(json).Config));
+
+		var oldInCode = Bind(json).Config;
+		oldInCode.EnableOtelTraces = false;
+		Assert.Equal(TelemetrySpans.None, SpansOf(oldInCode));
+		oldInCode.EnableOtelTraces = true;
+		Assert.Equal(TelemetrySpans.All, SpansOf(oldInCode));
+
+		var newInCode = Bind(json).Config;
+		newInCode.OpenTelemetrySpans = TelemetrySpans.None;
+		Assert.Equal(TelemetrySpans.None, SpansOf(newInCode));
+	}
+
+	[Fact]
+	public void The_warning_names_EnableOtelTraces_but_not_OpenTelemetrySpans()
+	{
+		Assert.Contains("EnableOtelTraces (now OpenTelemetrySpans)", Assert.Single(Bind("""{ "EnableOtelTraces": true }""").Warnings));
+		Assert.Empty(Bind("""{ "OpenTelemetrySpans": "Avoidable" }""").Warnings);
+	}
+
+	[Fact]
+	public void A_reload_that_adds_or_removes_a_span_setting_takes_effect()
+	{
+		var keys = new Dictionary<string, string?> { ["Output"] = "OpenTelemetry", ["EnableOtelTraces"] = "true" };
+		var configuration = new ConfigurationBuilder().Add(new DictionarySource(keys)).Build();
+		using var provider = BuildProvider(configuration);
+		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+		Assert.Equal(TelemetrySpans.All, holder.Current.TelemetrySpans);
+
+		keys["OpenTelemetrySpans"] = "None";
+		configuration.Reload();
+		Assert.Equal(TelemetrySpans.None, holder.Current.TelemetrySpans);
+
+		keys.Remove("OpenTelemetrySpans");
+		configuration.Reload();
+		Assert.Equal(TelemetrySpans.All, holder.Current.TelemetrySpans);
+
+		keys.Remove("EnableOtelTraces");
+		configuration.Reload();
+		Assert.Equal(TelemetrySpans.None, holder.Current.TelemetrySpans);
 	}
 
 	[Fact]
@@ -277,6 +328,21 @@ public class ObsoleteSettingsTests
 		private int _unmarked = 1;
 
 		public int Touch() => _marked++ + _unmarked++;
+	}
+
+	/// <summary>Reads its keys again on every reload, so a test can remove one.</summary>
+	private sealed class DictionarySource(Dictionary<string, string?> keys) : ConfigurationProvider, IConfigurationSource
+	{
+		public IConfigurationProvider Build(IConfigurationBuilder builder) => this;
+
+		public override void Load() => Data = new Dictionary<string, string?>(keys, StringComparer.OrdinalIgnoreCase);
+	}
+
+	/// <summary>Which renders get a span with these settings and OpenTelemetry output on.</summary>
+	private static TelemetrySpans SpansOf(WhyDidYouRenderConfig config)
+	{
+		config.Output |= TrackingOutput.OpenTelemetry;
+		return TrackingOptions.From(config, isBrowser: false).TelemetrySpans;
 	}
 
 	/// <summary>The settings and startup warnings an app gets from this configuration section.</summary>

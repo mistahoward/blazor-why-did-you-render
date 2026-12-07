@@ -16,9 +16,15 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// [Inject, IgnoreState]
 /// private NavigationManager Navigation { get; set; } = default!;
 /// </code>
+/// On a primary constructor's parameter, it says the same about a service the component gets that way (.NET 9 and
+/// later). Another constructor with a parameter of the same name has to mark it too. Without a primary constructor, put
+/// it on the field the service is kept in: on the parameter it does nothing.
+/// <code>
+/// public class OrderList([IgnoreState] NavigationManager navigation) : TrackedComponentBase
+/// </code>
 /// On a <c>[Parameter]</c>, it leaves the parameter out of what the tracker watches between renders.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed partial class IgnoreStateAttribute : Attribute
 {
 	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>

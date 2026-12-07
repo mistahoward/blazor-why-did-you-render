@@ -43,11 +43,23 @@ internal static class ValueComparer
 
 	private const string ImmutableCollectionsNamespace = "System.Collections.Immutable";
 
-	private static readonly ConditionalWeakTable<Type, Func<object, object, bool>> _valueEqualityByType = new();
-	private static readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> _fieldsToCompareByType = new();
-	private static readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> _countReaderByType = new();
-	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isImmutableByType = new();
-	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _copyShowsEveryChangeByType = new();
+	private static TypeCaches _caches = new();
+
+	/// <summary>
+	/// What's been worked out about each type. Hot Reload replaces all of it at once, so a thread still working from the
+	/// old code can only leave its answer in the old caches.
+	/// </summary>
+	private sealed class TypeCaches
+	{
+		public readonly ConditionalWeakTable<Type, Func<object, object, bool>> ValueEquality = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> FieldsToCompare = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> CountReader = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<bool>> IsImmutable = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<bool>> CopyShowsEveryChange = new();
+	}
+
+	/// <summary>Forgets every type, after Hot Reload changed some.</summary>
+	public static void ClearCache() => Interlocked.Exchange(ref _caches, new());
 
 	/// <summary>
 	/// Types compared by value with no opt-in: they can't change without being replaced, and a replacement
@@ -76,7 +88,7 @@ internal static class ValueComparer
 	/// with a settable member, an array or <see cref="object"/> is mutable: it can change in place, and
 	/// nothing short of a deep copy would see it.
 	/// </summary>
-	public static bool IsImmutable(Type type) => _isImmutableByType.GetValue(type, static t => new(ComputeIsImmutable(t, []))).Value;
+	public static bool IsImmutable(Type type) => _caches.IsImmutable.GetValue(type, static t => new(ComputeIsImmutable(t, []))).Value;
 
 	private static bool ComputeIsImmutable(Type type, HashSet<Type> visiting)
 	{
@@ -142,7 +154,7 @@ internal static class ValueComparer
 	/// know, as in a non-generic collection.
 	/// </summary>
 	public static bool CollectionCopyShowsEveryChange(Type collectionType) =>
-		_copyShowsEveryChangeByType.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
+		_caches.CopyShowsEveryChange.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
 
 	private static bool ComputeCollectionCopyShowsEveryChange(Type type)
 	{
@@ -278,8 +290,11 @@ internal static class ValueComparer
 	/// with no value equality, where only the same instance is equal.
 	/// </summary>
 	private static FieldInfo[]? FieldsToCompare(Type type) =>
-		_fieldsToCompareByType
-			.GetValue(type, static t => new(IsKnownImmutable(t) || !DefinesValueEquality(t) ? null : [.. InstanceFields(t)]))
+		_caches
+			.FieldsToCompare.GetValue(
+				type,
+				static t => new(IsKnownImmutable(t) || !DefinesValueEquality(t) ? null : [.. InstanceFields(t)])
+			)
 			.Value;
 
 	private static bool AreSameElements(CollectionSnapshot previous, CollectionSnapshot current)
@@ -297,7 +312,7 @@ internal static class ValueComparer
 	}
 
 	private static bool HasValueEquality(object previous, object current) =>
-		_valueEqualityByType.GetValue(previous.GetType(), CreateValueEquality)(previous, current);
+		_caches.ValueEquality.GetValue(previous.GetType(), CreateValueEquality)(previous, current);
 
 	/// <summary>
 	/// Builds the equality check for a type once, so calling it never goes through reflection.
@@ -355,7 +370,7 @@ internal static class ValueComparer
 	/// (<see cref="ICollection"/>, <see cref="ICollection{T}"/> or <see cref="IReadOnlyCollection{T}"/>).
 	/// </summary>
 	private static Func<object, int>? CountReaderFor(Type type) =>
-		_countReaderByType.GetValue(type, static t => new(CreateCountReader(t))).Value;
+		_caches.CountReader.GetValue(type, static t => new(CreateCountReader(t))).Value;
 
 	private static Func<object, int>? CreateCountReader(Type type)
 	{

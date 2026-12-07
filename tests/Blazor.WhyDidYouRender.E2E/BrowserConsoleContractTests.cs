@@ -472,6 +472,10 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	{
 		var frame = await OpenScenarioAsync("server", "counter");
 		var pausedSession = await frame.GetAttributeAsync("data-session-id");
+		// Blazor sends the result of a JavaScript call without handling a failure, so a call still running when the circuit
+		// pauses is an uncaught page error, whoever made it. Once the group is drawn, the library's calls are done.
+		// https://github.com/dotnet/aspnetcore/blob/v10.0.15/src/Components/Web.JS/src/Platform/Circuits/CircuitManager.ts#L428-L431
+		await WaitForGroupAsync("Counter render #1");
 
 		Assert.True(await Page.EvaluateAsync<bool>("() => Blazor.pauseCircuit()"));
 		Assert.True(await Page.EvaluateAsync<bool>("() => Blazor.resumeCircuit()"));

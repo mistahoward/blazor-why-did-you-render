@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -75,6 +77,179 @@ public class CatalogVerdictTests
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
 		var parameter = Assert.Single(render.Triggers.Parameters);
 		Assert.Equal(("Words", false, ParameterChangeKind.CannotCompare), (parameter.Name, parameter.IsCascading, parameter.Kind));
+	}
+
+	[Fact]
+	public void A_plain_value_captured_from_a_primary_constructor_is_compared_like_a_field()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<CapturedValues>();
+
+		cut.Find("#change").Click();
+
+		var render = tracking.LastFor<CapturedValues>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(["count", "label"], render.StateChanges.Select(c => c.Name).Order());
+
+		cut.Find("#nothing").Click();
+
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<CapturedValues>().Verdict);
+	}
+
+	[Fact]
+	public void TrackState_on_a_hand_written_parameters_field_compares_it_by_value()
+	{
+		// What the docs advise: the new but equal instance isn't a change, and the component's own change still shows.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceTag>(p => p.Add(t => t.Price, new Price(5)));
+
+		cut.Render(p => p.Add(t => t.Price, new Price(5)));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceTag>().Verdict);
+
+		cut.Find("#raise").Click();
+		var raised = tracking.LastFor<PriceTag>();
+		Assert.Equal(RenderVerdict.Necessary, raised.Verdict);
+		Assert.Equal("_price", Assert.Single(raised.StateChanges).Name);
+	}
+
+	[Fact]
+	public void A_hand_written_parameters_mutable_field_changed_in_place_is_never_called_avoidable()
+	{
+		AssertCannotTellAfterAdding<UnmarkedItems>();
+		AssertCannotTellAfterAdding<TrackedItems>();
+
+		static void AssertCannotTellAfterAdding<TItems>()
+			where TItems : ItemsBase
+		{
+			var (bunit, tracking) = RecordingTrackingContext.Create();
+			using var _ = bunit;
+			var cut = bunit.Render<TItems>();
+
+			cut.Find("#add").Click();
+
+			Assert.Contains("1 items", cut.Markup);
+			var render = tracking.LastFor<TItems>();
+			Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+			Assert.Equal(["_items"], render.UnobservedFields);
+		}
+	}
+
+	private abstract class ItemsBase : TrackedComponentBase
+	{
+		public abstract List<string> Items { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "add", () => Items.Add("x"));
+			builder.AddContent(10, $"{Items.Count} items");
+		}
+	}
+
+	private sealed class UnmarkedItems : ItemsBase
+	{
+		private List<string> _items = [];
+
+		[Parameter]
+		public override List<string> Items
+		{
+			get => _items;
+			set => _items = value;
+		}
+	}
+
+	private sealed class TrackedItems : ItemsBase
+	{
+		[TrackState]
+		private List<string> _items = [];
+
+		[Parameter]
+		public override List<string> Items
+		{
+			get => _items;
+			set => _items = value;
+		}
+	}
+
+	private sealed record Price(int Amount);
+
+	private sealed class PriceTag : TrackedComponentBase
+	{
+		[TrackState]
+		private Price _price = new(0);
+
+		[Parameter]
+		public Price Price
+		{
+			get => _price;
+			set => _price = value;
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "raise", () => _price = new(_price.Amount + 1));
+			builder.AddContent(10, _price.Amount);
+		}
+	}
+
+	[Fact]
+	public void A_bound_inputs_expression_does_not_stop_an_avoidable_verdict()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var name = "Ada";
+		var cut = bunit.Render<NameInput>(p => p.Bind(i => i.Value, name, value => name = value, () => name));
+
+		cut.Find("#nothing").Click();
+
+		Assert.NotNull(cut.Instance.ValueExpression);
+		var render = tracking.LastFor<NameInput>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+		Assert.Empty(render.UnobservedFields);
+	}
+
+	private sealed class NameInput : TrackedComponentBase
+	{
+		[Parameter]
+		public string Value { get; set; } = "";
+
+		[Parameter]
+		public EventCallback<string> ValueChanged { get; set; }
+
+		[Parameter]
+		public Expression<Func<string>>? ValueExpression { get; set; }
+
+		/// <summary>What a validation message takes: any kind of expression is left out, not just a typed one.</summary>
+		[Parameter]
+		public LambdaExpression? For { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "nothing", () => { });
+			builder.AddContent(10, Value);
+		}
+	}
+
+	private sealed class CapturedValues(int count, string label) : TrackedComponentBase
+	{
+		public CapturedValues()
+			: this(1, "one") { }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "change", () => (count, label) = (2, "two"));
+			Button(builder, this, 10, "nothing", () => { });
+			builder.AddContent(20, $"{count} {label}");
+		}
+	}
+
+	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)
+	{
+		builder.OpenElement(sequence, "button");
+		builder.AddAttribute(sequence + 1, "id", id);
+		builder.AddAttribute(sequence + 2, "onclick", EventCallback.Factory.Create(receiver, onClick));
+		builder.CloseElement();
 	}
 
 	private sealed class HostedLayout : LayoutComponentBase

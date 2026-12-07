@@ -83,7 +83,7 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		AddRegistration(app, readme.Take("Set it up"), "var app = builder.Build();");
 		// It adds to the block above it, whose using is already there.
 		AddSnippet(app, "Configured", ServerBuilder, readme.Take("Set it up"), $"using {Aspire};");
-		AddSnippet(app, "OwnProvider", "", readme.Take("Your own OpenTelemetry setup"));
+		AddSnippet(app, "OwnProvider", ServerBuilder, readme.Take("Your own OpenTelemetry setup"));
 		readme.AssertAllTaken();
 		var track = new CodeBlocks(packages.Root, "README.md").Take("Set it up", "razor");
 		TrackComponent(Path.Combine(app, "Components", "Pages", "Weather.razor"), track);
@@ -91,6 +91,31 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		await using var running = await BuildAndRunAsync(app, "AspireCheck", framework);
 		await running.AssertServesAsync("/weather");
 		await running.WaitForLogAsync(RenderOf("Weather"));
+	}
+
+	/// <summary>An app of its own, because <c>AddWhyDidYouRenderTelemetry</c> in the other one turns the output on anyway.</summary>
+	[Theory(Timeout = 600_000)]
+	[InlineData("net8.0")]
+	[InlineData("net9.0")]
+	[InlineData("net10.0")]
+	public async Task The_Aspire_READMEs_own_OpenTelemetry_setup_records_renders(string framework)
+	{
+		var setup = new CodeBlocks(packages.Root, $"src/{Aspire}/README.md").Take("Your own OpenTelemetry setup");
+		Assert.Contains(".AddOtlpExporter()", setup);
+		var app = await packages.NewAppAsync("OwnProviderCheck", framework, "Server");
+		await DotnetAsync(app, "add", "package", Aspire, "--version", packages.Version);
+		await DotnetAsync(app, "add", "package", "OpenTelemetry.Exporter.Console", "--version", "1.15.3");
+
+		// The console in place of an OTLP backend, so the app's own output shows what was recorded.
+		var toConsole = setup.Replace(".AddOtlpExporter()", ".AddConsoleExporter()", StringComparison.Ordinal);
+		AddRegistration(app, toConsole, "var app = builder.Build();");
+		var track = new CodeBlocks(packages.Root, "README.md").Take("Set it up", "razor");
+		TrackComponent(Path.Combine(app, "Components", "Pages", "Weather.razor"), track);
+
+		await using var running = await BuildAndRunAsync(app, "OwnProviderCheck", framework);
+		await running.AssertServesAsync("/weather");
+		await running.WaitForLogAsync(RenderOf("Weather"));
+		await running.WaitForLogAsync(@"blazor\.whydidyourender\.renders\b[\s\S]*whydidyourender\.component: Weather\b");
 	}
 
 	private static async Task<RunningApp> BuildAndRunAsync(string project, string name, string framework)

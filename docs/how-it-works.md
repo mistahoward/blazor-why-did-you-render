@@ -15,8 +15,8 @@ of components and nothing to clean up. Each user's renders go to that user's ses
 request, WebAssembly app or MAUI WebView.
 
 Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type. It carries on when it can (one field it can't read or compare, an event handler's name), and otherwise stops
-tracking that one component.
+type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name), and
+otherwise stops tracking that one component.
 
 ## What asked for the render
 
@@ -119,16 +119,20 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   so a change past them would go unseen.
 - A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was
   being copied. That render is "can't tell", and so is the next one, which has nothing to compare that member with.
-- A field it couldn't compare, because an `Equals` threw. Only that render is "can't tell": the next one still has a
-  value to compare with.
+- A field or parameter it couldn't compare, because an `Equals` threw. Only that render is "can't tell": the next one
+  still has a value to compare with.
 - A `readonly` field that holds a mutable object.
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
   or not marked `[TrackState]` with `AutoTrackFields` off.
 - A parameter that holds a mutable object, which the component could change in place.
-- Any parameter but a handler or a `RenderFragment`, when `TrackParameterChanges` is off.
+- Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
+  `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
-  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
-  `IConfiguration`, `HttpClient`, `IHttpClientFactory` and the string localizers.
+  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IJSInProcessRuntime`,
+  `IServiceProvider`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own
+  `IRenderTrackingSession`. `IConfiguration` does count, since its values can change when it reloads.
+- Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
+  one is "can't tell" too, not "necessary".
 - The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
   doesn't change what the component shows, inherit `OwningComponentBase` and keep the service in a field of your own
   marked `[IgnoreState]`.
@@ -136,15 +140,20 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 Renders the parent asks for are also "can't tell" when a parameter or captured attribute can't be compared: a mutable
 object, whether the same instance or a new equal one, a new `RenderFragment` (like the page a layout gets as its
 `Body`), a new lambda, an expression, or a parameter with no property, which the component reads itself in
-`SetParametersAsync`.
+`SetParametersAsync`. One whose `Equals` or getter throws, or a collection that changes while it's being copied, can't
+be compared either.
 
 To get a real verdict instead:
 
 - Use immutable records for what you show, and replace them instead of changing them.
 - Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable.
+- If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
+  that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
+  the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.
 - Mark anything that doesn't change what the component shows with `[IgnoreState]`: a cache, a cancellation token
   source, a service that only does work (one that saves an order, say). An `@inject` directive can't take an
-  attribute, so declare the service in `@code` as `[Inject, IgnoreState]`.
+  attribute, so declare the service in `@code` as `[Inject, IgnoreState]`. A primary constructor's parameter can take
+  it: `OrderList([IgnoreState] NavigationManager navigation)`.
 
 ## What it can't see at all
 
@@ -155,7 +164,10 @@ avoidable when it wasn't. That covers:
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
-  straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts.
+  straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
+- what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or
+  an expression it compiles. The tracker compares the parameter when the parent passes it, not what it gives back
+  when the component renders on its own.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
 all.

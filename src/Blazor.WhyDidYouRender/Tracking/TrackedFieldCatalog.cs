@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
@@ -32,7 +33,10 @@ internal enum MemberKind
 	/// <summary>A <c>[Parameter]</c> or cascading parameter, watched between renders for values the component assigns itself.</summary>
 	Parameter,
 
-	/// <summary>An <c>[Inject]</c> property. The tracker can't see inside a service, so it's never compared.</summary>
+	/// <summary>
+	/// An <c>[Inject]</c> property, a service captured from a primary constructor, or the one an
+	/// <c>OwningComponentBase&lt;TService&gt;</c> owns. The tracker can't see inside a service, so it's never compared.
+	/// </summary>
 	InjectedService,
 }
 
@@ -149,6 +153,10 @@ internal sealed class TrackedFieldCatalog
 	internal static void ClearCache(Type[]? updatedTypes)
 	{
 		_ = updatedTypes;
+
+		// Catalogs last, and the generation after them: a new catalog asks ValueComparer what its members' types are like.
+		ValueComparer.ClearCache();
+		ParameterDiff.ClearCache();
 		Interlocked.Exchange(ref _catalogs, new ConditionalWeakTable<Type, TrackedFieldCatalog>());
 		Interlocked.Increment(ref _generation);
 	}
@@ -235,17 +243,20 @@ internal sealed class TrackedFieldCatalog
 
 	/// <summary>
 	/// Handlers and render fragments are left to the parameter diff: Blazor hands a component a new instance of
-	/// them whenever its parent renders. So are unmatched attributes, which Blazor builds afresh on every call.
+	/// them whenever its parent renders. So is the expression a bound input gets, which names its field and shows
+	/// nothing unless the component compiles and runs it. So are unmatched attributes, which Blazor builds afresh on
+	/// every call.
 	/// </summary>
 	private bool CouldHoldWhatItShows(TrackedMember parameter)
 	{
 		var type = parameter.ValueType;
-		var isHandlerOrFragment =
+		var isCodeToRun =
 			typeof(Delegate).IsAssignableFrom(type)
+			|| typeof(Expression).IsAssignableFrom(type)
 			|| type == typeof(EventCallback)
 			|| (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
 		var isUnmatchedValues = string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
-		return !isHandlerOrFragment && !isUnmatchedValues;
+		return !isCodeToRun && !isUnmatchedValues;
 	}
 
 	/// <summary>
@@ -254,10 +265,10 @@ internal sealed class TrackedFieldCatalog
 	/// </summary>
 	private static readonly HashSet<string> _statelessServiceNames =
 	[
+		"Blazor.WhyDidYouRender.IRenderTrackingSession",
 		"System.IServiceProvider",
 		"System.Net.Http.HttpClient",
 		"System.Net.Http.IHttpClientFactory",
-		"Microsoft.Extensions.Configuration.IConfiguration",
 		"Microsoft.Extensions.Localization.IStringLocalizer",
 		"Microsoft.Extensions.Localization.IStringLocalizer`1",
 		"Microsoft.Extensions.Localization.IStringLocalizerFactory",
@@ -401,10 +412,25 @@ internal sealed class TrackedFieldCatalog
 			);
 		}
 
-		// A primary constructor parameter the class uses after construction, such as an injected service, is a field too.
+		// A primary constructor parameter the class uses after construction is a field too. Blazor fills it with a service,
+		// but the class can reassign it, so one holding a plain value is compared like any other field.
 		var capturedParameterName = TryGetPrimaryConstructorParameterName(field.Name);
 		if (capturedParameterName is not null)
-			return new(capturedParameterName, field, null, field.FieldType, declaringType, depth, field.IsInitOnly, null, null);
+		{
+			var isPlainValue = field.FieldType.IsValueType || ValueComparer.IsImmutable(field.FieldType);
+			return new(
+				capturedParameterName,
+				field,
+				null,
+				field.FieldType,
+				declaringType,
+				depth,
+				field.IsInitOnly,
+				null,
+				FindIgnoreOnConstructorParameter(declaringType, capturedParameterName),
+				isPlainValue ? MemberKind.State : MemberKind.InjectedService
+			);
+		}
 
 		// Auto-property backing fields are shown under the property's name.
 		var propertyName = TryGetBackingFieldPropertyName(field.Name);
@@ -428,6 +454,21 @@ internal sealed class TrackedFieldCatalog
 			property.GetCustomAttribute<IgnoreStateAttribute>() ?? field.GetCustomAttribute<IgnoreStateAttribute>(),
 			kind
 		);
+	}
+
+	/// <summary>
+	/// The compiler doesn't copy a parameter's attributes to the field that captures it, or say which constructor is the
+	/// primary one. So the mark counts only when every constructor with a parameter of that name has it.
+	/// </summary>
+	private static IgnoreStateAttribute? FindIgnoreOnConstructorParameter(Type declaringType, string parameterName)
+	{
+		var marks = declaringType
+			.GetConstructors(DeclaredInstanceMembers)
+			.SelectMany(constructor => constructor.GetParameters())
+			.Where(parameter => parameter.Name == parameterName)
+			.Select(parameter => parameter.GetCustomAttribute<IgnoreStateAttribute>())
+			.ToList();
+		return marks.Contains(null) ? null : marks.FirstOrDefault();
 	}
 
 	private static TrackedMember[] DisambiguateNames(List<TrackedMember> members)

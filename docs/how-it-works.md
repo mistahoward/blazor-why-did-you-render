@@ -115,6 +115,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
   what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
   `IConfiguration`, `HttpClient`, `IHttpClientFactory` and the string localizers.
+- Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
+  one is "can't tell" too, not "necessary".
 - The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
   doesn't change what the component shows, inherit `OwningComponentBase` and keep the service in a field of your own
   marked `[IgnoreState]`.
@@ -129,7 +131,8 @@ To get a real verdict instead:
 - Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable.
 - Mark anything that doesn't change what the component shows with `[IgnoreState]`: a cache, a cancellation token
   source, a service that only does work (one that saves an order, say). An `@inject` directive can't take an
-  attribute, so declare the service in `@code` as `[Inject, IgnoreState]`.
+  attribute, so declare the service in `@code` as `[Inject, IgnoreState]`. A primary constructor's parameter can take
+  it: `OrderList([IgnoreState] NavigationManager navigation)`.
 
 ## What it can't see at all
 

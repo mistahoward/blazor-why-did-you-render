@@ -128,6 +128,15 @@ component's renders into "can't tell". An `@inject` directive can't take an attr
 }
 ```
 
+A component that gets its services through a primary constructor (.NET 9 and later) can mark the parameter:
+
+```csharp
+public partial class OrderList([IgnoreState] NavigationManager navigation) : TrackedComponentBase
+```
+
+If the class has another constructor with a parameter of the same name, mark it there too, or the mark doesn't count.
+Without a primary constructor, mark the field you keep the service in. On the parameter, the attribute does nothing.
+
 `Reason` is a note for whoever reads the code.
 
 ### `[IgnoreStateTracking]`

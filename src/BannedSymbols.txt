@@ -1,1 +1,31 @@
 T:System.Console; The libraries never write to the console. Report through ILogger, which reaches the console, the IDE or the browser as the app has set it up.
+M:System.Threading.Tasks.Task.Wait; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.Wait(System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.Wait(System.Int32); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.Wait(System.Int32,System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan,System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[]); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.TimeSpan); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.ReadOnlySpan{System.Threading.Tasks.Task}); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAll(System.Collections.Generic.IEnumerable{System.Threading.Tasks.Task},System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[]); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.TimeSpan); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken); Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+P:System.Threading.Tasks.Task`1.Result; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+P:System.Threading.Tasks.ValueTask`1.Result; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.TaskAwaiter.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.TaskAwaiter`1.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.ConfiguredTaskAwaitable.ConfiguredTaskAwaiter.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1.ConfiguredTaskAwaiter.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.ValueTaskAwaiter.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.ValueTaskAwaiter`1.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable.ConfiguredValueTaskAwaiter.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable`1.ConfiguredValueTaskAwaiter.GetResult; Blocking deadlocks Blazor's renderer thread and throws in single-threaded WebAssembly. Await the task instead.
+M:System.Threading.Thread.Sleep(System.Int32); Blocking freezes Blazor's renderer thread and WebAssembly's only thread. Await Task.Delay instead.
+M:System.Threading.Thread.Sleep(System.TimeSpan); Blocking freezes Blazor's renderer thread and WebAssembly's only thread. Await Task.Delay instead.

@@ -257,10 +257,10 @@ internal sealed class TrackedFieldCatalog
 	/// </summary>
 	private static readonly HashSet<string> _statelessServiceNames =
 	[
+		"Blazor.WhyDidYouRender.IRenderTrackingSession",
 		"System.IServiceProvider",
 		"System.Net.Http.HttpClient",
 		"System.Net.Http.IHttpClientFactory",
-		"Microsoft.Extensions.Configuration.IConfiguration",
 		"Microsoft.Extensions.Localization.IStringLocalizer",
 		"Microsoft.Extensions.Localization.IStringLocalizer`1",
 		"Microsoft.Extensions.Localization.IStringLocalizerFactory",

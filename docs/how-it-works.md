@@ -113,8 +113,9 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A parameter that holds a mutable object, which the component could change in place.
 - Any parameter but a handler or a `RenderFragment`, when `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
-  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
-  `IConfiguration`, `HttpClient`, `IHttpClientFactory` and the string localizers.
+  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IJSInProcessRuntime`,
+  `IServiceProvider`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own
+  `IRenderTrackingSession`. `IConfiguration` does count, since its values can change when it reloads.
 - Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
   one is "can't tell" too, not "necessary".
 - The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it

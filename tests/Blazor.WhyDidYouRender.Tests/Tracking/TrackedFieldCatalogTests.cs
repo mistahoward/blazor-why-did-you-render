@@ -2,6 +2,7 @@ using System.Reflection;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -253,8 +254,8 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
-		// Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Services.
-		Assert.Equal(["Cart"], plan.UnobservedServices);
+		// Configuration can reload. Not IgnoredCart ([IgnoreState]), Logger, JS, Http, Services or Session.
+		Assert.Equal(["Cart", "Configuration"], plan.UnobservedServices.Order());
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.InjectedService);
 	}
 
@@ -425,8 +426,21 @@ public class TrackedFieldCatalogTests
 		[Inject]
 		private IServiceProvider Services { get; set; } = default!;
 
+		[Inject]
+		private IConfiguration Configuration { get; set; } = default!;
+
+		[Inject]
+		private IRenderTrackingSession Session { get; set; } = default!;
+
 		public int Touch() =>
-			Cart.Count + IgnoredCart.Count + Logger.GetHashCode() + JS.GetHashCode() + Http.GetHashCode() + Services.GetHashCode();
+			Configuration.GetHashCode()
+			+ Session.GetHashCode()
+			+ Cart.Count
+			+ IgnoredCart.Count
+			+ Logger.GetHashCode()
+			+ JS.GetHashCode()
+			+ Http.GetHashCode()
+			+ Services.GetHashCode();
 	}
 
 	private sealed class ConstructorInjectedComponent(Cart cart, [IgnoreState] Cart ignored, ILogger<ConstructorInjectedComponent> logger)

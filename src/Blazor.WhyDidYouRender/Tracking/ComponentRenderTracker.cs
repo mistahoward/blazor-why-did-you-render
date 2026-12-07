@@ -403,7 +403,7 @@ public sealed class ComponentRenderTracker
 		}
 		catch (Exception exception)
 		{
-			ReportOnce(TrackingFailure.Publish, exception);
+			ReportOnce(TrackingFailure.PublishWarning, exception);
 		}
 	}
 

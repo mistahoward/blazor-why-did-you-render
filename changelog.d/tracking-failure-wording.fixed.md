@@ -1,0 +1,1 @@
+-   **A tracking failure's log entry (event id 1100) says whether that component instance is still tracked.** It always said tracking had stopped, even when one field couldn't be read and the instance was still tracked. A warning that couldn't be sent is now its own kind of failure, `PublishWarning`, so it no longer keeps a later render that couldn't be sent out of the log.

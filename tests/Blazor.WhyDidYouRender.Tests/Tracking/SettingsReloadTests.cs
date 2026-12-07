@@ -197,6 +197,41 @@ public class SettingsReloadTests
 		Assert.Equal(1, UnusedReloadsLoggedBy(provider));
 	}
 
+	[Fact]
+	public async Task Settings_set_in_code_win_over_the_configuration_after_a_reload_too()
+	{
+		var configuration = Configuration(("Verbosity", "Minimal"));
+		using var provider = await StartServerAsync(s =>
+			s.AddWhyDidYouRender(configuration, config => config.Verbosity = TrackingVerbosity.Verbose)
+		);
+		Assert.Equal(TrackingVerbosity.Verbose, CurrentOf(provider).Verbosity);
+
+		configuration["MaxChangesListed"] = "3";
+		Reload(configuration, "Verbosity", "Normal");
+
+		Assert.Equal((3, TrackingVerbosity.Verbose), (CurrentOf(provider).MaxChangesListed, CurrentOf(provider).Verbosity));
+	}
+
+	[Fact]
+	public async Task After_the_app_is_disposed_no_change_source_is_followed()
+	{
+		var first = Configuration();
+		var second = Configuration();
+		var reads = 0;
+		var provider = await StartServerAsync(s => s.AddWhyDidYouRender(first).AddWhyDidYouRender(second, _ => reads++));
+		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+		var logs = provider.GetFakeLogCollector();
+		var (before, readsBefore) = (holder.Current, reads);
+
+		await provider.DisposeAsync();
+		Reload(first, "Verbosity", "Minimal");
+		Reload(second, "Verbosity", Secret);
+
+		Assert.Same(before, holder.Current);
+		Assert.Equal(readsBefore, reads);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
 	private static IConfigurationRoot Configuration(params (string Key, string Value)[] settings) =>
 		new ConfigurationBuilder()
 			.AddInMemoryCollection(settings.Select(setting => KeyValuePair.Create(setting.Key, (string?)setting.Value)))

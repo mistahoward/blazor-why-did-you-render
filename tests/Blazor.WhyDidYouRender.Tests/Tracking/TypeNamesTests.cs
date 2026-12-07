@@ -27,6 +27,15 @@ public class TypeNamesTests
 	public void A_type_nested_in_a_generic_one_leaves_that_one_its_arguments(Type type, string expected) =>
 		Assert.Equal(expected, TypeNames.Of(type));
 
+	/// <summary>These are in logs and telemetry already.</summary>
+	[Theory]
+	[InlineData(typeof(int[,][]), "Int32[][,]")]
+	[InlineData(typeof(int?), "Nullable<Int32>")]
+	[InlineData(typeof((int, string)), "ValueTuple<Int32, String>")]
+	[InlineData(typeof(Broken<int>), "Broken<Int32>")]
+	[InlineData(typeof(TypeNamesTests), "TypeNamesTests")]
+	public void Other_names_stay_short_and_as_dotnet_has_them(Type type, string expected) => Assert.Equal(expected, TypeNames.Of(type));
+
 	[Fact]
 	public void A_value_whose_own_code_throws_prints_its_generic_arguments_too() =>
 		Assert.Equal("(Broken<Int32>)", RenderEventFormatter.FormatValue(new Broken<int>()));

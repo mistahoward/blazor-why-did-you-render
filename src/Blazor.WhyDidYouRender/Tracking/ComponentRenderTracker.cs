@@ -163,7 +163,14 @@ public sealed class ComponentRenderTracker
 	/// </summary>
 	public void OnStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
 
-	private void RecordStateHasChanged(bool isIntentional)
+	/// <summary>
+	/// <see cref="OnStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
+	/// connected tracker: only then may <see cref="AfterStateHasChangedIntentionally"/> follow.
+	/// </summary>
+	internal bool MarkStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
+
+	/// <returns>Whether the request was recorded on the renderer's thread of a connected tracker.</returns>
+	private bool RecordStateHasChanged(bool isIntentional)
 	{
 		Dispatcher? dispatcher = null;
 		var isConnected = Volatile.Read(ref _context) is not null;
@@ -171,7 +178,7 @@ public sealed class ComponentRenderTracker
 		if (isOffRendererThread)
 		{
 			WarnAboutRendererThread(dispatcher);
-			return;
+			return false;
 		}
 
 		if (isIntentional)
@@ -179,11 +186,13 @@ public sealed class ComponentRenderTracker
 		Interlocked.Increment(ref _stateHasChangedCalls);
 		if (isConnected && _invokeAsyncDepth > 0)
 			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
+		return isConnected;
 	}
 
 	/// <summary>
-	/// Called right after <c>StateHasChanged</c> for an intentional request. If no render ran and none is queued,
-	/// <c>ShouldRender</c> said no, so the mark is dropped instead of landing on some later, unrelated render.
+	/// Called right after <c>StateHasChanged</c> for an intentional request, on the renderer's thread only (it reads
+	/// Blazor's own field). If no render ran and none is queued, <c>ShouldRender</c> said no, so the mark is dropped
+	/// instead of landing on some later, unrelated render.
 	/// </summary>
 	internal void AfterStateHasChangedIntentionally()
 	{
@@ -199,19 +208,43 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>Records an event handler about to run.</summary>
-	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait)
+	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait) =>
+		OnEvent(callback, argument, isAfterAwait, static (ref EventCallbackWorkItem workItem) => ComponentInternals.Delegate(ref workItem));
+
+	/// <param name="callback">The work item about to run.</param>
+	/// <param name="argument">The event's argument.</param>
+	/// <param name="isAfterAwait">Whether this is the render after an async handler finished.</param>
+	/// <param name="readHandler">Reads the handler out of the work item. Tests pass one that throws, as a renamed Blazor field would.</param>
+	internal void OnEvent(EventCallbackWorkItem callback, object? argument, bool isAfterAwait, ReadEventHandler readHandler)
 	{
 		if (!IsTracking(out _))
 			return;
 
 		try
 		{
-			var handlerName = EventHandlerNames.Describe(ComponentInternals.Delegate(ref callback), argument);
+			var handlerName = EventHandlerNames.Describe(ReadHandlerOrNull(ref callback, readHandler), argument);
 			(_pendingEvents ??= []).Add(isAfterAwait ? $"{handlerName} (after await)" : handlerName);
 		}
 		catch (Exception exception)
 		{
 			Fail(TrackingFailure.Event, exception);
+		}
+	}
+
+	/// <summary>
+	/// The handler, or null if a Blazor release renamed the field it lives in. The event still counts then, named
+	/// after its argument, and the instance stays tracked.
+	/// </summary>
+	private MulticastDelegate? ReadHandlerOrNull(ref EventCallbackWorkItem callback, ReadEventHandler readHandler)
+	{
+		try
+		{
+			return readHandler(ref callback);
+		}
+		catch (MissingFieldException exception)
+		{
+			ReportOnce(TrackingFailure.EventHandlerName, exception);
+			return null;
 		}
 	}
 
@@ -237,7 +270,7 @@ public sealed class ComponentRenderTracker
 	private void Bind(IServiceProvider services)
 	{
 		_isBound = true;
-		// Bind runs on the renderer's thread: its context is what WarnIfOffRendererThread compares against if
+		// Bind runs on the renderer's thread: its context is what IsOnRendererThread compares against if
 		// the dispatcher can't be read.
 		_rendererContext = SynchronizationContext.Current;
 		Volatile.Write(ref _context, ResolveContext(services));
@@ -624,6 +657,9 @@ public sealed class ComponentRenderTracker
 		return (null, null);
 #endif
 	}
+
+	/// <summary>Reads the handler an <see cref="EventCallbackWorkItem"/> invokes.</summary>
+	internal delegate MulticastDelegate ReadEventHandler(ref EventCallbackWorkItem workItem);
 
 	private readonly record struct PendingRender(
 		ComponentRenderTracker Tracker,

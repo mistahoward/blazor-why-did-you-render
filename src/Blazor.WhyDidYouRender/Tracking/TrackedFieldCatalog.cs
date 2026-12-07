@@ -18,6 +18,9 @@ internal enum TrackingFailure
 	Render = 8,
 	Event = 16,
 	Publish = 32,
+
+	/// <summary>An event's handler couldn't be read. The event is still counted, under a fallback name, and tracking goes on.</summary>
+	EventHandlerName = 64,
 }
 
 /// <summary>What a member of a component is to Blazor, which decides how the tracker watches it.</summary>

@@ -5,7 +5,12 @@ namespace Blazor.WhyDidYouRender.Core;
 /// are reported through <c>ILogger</c>, OpenTelemetry and the browser console. Kept as a compile error that
 /// points at the migration guide. Removed in 5.0.
 /// </summary>
-[Obsolete(ObsoleteMessages.RenderTrackerService, error: true)]
+[Obsolete(
+	ObsoleteMessages.RenderTrackerService,
+	error: true,
+	DiagnosticId = ObsoleteMessages.DiagnosticId,
+	UrlFormat = ObsoleteMessages.UrlFormat
+)]
 public sealed class RenderTrackerService
 {
 	private RenderTrackerService() { }

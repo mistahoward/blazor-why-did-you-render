@@ -185,9 +185,9 @@ Blazor.WhyDidYouRender.Logging.LogLevel.Info = 1 -> Blazor.WhyDidYouRender.Loggi
 Blazor.WhyDidYouRender.Logging.LogLevel.None = 4 -> Blazor.WhyDidYouRender.Logging.LogLevel
 Blazor.WhyDidYouRender.Logging.LogLevel.Warning = 2 -> Blazor.WhyDidYouRender.Logging.LogLevel
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.BeforeStateHasChanged() -> void
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.BeforeStateHasChangedIntentionally() -> void
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnSetParameters(Microsoft.AspNetCore.Components.ParameterView parameters, System.IServiceProvider! services) -> void
-Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnStateHasChanged() -> void
-Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnStateHasChangedIntentionally() -> void
 Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ActivitySourceName = "Blazor.WhyDidYouRender" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.ComponentTag = "whydidyourender.component" -> string!

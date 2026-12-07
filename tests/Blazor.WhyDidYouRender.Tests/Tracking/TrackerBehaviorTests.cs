@@ -277,7 +277,7 @@ public class TrackerBehaviorTests
 
 		public void Refresh()
 		{
-			_tracker.OnStateHasChanged();
+			_tracker.BeforeStateHasChanged();
 			StateHasChanged();
 		}
 

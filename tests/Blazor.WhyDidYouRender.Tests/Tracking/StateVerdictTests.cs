@@ -200,7 +200,7 @@ public class StateVerdictTests
 		cut.Find("#increment").Click();
 
 		var render = tracking.LastFor<Counter>();
-		Assert.False(render.HasTrackedState);
+		Assert.Empty(render.StateChanges);
 		Assert.Equal(RenderVerdict.Undetermined, render.Verdict);
 		Assert.Equal(RenderReason.UnobservedState, render.Reason);
 	}

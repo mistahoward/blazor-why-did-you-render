@@ -206,8 +206,8 @@ public class TrackedFieldCatalogTests
 			.GetPlan(TestTrackingOptions.Default with { EnableStateTracking = false });
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.State);
 		Assert.Contains("_count", plan.UnobservedFields);
-		Assert.True(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(TestTrackingOptions.Default).IsEmpty);
-		Assert.True(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(TestTrackingOptions.Default).IsEmpty);
+		Assert.Empty(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(TestTrackingOptions.Default).Members);
+		Assert.Empty(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(TestTrackingOptions.Default).Members);
 	}
 
 	[Fact]
@@ -340,7 +340,7 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(FailureReportingComponent)).GetPlan(TestTrackingOptions.Default);
 
-		Assert.True(plan.IsEmpty);
+		Assert.Empty(plan.Members);
 		Assert.Empty(plan.UnobservedFields);
 	}
 

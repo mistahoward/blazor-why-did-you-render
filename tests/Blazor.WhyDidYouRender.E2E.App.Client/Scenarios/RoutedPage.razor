@@ -1,0 +1,16 @@
+@*
+	The one scenario that's a page itself: the router finds it, and WebAssembly creates it by name, instead of a page
+	naming it in markup. RoutedPages.cs has a page that inherits it for each render mode.
+*@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="routed-page">
+	<p>Count: <output data-testid="count">@_count</output></p>
+	<button data-testid="increment" @onclick="Increment">Increment</button>
+</ScenarioFrame>
+
+@code {
+	private int _count;
+
+	private void Increment() => _count++;
+}

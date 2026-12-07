@@ -20,9 +20,9 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 	{
 		_options = options;
 		_services = services;
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
-		LogWithoutThrowing(() => LogMessages.SessionStarted(_logger, Id));
+		LogMessages.SessionStarted(_logger, Id);
 	}
 
 	public string Id { get; }
@@ -56,31 +56,13 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 			{
 				// One output failing turns off that output for this session, and nothing else.
 				if (Interlocked.Exchange(ref sinkSet.Failed[i], 1) == 0)
-					ReportOutputFailure(sink.Name, exception);
+					LogMessages.OutputFailed(_logger, sink.Name, Id, exception);
 			}
 		}
 	}
 
 	public void ReportFailure(TrackingFailure failure, Type componentType, Exception exception) =>
-		LogWithoutThrowing(() =>
-			LogMessages.TrackingFailed(_logger, TrackedFieldCatalog.For(componentType).FriendlyName, failure, exception)
-		);
-
-	private void ReportOutputFailure(string output, Exception exception) =>
-		LogWithoutThrowing(() => LogMessages.OutputFailed(_logger, output, Id, exception));
-
-	private static void LogWithoutThrowing(Action log)
-	{
-		try
-		{
-			log();
-		}
-		catch (Exception)
-		{
-			// A logging provider threw. The log is where problems are reported, so there's nowhere left to report this
-			// one, and letting it out would break the user's component.
-		}
-	}
+		LogMessages.TrackingFailed(_logger, TrackedFieldCatalog.For(componentType).FriendlyName, failure, exception);
 
 	public void Dispose() => Interlocked.Exchange(ref _isDisposed, 1);
 

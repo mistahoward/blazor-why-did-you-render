@@ -72,6 +72,16 @@ internal sealed class ThrowingFormattable : IFormattable
 	public string ToString(string? format, IFormatProvider? formatProvider) => throw new InvalidOperationException("user code");
 }
 
+/// <summary>A logger factory that can't create a logger, as when one of its providers throws from <c>CreateLogger</c>.</summary>
+internal sealed class BrokenLoggerFactory : ILoggerFactory
+{
+	public ILogger CreateLogger(string categoryName) => throw new IOException("log file locked");
+
+	public void AddProvider(ILoggerProvider provider) { }
+
+	public void Dispose() { }
+}
+
 public class RenderEventFormatterTests
 {
 	private static readonly TrackingOptions _normal = TestTrackingOptions.Default;
@@ -588,7 +598,25 @@ public class RenderTrackingSessionTests
 		Assert.Null(thrown);
 	}
 
-	private static ILoggerFactory LoggerFactoryThrowingFrom(LogLevel level) =>
+	[Fact]
+	public void A_session_whose_logger_cannot_be_created_works_without_one()
+	{
+		var working = new RecordingSink("working");
+		var services = new ServiceCollection()
+			.AddSingleton<IRenderEventSink>(new RecordingSink("failing") { Throws = true })
+			.AddSingleton<IRenderEventSink>(working)
+			.BuildServiceProvider();
+		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), CollectedLogs.Create().Factory);
+		var session = new RenderTrackingSession(holder, services, new BrokenLoggerFactory());
+
+		session.Publish(Renders.Create());
+		session.ReportFailure(TrackingFailure.State, typeof(List<int>), new InvalidOperationException("boom"));
+
+		Assert.Equal(1, working.Calls);
+	}
+
+	/// <summary>Logs from this level up throw.</summary>
+	internal static ILoggerFactory LoggerFactoryThrowingFrom(LogLevel level) =>
 		LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new ThrowingLoggerProvider(level)));
 
 	private sealed class ThrowingLoggerProvider(LogLevel level) : ILoggerProvider, ILogger

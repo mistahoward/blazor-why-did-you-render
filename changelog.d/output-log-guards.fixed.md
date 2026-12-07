@@ -1,0 +1,1 @@
+-   **Browser console output resumes after a lost connection even if that couldn't be logged.** A logging provider that threw on WhyDidYouRender's "paused browser console output" entry used to stop the output for the rest of the session.

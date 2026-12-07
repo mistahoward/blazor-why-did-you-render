@@ -44,11 +44,23 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
 | `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs both libraries, then builds and runs nine new apps set up with the docs' own code, three each on .NET 8, 9 and 10. Also checks how the build compiles the browser script. Needs nuget.org and the .NET 8 and 9 ASP.NET Core runtimes. A few minutes. |
+| `dotnet test tests/Blazor.WhyDidYouRender.PublishTests` | Publishes a small app untrimmed, trimmed and with Native AOT, against the packed library, and checks its verdicts. Also opens tracked pages in a trimmed WebAssembly app, in Chromium, which the first run downloads. About a minute, and `dotnet test` on the whole solution runs it too. Needs nuget.org and [the C++ tools](#native-aot). |
 | `dotnet csharpier format .` | Formats the code. Run `dotnet tool restore` once first. CI runs `dotnet csharpier check .` |
 | `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
 
 The E2E tests have [their own README](tests/Blazor.WhyDidYouRender.E2E/README.md), including how to read a failed
 test's trace.
+
+### Native AOT
+
+`PublishTests` compiles an app with Native AOT, which needs a C++ linker. Without one, that test fails and says so.
+
+- **Windows:** Visual Studio with "Desktop development with C++", or its Build Tools with the same workload:
+  `sudo choco install visualstudio2022buildtools visualstudio2022-workload-vctools -y`.
+- **Ubuntu:** `sudo apt install clang`, and `zlib1g-dev` for .NET 8. **macOS:** `xcode-select --install`.
+
+It runs on .NET 10 only, like CI on a pull request. Set `PUBLISH_TEST_FRAMEWORKS` to `net8.0 net9.0 net10.0` for what CI
+runs weekly. The WebAssembly pages are always on .NET 10.
 
 ## Where things are
 
@@ -112,7 +124,8 @@ not what.
 - **Say what you verified** in the pull request: what you ran, and what you didn't.
 
 CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two
-packages, runs the package tests, and runs the E2E tests twice: against the app in-process, and published with trimming.
+packages, runs the package tests, runs the publish tests (trimmed and Native AOT apps), and runs the E2E tests twice:
+against the app in-process, and published with trimming.
 If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample too.
 
 ## Releases

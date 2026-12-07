@@ -18,6 +18,12 @@ Drop both lines in an `_Imports.razor` and every component in that folder (and b
 a `ComponentBase`, so nothing else about the component changes. Your overrides don't have to call their `base`
 methods for tracking to work, either.
 
+With the lines in `_Imports.razor`, a component whose code-behind names another base class, like
+`partial class Orders : ComponentBase`, stops compiling (error CS0263). Take the base class off the code-behind, or
+change it to `TrackedComponentBase`. If the component needs its own base class, put an `@inherits` for that one in its
+`.razor` file, which wins over `_Imports.razor`, and see
+[Components that already have a base class](#components-that-already-have-a-base-class).
+
 ## Blazor Web App
 
 Register it in the server's `Program.cs`:
@@ -186,6 +192,13 @@ and land on the next one. If the component or its base class overrides `ShouldRe
 `_tracker.AfterStateHasChanged()` right after `StateHasChanged()`, so a call it says no to isn't counted on a later
 render. A hosted tracker can't see event handlers, so a render that only an event asked for gets
 "can't tell" when nothing the tracker compares changed.
+
+Expect more "can't tell" here in general. The tracker looks at the library's own fields too, private ones included, and
+you can't put `[IgnoreState]` on those. If one holds something that can change in place, like a list, or the library's
+class has [a service that counts](how-it-works.md#what-makes-it-say-cant-tell), a render that changed nothing is always
+"can't tell". No state-tracking setting gets around that. `TrackInheritedFields = false` stops comparing those fields,
+but then every one that could change counts as unseen. You still see what asked for each render, what changed and how
+long it took. To get "avoidable" verdicts, move what you show into a child component that inherits `TrackedComponentBase`.
 
 ## OpenTelemetry and the Aspire dashboard
 

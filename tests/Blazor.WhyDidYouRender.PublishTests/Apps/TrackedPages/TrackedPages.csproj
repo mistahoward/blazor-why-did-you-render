@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <!--
+    Nothing in this app may name a tracked component, in markup or in [Layout(typeof(...))]. Blazor tells the trimmer to
+    keep every member of a component named that way, TrackedComponentBase's included, for all the pages. The router finds
+    these by reflection instead, which is how the trimmer came to remove a setter that Blazor needs.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
+    <!-- With TrimMode full, an app has to keep its own pages. -->
+    <TrimmerRootAssembly Include="TrackedPages" />
+  </ItemGroup>
+</Project>

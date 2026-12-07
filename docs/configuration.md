@@ -35,10 +35,10 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `Output` | `Both` | Where renders go: `Console` (`ILogger`, so wherever your app's logging goes, not only a console), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once: through the browser console script, or through `ILogger` if [the script can't load](output.md#when-the-browser-console-script-cant-load). |
 | `AllowBrowserConsoleOutsideDevelopment` | `false` | Lets a server outside the Development environment write to the browser console. With it off there, `Output`'s `BrowserConsole` part is ignored. `ILogger`, OpenTelemetry, WebAssembly and MAUI Hybrid aren't affected. See [Privacy](#privacy). |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
-| `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
+| `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component has a parameter that [counts as unseen](how-it-works.md#what-makes-it-say-cant-tell), unless a field changed or the render was marked intentional. Handlers, `RenderFragment`s and parameters marked `[IgnoreState]` don't count. |
 | `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, a render is "can't tell" whenever the component has a field that could have changed, unless a parameter changed or the render was marked intentional. |
-| `AutoTrackFields` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple types by value, everything else by reference. With it off, only `[TrackState]` members are compared. |
-| `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase`. |
+| `AutoTrackFields` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple values and structs, tuples included, by value, and [other objects by reference](how-it-works.md#what-it-compares). With it off, only `[TrackState]` members are compared. |
+| `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase` or `ComponentBase`. With it off, only the ones marked `[TrackState]` are compared. The others can still change, so a component that has any gets "can't tell" instead of avoidable. |
 | `MaxTrackedFieldsPerComponent` | `50` | The most fields compared per component. `[TrackState]` members go first. Fields past the limit aren't compared, so a component that has any gets "can't tell" instead of avoidable. |
 | `IncludeInStateTracking` | none | Component names whose fields are compared. When it's set, other components' fields aren't. |
 | `ExcludeFromStateTracking` | none | Component names whose fields are never compared. Their parameters still are. |
@@ -46,7 +46,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `ExcludeComponents` | none | Component class names never tracked. |
 | `IncludeNamespaces` | none | Full type names, namespace included, to track: `MyApp.Orders.*`. When it's set, nothing else is tracked. |
 | `ExcludeNamespaces` | none | Full type names never tracked. |
-| `DetectAvoidableRenders` | `true` | Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell", with the reason "avoidable-render detection is off". |
+| `DetectAvoidableRenders` | `true` | Calls renders avoidable. With it off, every render that isn't a first render or necessary is "can't tell", with the reason "avoidable-render detection is off", even if there's another reason too. |
 | `FrequentRerenderThreshold` | `5` | Renders per second, per component, above which a render gets flagged as frequent: it logs as a warning and says how many renders there were in the last second. `0` turns the flag off. |
 | `TrackPerformance` | `true` | Times each render's `BuildRenderTree`. With it off, renders have no time, and there's no render-time metric. |
 | `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". `0` lists none and only counts them: "3 parameters or fields not listed". |
@@ -65,8 +65,34 @@ still get every render, and they stay on the server.
 To turn it on anyway, for a staging server only your team uses say, set `AllowBrowserConsoleOutsideDevelopment` to
 `true`. Before you do, mark any field you wouldn't show a user, like a token or someone else's data, with
 [`[IgnoreState]`](#ignorestate): an ignored field is never compared, so its value is never printed. Parameters are
-listed either way. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own browser
-or device.
+listed either way. To keep a parameter's value out, put every component that gets it in `ExcludeComponents`, also the
+ones it's passed on to. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own
+browser or device.
+
+### Fewer log lines
+
+Renders log under the `Blazor.WhyDidYouRender.Renders` category, and the library's own messages under
+`Blazor.WhyDidYouRender`. .NET matches a log level to every category that starts with its name, so a level for
+`Blazor.WhyDidYouRender` covers the renders too, unless they have their own. On a server, this in `appsettings.json`
+keeps the renders and silences the rest:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Blazor.WhyDidYouRender": "None",
+      "Blazor.WhyDidYouRender.Renders": "Information"
+    }
+  }
+}
+```
+
+To silence the renders and keep the rest, set only `"Blazor.WhyDidYouRender.Renders": "None"`. With `"Warning"` there,
+you only get the avoidable and frequent renders, and the warnings about `StateHasChanged` on a background thread.
+
+WebAssembly doesn't apply the `Logging` section by itself. There, and in MAUI, set a level in code:
+`builder.Logging.AddFilter("Blazor.WhyDidYouRender.Renders", LogLevel.None);`. Log levels only filter `ILogger`. For the
+browser console script, WebAssembly's default, and OpenTelemetry, change `Output`.
 
 ### Name patterns
 
@@ -114,7 +140,8 @@ On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponen
 off. It's compared by value, using the type's own `Equals` and, for an immutable type, every field as well. So a new
 record with the same values isn't a change.
 
-- `MaxComparisonDepth = 0` compares it by reference instead, so only a new instance is a change.
+- `MaxComparisonDepth = 0` compares an object by reference instead, so any new instance is a change. Structs and tuples
+  are still compared by value.
 - `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so
   items added, removed or replaced in place all count as changes. It copies up to 1,000 elements. It works on lists,
   arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On
@@ -129,9 +156,15 @@ It also works on a computed property with no backing field (it reads the getter)
 
 ### `[IgnoreState]`
 
-On a field, property or parameter: leave it out. The tracker doesn't compare it, and doesn't count it as something
-it can't see. Use it for members that don't change what the component shows, like a cache or a cancellation token
-source.
+On a field or property: leave it out. The tracker doesn't compare it, and doesn't count it as something it can't see.
+Use it for members that don't change what the component shows, like a cache or a cancellation token source.
+
+On a component's `[Parameter]`, what the parent passes is still compared and listed as usual, values included: a new value
+makes the render "necessary", and one that can't be compared makes it "can't tell". The mark only stops the tracker from
+watching the parameter between renders, for a value the component sets itself or an object that's changed in place. So
+only mark a parameter that doesn't change what the component shows. If it shows a list and something adds to that list,
+the render that shows the new item can be called avoidable. For a parameter it shows, use immutable values, or mark a
+collection `[TrackState(TrackCollectionContents = true)]` instead.
 
 On an `[Inject]` property, it says the service doesn't change what the component shows, so it won't turn the
 component's renders into "can't tell". An `@inject` directive can't take an attribute, so declare the service in
@@ -145,6 +178,9 @@ component's renders into "can't tell". An `@inject` directive can't take an attr
     private NavigationManager Navigation { get; set; } = default!;
 }
 ```
+
+That's for a component that only navigates. If it shows something from the service, like `Navigation.Uri`, leave
+`[IgnoreState]` off, or a render that shows a new address can be called avoidable.
 
 A component that gets its services through a primary constructor (.NET 9 and later) can mark the parameter:
 
@@ -165,8 +201,12 @@ On a component class: don't compare its fields. Its parameters are still compare
 
 On a component class, to change the state-tracking settings for just that component: `EnableStateTracking`,
 `AutoTrackFields`, `TrackInheritedFields` and `MaxFields` (`-1`, the default, uses `MaxTrackedFieldsPerComponent`).
-Heads up: when the attribute is there, all of its `true`/`false` values apply, including the ones you didn't set,
-which are `true`. `Description` is a note for whoever reads the code.
+`Description` is a note for whoever reads the code.
+
+Heads up: when the attribute is there, its `AutoTrackFields` and `TrackInheritedFields` win over the app's settings, even
+if you didn't set them. They're `true` then. `EnableStateTracking` only works one way: `false` stops comparing the
+component's fields, but `true` can't bring that back when the app's `EnableStateTracking` is off, or its state-tracking
+lists leave the component out.
 
 ```csharp
 using Blazor.WhyDidYouRender.Attributes;

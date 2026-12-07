@@ -39,8 +39,9 @@ public partial class WhyDidYouRenderConfig
 
 	/// <summary>
 	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values
-	/// the component sets itself. With it off, renders the parent asks for are "can't tell", and so are events in a
-	/// component with any parameter besides handlers and <c>RenderFragment</c>s. Default: <c>true</c>.
+	/// the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component
+	/// has a parameter that counts as unseen, unless a field changed or the render was marked intentional. Handlers,
+	/// <c>RenderFragment</c>s and parameters marked <c>[IgnoreState]</c> don't count. Default: <c>true</c>.
 	/// </summary>
 	public bool TrackParameterChanges { get; set; } = true;
 
@@ -88,7 +89,7 @@ public partial class WhyDidYouRenderConfig
 	}
 
 	/// <summary>
-	/// Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell". Default:
+	/// Calls renders avoidable. With it off, every render that isn't a first render or necessary is "can't tell". Default:
 	/// <c>true</c>.
 	/// </summary>
 	public bool DetectAvoidableRenders { get; set; } = true;
@@ -114,9 +115,9 @@ public partial class WhyDidYouRenderConfig
 	}
 
 	/// <summary>
-	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple types by
-	/// value, everything else by reference. With it off, only <c>[TrackState]</c> members are compared. Default:
-	/// <c>true</c>.
+	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple values
+	/// and structs, tuples included, by value, and other objects by reference. With it off, only <c>[TrackState]</c> members
+	/// are compared. Default: <c>true</c>.
 	/// </summary>
 	public bool AutoTrackFields { get; set; } = true;
 
@@ -126,7 +127,11 @@ public partial class WhyDidYouRenderConfig
 	/// </summary>
 	public int MaxTrackedFieldsPerComponent { get; set; } = 50;
 
-	/// <summary>Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c>. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c> or
+	/// <c>ComponentBase</c>. With it off, only the ones marked <c>[TrackState]</c> are compared. The others can still
+	/// change, so a component that has any gets "can't tell" instead of avoidable. Default: <c>true</c>.
+	/// </summary>
 	public bool TrackInheritedFields { get; set; } = true;
 
 	/// <summary>

@@ -247,6 +247,50 @@ jobs:
       - name: Test
         run: dotnet test tests/Blazor.WhyDidYouRender.PackageTests -c Release
 
+  # Publishes small apps against the packed library. One is trimmed and compiled with Native AOT, to check the verdicts
+  # it gives. The other is a trimmed WebAssembly app with tracked pages, opened in Chromium.
+  publish-modes:
+    name: Trimmed and Native AOT apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      PUBLISH_TEST_FRAMEWORKS: ${{ github.event_name == 'schedule' && 'net8.0 net9.0 net10.0' || 'net10.0' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          global-json-file: global.json
+
+      # Native AOT needs clang, which the runner has. On .NET 8 it also needs this, which the runner may not have.
+      - name: Install zlib for .NET 8
+        if: contains(env.PUBLISH_TEST_FRAMEWORKS, 'net8.0')
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.PublishTests -c Release
+
+      - name: Install Chromium
+        run: pwsh tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.PublishTests -c Release --no-build
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: publish-logs
+          path: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Each pull request adds its changelog lines as a changelog.d/ fragment instead of editing CHANGELOG.md, so
   # pull requests running side by side never conflict there. See changelog.d/README.md.
   changelog:
@@ -277,7 +321,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme, changelog]
+    needs: [build-test, e2e, e2e-published, readme, publish-modes, changelog]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

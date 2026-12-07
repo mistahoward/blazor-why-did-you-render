@@ -1,0 +1,111 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Blazor.WhyDidYouRender.PackageTests;
+
+namespace Blazor.WhyDidYouRender.PublishTests;
+
+[CollectionDefinition(nameof(PublishedApps))]
+public class PublishedApps : ICollectionFixture<PackedLibraries>
+{
+	/// <summary>CI sets this in ci.yml, to all three once a week.</summary>
+	public static TheoryData<string> Frameworks =>
+		[.. (Environment.GetEnvironmentVariable("PUBLISH_TEST_FRAMEWORKS") ?? "net10.0").Split(' ')];
+
+	/// <summary>What CI keeps when the job fails: each publish's log, what the app printed, and a trace of a page that failed.</summary>
+	public static string LogPath(string name) =>
+		Path.Combine(Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "publish-logs")).FullName, name);
+
+	public static string NameOf(string app, string framework, string[] options) =>
+		$"{app}-{framework}{string.Concat(options).Replace("-p:", "-").Replace('=', '-')}";
+
+	/// <returns>The folder a copy of the app was published to, so nothing is built in the repository.</returns>
+	public static async Task<string> PublishAsync(PackedLibraries packages, string app, string framework, params string[] options)
+	{
+		var source = Path.Combine(packages.Root, "tests", "Blazor.WhyDidYouRender.PublishTests", "Apps", app);
+		var project = Directory.CreateDirectory(Path.Combine(packages.Work, Guid.NewGuid().ToString("N"))).FullName;
+		string[] shared = ["Directory.Build.props", "Directory.Packages.props"];
+		foreach (var name in shared)
+			File.Copy(Path.Combine(packages.Root, name), Path.Combine(project, name));
+		foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+		{
+			var copy = Path.Combine(project, Path.GetRelativePath(source, file));
+			Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+			File.Copy(file, copy);
+		}
+		string[] versions = [$"-p:AppFramework={framework}", $"-p:LibraryVersion={packages.Version}"];
+		var log = $"-flp:LogFile={LogPath(NameOf(app, framework, options))}.publish.log;Verbosity=normal";
+		await PackedLibraries.DotnetAsync(project, ["publish", "-c", "Release", "-o", "published", log, .. versions, .. options]);
+		return Path.Combine(project, "published");
+	}
+
+	/// <summary>Without the C++ tools, publishing with Native AOT ends in a linker error that doesn't name them.</summary>
+	public static async Task AssertHasNativeToolsAsync(string framework)
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			var installer = Path.Combine(
+				Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+				"Microsoft Visual Studio",
+				"Installer"
+			);
+			// The publish looks for vswhere on the path too, where only a developer prompt has it.
+			Environment.SetEnvironmentVariable("PATH", $"{Environment.GetEnvironmentVariable("PATH")};{installer}");
+			string[] find =
+			[
+				"-latest",
+				"-products",
+				"*",
+				"-requires",
+				"Microsoft.VisualStudio.Component.VC.Tools.*",
+				"-property",
+				"instanceId",
+			];
+			Assert.True(
+				(await RunAsync("vswhere", find)).Output.Trim().Length > 0,
+				"Native AOT needs Visual Studio or its Build Tools with \"Desktop development with C++\", and neither is installed."
+			);
+			return;
+		}
+
+		// From .NET 9 on, Native AOT brings its own zlib.
+		string[] zlib = framework == "net8.0" ? ["-lz"] : [];
+		var link = await RunAsync("clang", ["-xc", "/dev/null", "-shared", "-o", "/dev/null", .. zlib]);
+		Assert.True(
+			link.ExitCode == 0,
+			$"Native AOT on {framework} needs clang{(zlib.Length > 0 ? " and zlib's development files (zlib1g-dev on Ubuntu)" : "")}, and can't link with what's here. {link}"
+		);
+	}
+
+	public static async Task<ProgramRun> RunAsync(string program, params string[] arguments)
+	{
+		var start = new ProcessStartInfo(program, arguments) { RedirectStandardOutput = true, RedirectStandardError = true };
+		using var process = new Process { StartInfo = start };
+		try
+		{
+			process.Start();
+		}
+		catch (Win32Exception exception)
+		{
+			return new(null, "", exception.Message);
+		}
+
+		var output = process.StandardOutput.ReadToEndAsync();
+		var errors = process.StandardError.ReadToEndAsync();
+		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+		try
+		{
+			await process.WaitForExitAsync(timeout.Token);
+		}
+		catch (OperationCanceledException)
+		{
+			process.Kill(entireProcessTree: true);
+			return new(null, await output, $"It ran for more than a minute. {await errors}");
+		}
+		return new(process.ExitCode, await output, await errors);
+	}
+}
+
+/// <param name="ExitCode">Null if it didn't start or didn't end.</param>
+/// <param name="Output">What it printed.</param>
+/// <param name="Errors">What it printed as errors, or why there's no exit code.</param>
+public sealed record ProgramRun(int? ExitCode, string Output, string Errors);

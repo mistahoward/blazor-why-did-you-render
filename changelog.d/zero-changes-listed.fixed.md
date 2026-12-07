@@ -1,0 +1,1 @@
+-   **`MaxChangesListed = 0` still says how many changes there were,** as the docs say: "3 parameters or fields not listed", in the browser console and in `Verbose` log lines. It left the count out.

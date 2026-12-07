@@ -178,9 +178,10 @@ function draw(renderEvent: BrowserRenderMessage): void {
 					note: change.note ?? "",
 				})),
 			);
-			if (details.moreChanges) {
-				console.log("%c%s", detailStyle, details.moreChanges);
-			}
+		}
+
+		if (details.moreChanges) {
+			console.log("%c%s", detailStyle, details.moreChanges);
 		}
 
 		if (details.tip) {

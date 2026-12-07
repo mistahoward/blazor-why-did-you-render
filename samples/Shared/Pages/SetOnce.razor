@@ -28,6 +28,9 @@
 @code {
 	private BoardSettings _settings = default!;
 	private DateTime _now = DateTime.Now;
+
+	// The page shows the time, not the timer, so the tracker leaves it out.
+	[IgnoreState]
 	private Timer? _clock;
 
 	protected override void OnInitialized() => _settings = new BoardSettings("Compact", ShowArchived: false);

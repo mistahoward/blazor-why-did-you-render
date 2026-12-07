@@ -20,7 +20,10 @@
 </div>
 
 @code {
+	// The page doesn't show the timer, so the tracker leaves it out.
+	[IgnoreState]
 	private Timer? _timer;
+
 	private int _ticks;
 
 	protected override void OnAfterRender(bool firstRender)

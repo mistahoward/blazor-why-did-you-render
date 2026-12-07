@@ -84,6 +84,41 @@ public class DeclinedStateHasChangedTests
 		Assert.Equal((0, false), (render.Triggers.StateHasChangedCalls, render.Triggers.IsIntentional));
 	}
 
+	[Fact]
+	public void A_call_folded_into_a_queued_render_counts_there_even_if_ShouldRender_would_decline_it()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedBoard>();
+
+		// Renders wait for the handler to finish, so the first call's is queued when the second is made.
+		cut.Instance.OnClick = () =>
+		{
+			cut.Instance.Refresh(isIntentional: false);
+			cut.Instance.DeclinesRenders = true;
+			cut.Instance.Refresh(isIntentional: true);
+		};
+		cut.Find("button").Click();
+
+		var render = Assert.Single(tracking.EventsFor<HostedBoard>().Skip(1));
+		Assert.Equal((2, true), (render.Triggers.StateHasChangedCalls, render.Triggers.IsIntentional));
+	}
+
+	[Fact]
+	public async Task A_hosted_trackers_intentional_call_off_the_renderers_thread_is_only_reported()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedBoard>();
+
+		await Task.Run(() => Assert.ThrowsAny<InvalidOperationException>(() => cut.Instance.Refresh(isIntentional: true)));
+		cut.Find("button").Click();
+
+		var render = Assert.Single(tracking.EventsFor<HostedBoard>().Skip(1));
+		Assert.Equal((0, false), (render.Triggers.StateHasChangedCalls, render.Triggers.IsIntentional));
+		Assert.Equal(TrackingWarningKind.StateHasChangedOffRendererThread, Assert.Single(tracking.Warnings).Kind);
+	}
+
 	private sealed class Board : TrackedComponentBase
 	{
 		[IgnoreState]
@@ -120,6 +155,9 @@ public class DeclinedStateHasChangedTests
 		[IgnoreState]
 		public bool DeclinesRenders { get; set; }
 
+		[IgnoreState]
+		public Action? OnClick { get; set; }
+
 		[Inject]
 		private IServiceProvider Services { get; set; } = default!;
 
@@ -144,7 +182,7 @@ public class DeclinedStateHasChangedTests
 		protected override void BuildRenderTree(RenderTreeBuilder builder)
 		{
 			builder.OpenElement(0, "button");
-			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => { }));
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => OnClick?.Invoke()));
 			builder.CloseElement();
 		}
 	}

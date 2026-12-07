@@ -1,0 +1,1 @@
+-   Several tests check more than they did: what the settings errors and warnings say, that a component rendered from the root service provider still renders, and that each attribute's properties are in its own section of the configuration page.

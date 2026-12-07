@@ -140,7 +140,7 @@ public class ParameterSetByTheComponentTests
 	[Fact]
 	public void A_collection_tracked_parameter_passed_back_with_the_same_items_is_necessary()
 	{
-		// Its items are compared with the ones the parent passed last time, so the parent's new list is the change.
+		// Its items are compared with the last render's, and by then it holds the parent's new list.
 		using var child = new TrackedChild<Child>(c => c.Items = ["a"]);
 		child.Pass(nameof(Child.Items), new List<string> { "a" });
 		child.Assign(c => c.Items = ["a", "b"]);

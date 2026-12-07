@@ -40,7 +40,12 @@ public class HotReloadRegistrationTests
 		Assert.False(ValueComparer.IsImmutable(type));
 	}
 
-	/// <summary>A static cache someone adds later fails this until Hot Reload clears it too.</summary>
+	/// <summary>
+	/// Covers each <c>ConditionalWeakTable&lt;Type, ...&gt;</c> that's in a static field, or in an object of a nested class
+	/// that its outer class keeps in one. A new one of those fails this until Hot Reload clears it too; any other kind of
+	/// cache goes unnoticed. The one each <see cref="ComponentFilter"/> has isn't covered or cleared, and needn't be: its
+	/// answers depend only on the type's name and namespace.
+	/// </summary>
 	[Fact]
 	public void Hot_reload_clears_every_static_cache_of_what_a_type_is_like()
 	{

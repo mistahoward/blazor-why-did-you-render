@@ -149,6 +149,10 @@ internal sealed class TrackedFieldCatalog
 	internal static void ClearCache(Type[]? updatedTypes)
 	{
 		_ = updatedTypes;
+
+		// Catalogs last, and the generation after them: a new catalog asks ValueComparer what its members' types are like.
+		ValueComparer.ClearCache();
+		ParameterDiff.ClearCache();
 		Interlocked.Exchange(ref _catalogs, new ConditionalWeakTable<Type, TrackedFieldCatalog>());
 		Interlocked.Increment(ref _generation);
 	}

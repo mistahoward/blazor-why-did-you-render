@@ -86,8 +86,9 @@ public sealed class ComponentRenderTracker
 		_clock = clock;
 		_component = component;
 		_componentType = component.GetType();
-		_catalog = TrackedFieldCatalog.For(_componentType);
+		// Generation first: if Hot Reload comes in between, the next render sees a new one and gets the catalog again.
 		_catalogGeneration = TrackedFieldCatalog.Generation;
+		_catalog = TrackedFieldCatalog.For(_componentType);
 	}
 
 	/// <summary>
@@ -468,11 +469,12 @@ public sealed class ComponentRenderTracker
 	{
 		_renderCount++;
 
-		var isCatalogReplaced = TrackedFieldCatalog.Generation != _catalogGeneration;
+		var generation = TrackedFieldCatalog.Generation;
+		var isCatalogReplaced = generation != _catalogGeneration;
 		if (isCatalogReplaced)
 		{
 			_catalog = TrackedFieldCatalog.For(_componentType);
-			_catalogGeneration = TrackedFieldCatalog.Generation;
+			_catalogGeneration = generation;
 			ForgetBaseline();
 		}
 

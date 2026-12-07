@@ -86,6 +86,9 @@ internal static class ParameterDiff
 		return changes;
 	}
 
+	/// <summary>Forgets every type, after Hot Reload changed some.</summary>
+	public static void ClearCache() => EventCallbackFields.ClearCache();
+
 	private static ParameterChangeKind Classify(
 		ParameterMember member,
 		object? previous,
@@ -193,7 +196,9 @@ internal static class ParameterDiff
 	/// <summary>EventCallback's internal <c>Delegate</c> and <c>Receiver</c> fields, looked up once per callback type.</summary>
 	private sealed class EventCallbackFields(FieldInfo @delegate, FieldInfo receiver)
 	{
-		private static readonly ConditionalWeakTable<Type, EventCallbackFields?> _byType = new();
+		private static ConditionalWeakTable<Type, EventCallbackFields?> _byType = new();
+
+		public static void ClearCache() => Interlocked.Exchange(ref _byType, new());
 
 		public FieldInfo Delegate { get; } = @delegate;
 

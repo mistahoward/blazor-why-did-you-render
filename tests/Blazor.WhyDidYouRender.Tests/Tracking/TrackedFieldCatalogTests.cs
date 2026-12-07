@@ -1,7 +1,10 @@
 using System.Reflection;
 using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -98,6 +101,26 @@ public class TrackedFieldCatalogTests
 
 		Assert.Contains("_shared", names);
 		Assert.Contains("ShadowedBase._shared", names);
+	}
+
+	[Fact]
+	public void Prefixes_a_generic_base_types_field_with_the_types_arguments()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<People>();
+
+		cut.InvokeAsync(() => cut.Instance.Select(new Person("Ann")));
+
+		Assert.Equal("ListBase<Person>._selected", Assert.Single(tracking.LastFor<People>().StateChanges).Name);
+	}
+
+	[Fact]
+	public void Fields_of_two_base_types_with_the_same_name_get_names_of_their_own()
+	{
+		var names = TrackedFieldCatalog.For(typeof(Card)).Members.Select(m => m.DisplayName);
+
+		Assert.Equal(["_open", "CardBase._open", "CardBase._open (2)"], names);
 	}
 
 	[Fact]
@@ -502,6 +525,52 @@ public class TrackedFieldCatalogTests
 		private int _shared = 1;
 
 		public int Touch() => _shared + BaseShared;
+	}
+
+	private sealed record Person(string Name);
+
+	private abstract class ListBase<T> : TrackedComponentBase
+	{
+		private T? _selected;
+
+		public void Select(T item)
+		{
+			_selected = item;
+			StateHasChanged();
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _selected?.ToString());
+	}
+
+	private sealed class People : ListBase<Person>
+	{
+		private int _selected = 1;
+
+		public int Touch() => _selected;
+	}
+
+	private static class Library
+	{
+		public abstract class CardBase : ComponentBase
+		{
+			private bool _open = true;
+
+			public bool IsLibraryOpen => _open;
+		}
+	}
+
+	private abstract class CardBase : Library.CardBase
+	{
+		private bool _open = true;
+
+		public bool IsBaseOpen => _open;
+	}
+
+	private sealed class Card : CardBase
+	{
+		private bool _open = true;
+
+		public bool IsOpen => _open;
 	}
 
 	private sealed class SplattingComponent : ComponentBase

@@ -2,6 +2,7 @@ using System.Reflection;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -253,8 +254,8 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
-		// Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Services.
-		Assert.Equal(["Cart"], plan.UnobservedServices);
+		// Configuration can reload. Not IgnoredCart ([IgnoreState]), Logger, JS, Http, Services or Session.
+		Assert.Equal(["Cart", "Configuration"], plan.UnobservedServices.Order());
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.InjectedService);
 	}
 
@@ -272,9 +273,35 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Finds_services_captured_from_a_primary_constructor()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(ConstructorInjectedComponent)).GetPlan(TestTrackingOptions.Default);
+		// Not logger (stateless) or ignored ([IgnoreState]).
+		var plan = TrackedFieldCatalog
+			.For(typeof(ConstructorInjectedComponent))
+			.GetPlan(TestTrackingOptions.Default with { MaxTrackedFieldsPerComponent = 1 });
 
-		Assert.Equal(["cart"], plan.UnobservedFields);
+		Assert.Equal(["cart"], plan.UnobservedServices);
+		// Services don't use up the cap, so _count is still compared.
+		Assert.Equal(["_count"], plan.Members.Select(m => m.DisplayName));
+		Assert.Empty(plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Finds_services_a_base_class_captures_from_its_own_primary_constructor()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(DerivedInjectedComponent)).GetPlan(TestTrackingOptions.Default);
+
+		// The base class marks its own "basket". The derived class's [IgnoreState] covers only what it captures itself.
+		Assert.Equal(["CapturingBase.cart"], plan.UnobservedServices);
+		Assert.Empty(plan.UnobservedFields);
+		Assert.Empty(plan.Members);
+	}
+
+	[Fact]
+	public void IgnoreState_counts_only_when_every_constructor_marks_the_parameter()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(TwoConstructorsComponent)).GetPlan(TestTrackingOptions.Default);
+
+		// Nothing says which constructor is the primary one, so a mark on just one of them isn't trusted.
+		Assert.Equal(["onlyPrimary", "onlySecond"], plan.UnobservedServices.Order());
 	}
 
 	[Fact]
@@ -399,13 +426,47 @@ public class TrackedFieldCatalogTests
 		[Inject]
 		private IServiceProvider Services { get; set; } = default!;
 
+		[Inject]
+		private IConfiguration Configuration { get; set; } = default!;
+
+		[Inject]
+		private IRenderTrackingSession Session { get; set; } = default!;
+
 		public int Touch() =>
-			Cart.Count + IgnoredCart.Count + Logger.GetHashCode() + JS.GetHashCode() + Http.GetHashCode() + Services.GetHashCode();
+			Configuration.GetHashCode()
+			+ Session.GetHashCode()
+			+ Cart.Count
+			+ IgnoredCart.Count
+			+ Logger.GetHashCode()
+			+ JS.GetHashCode()
+			+ Http.GetHashCode()
+			+ Services.GetHashCode();
 	}
 
-	private sealed class ConstructorInjectedComponent(Cart cart, ILogger<ConstructorInjectedComponent> logger) : ComponentBase
+	private sealed class ConstructorInjectedComponent(Cart cart, [IgnoreState] Cart ignored, ILogger<ConstructorInjectedComponent> logger)
+		: ComponentBase
 	{
-		public int Touch() => cart.Count + logger.GetHashCode();
+		private int _count = 1;
+
+		public int Touch() => _count + cart.Count + ignored.Count + logger.GetHashCode();
+	}
+
+	private abstract class CapturingBase(Cart cart, [IgnoreState] Cart basket) : ComponentBase
+	{
+		protected int BaseCount => cart.Count + basket.Count;
+	}
+
+	private sealed class DerivedInjectedComponent([IgnoreState] Cart cart) : CapturingBase(new Cart(), new Cart())
+	{
+		public int Touch() => cart.Count + BaseCount;
+	}
+
+	private sealed class TwoConstructorsComponent([IgnoreState] Cart both, [IgnoreState] Cart onlyPrimary, Cart onlySecond) : ComponentBase
+	{
+		public TwoConstructorsComponent([IgnoreState] Cart both, Cart onlyPrimary, [IgnoreState] Cart onlySecond, int count)
+			: this(both, onlyPrimary, onlySecond) => both.Count = count;
+
+		public int Touch() => both.Count + onlyPrimary.Count + onlySecond.Count;
 	}
 
 	private sealed class CartOwner : OwningComponentBase<Cart>;

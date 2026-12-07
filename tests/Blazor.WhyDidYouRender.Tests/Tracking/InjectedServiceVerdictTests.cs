@@ -50,6 +50,50 @@ public class InjectedServiceVerdictTests
 	}
 
 	[Fact]
+	public void A_service_from_a_primary_constructor_is_reported_as_a_service()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.ComponentFactories.Add(() => new ConstructorBadge(new Cart()));
+		var cut = bunit.Render<ConstructorBadge>();
+
+		cut.Find("#add").Click();
+
+		var render = tracking.LastFor<ConstructorBadge>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["cart"], render.UnobservedServices);
+		Assert.Empty(render.UnobservedFields);
+	}
+
+	[Fact]
+	public void Reassigning_a_mutable_object_from_a_primary_constructor_is_cannot_tell()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.ComponentFactories.Add(() => new ConstructorBadge(new Cart()));
+		var cut = bunit.Render<ConstructorBadge>();
+
+		cut.Find("#replace").Click();
+
+		var render = tracking.LastFor<ConstructorBadge>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+	}
+
+	[Fact]
+	public void A_primary_constructor_service_marked_IgnoreState_does_not_stop_an_avoidable_verdict()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.ComponentFactories.Add(() => new IgnoringConstructorBadge(new Cart()));
+		var cut = bunit.Render<IgnoringConstructorBadge>();
+
+		cut.Find("#save").Click();
+
+		var render = tracking.LastFor<IgnoringConstructorBadge>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+	}
+
+	[Fact]
 	public void Services_that_never_hold_render_state_do_not_stop_an_avoidable_verdict()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
@@ -93,6 +137,21 @@ public class InjectedServiceVerdictTests
 			Button(builder, this, 0, "nothing", () => { });
 			builder.AddContent(10, Cart.GetHashCode());
 		}
+	}
+
+	private sealed class ConstructorBadge(Cart cart) : TrackedComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "add", () => cart.Count++);
+			Button(builder, this, 10, "replace", () => cart = new Cart());
+			builder.AddContent(20, cart.Count);
+		}
+	}
+
+	private sealed class IgnoringConstructorBadge([IgnoreState] Cart cart) : TrackedComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => Button(builder, this, 0, "save", () => cart.Count++);
 	}
 
 	private sealed class FrameworkServicesOnly : TrackedComponentBase

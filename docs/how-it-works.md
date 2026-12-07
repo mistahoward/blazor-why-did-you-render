@@ -48,6 +48,8 @@ event in a component that hosts its own tracker.
   draws whatever its parent's state is now.
 - Handlers and `EventCallback`s are unchanged when they call the same method on the same object. A new lambda can't
   be compared - it could capture anything.
+- An expression, like the `ValueExpression` that `@bind-Value` passes, can't be compared. Razor builds a new one on
+  every parent render.
 - Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above. One that can't be
   compared makes the whole set "can't tell".
 
@@ -113,7 +115,7 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   `IConfiguration`, `HttpClient`, `IHttpClientFactory` and the string localizers.
 
 Renders the parent asks for are also "can't tell" when a parameter or captured attribute can't be compared: a mutable
-object, whether the same instance or a new equal one, a new `RenderFragment`, or a new lambda.
+object, whether the same instance or a new equal one, a new `RenderFragment`, a new lambda, or an expression.
 
 To get a real verdict instead:
 

@@ -193,6 +193,7 @@ Blazor.WhyDidYouRender.Logging.LogLevel.Info = 1 -> Blazor.WhyDidYouRender.Loggi
 Blazor.WhyDidYouRender.Logging.LogLevel.None = 4 -> Blazor.WhyDidYouRender.Logging.LogLevel
 Blazor.WhyDidYouRender.Logging.LogLevel.Warning = 2 -> Blazor.WhyDidYouRender.Logging.LogLevel
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker
+Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.AfterStateHasChanged() -> void
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.BeforeStateHasChanged() -> void
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.BeforeStateHasChangedIntentionally() -> void
 Blazor.WhyDidYouRender.Tracking.ComponentRenderTracker.OnSetParameters(Microsoft.AspNetCore.Components.ParameterView parameters, System.IServiceProvider! services) -> void
@@ -210,9 +211,9 @@ const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.VerdictTag = "whydidyouren
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.WarningsInstrument = "blazor.whydidyourender.warnings" -> string!
 const Blazor.WhyDidYouRender.WhyDidYouRenderTelemetry.WarningTag = "whydidyourender.warning" -> string!
 static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration! configuration) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration! configuration, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration? configuration) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration? configuration, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.AddWhyDidYouRender(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeAsync(this System.IServiceProvider! serviceProvider, Microsoft.JSInterop.IJSRuntime? jsRuntime = null) -> System.Threading.Tasks.Task!
 static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeServerAsync(this System.IServiceProvider! serviceProvider) -> System.Threading.Tasks.Task!
 static Blazor.WhyDidYouRender.Extensions.ServiceCollectionExtensions.InitializeSSRServices(this System.IServiceProvider! serviceProvider) -> void

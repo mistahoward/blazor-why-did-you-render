@@ -1,3 +1,4 @@
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
@@ -163,7 +164,7 @@ public class IntentionalRenderTests
 
 		public HostedBoard() => _tracker = ComponentRenderTracker.Attach(this);
 
-		[Inject]
+		[Inject, IgnoreState]
 		private IServiceProvider Services { get; set; } = default!;
 
 		public void RefreshIntentionally()

@@ -14,11 +14,15 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// class (a component library's, for example) can host one itself:
 /// </para>
 /// <code>
+/// using Blazor.WhyDidYouRender.Attributes;
+/// using Blazor.WhyDidYouRender.Tracking;
+/// using Microsoft.AspNetCore.Components;
+///
 /// public class MyGrid : SomeLibraryComponentBase
 /// {
 ///     private readonly ComponentRenderTracker _tracker;
 ///
-///     [Inject] private IServiceProvider Services { get; set; } = default!;
+///     [Inject, IgnoreState] private IServiceProvider Services { get; set; } = default!;
 ///
 ///     public MyGrid() => _tracker = ComponentRenderTracker.Attach(this);
 ///
@@ -29,6 +33,11 @@ namespace Blazor.WhyDidYouRender.Tracking;
 ///     }
 /// }
 /// </code>
+/// <para>
+/// <c>[IgnoreState]</c> is there because the component only passes <c>Services</c> on to the tracker. Without it, a
+/// render that changed nothing is always "can't tell", since the component could show any service it gets from there.
+/// If it does, leave <c>[IgnoreState]</c> off.
+/// </para>
 /// <para>
 /// A hosted tracker can't see event handlers, so a render only an event asked for is "can't tell" unless something
 /// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one

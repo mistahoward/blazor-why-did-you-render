@@ -123,6 +123,7 @@ Some components have to inherit from a component library's base class (MudBlazor
 can't also inherit `TrackedComponentBase`. No worries - they can host a `ComponentRenderTracker` themselves:
 
 ```csharp
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
 
@@ -130,7 +131,7 @@ public class OrderGrid : SomeLibraryComponentBase
 {
     private readonly ComponentRenderTracker _tracker;
 
-    [Inject]
+    [Inject, IgnoreState]
     private IServiceProvider Services { get; set; } = default!;
 
     public OrderGrid() => _tracker = ComponentRenderTracker.Attach(this);
@@ -142,6 +143,10 @@ public class OrderGrid : SomeLibraryComponentBase
     }
 }
 ```
+
+`[IgnoreState]` is there because the component only passes `Services` on to the tracker. Without it, a render that
+changed nothing is always "can't tell", since the component could show any service it gets from there. If yours does
+(`Services.GetRequiredService<Cart>().Count`), leave `[IgnoreState]` off.
 
 Call `_tracker.BeforeStateHasChanged()` right before your own `StateHasChanged()` calls to get them counted, or
 `_tracker.BeforeStateHasChangedIntentionally()` for a render you mean to make. Called after, they can miss that render

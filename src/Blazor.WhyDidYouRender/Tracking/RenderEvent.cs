@@ -30,7 +30,7 @@ internal enum RenderReason
 	/// <summary>Nothing the tracker hooks asked for this render: Blazor itself, Hot Reload, or a hosted tracker's events.</summary>
 	NoObservedTrigger,
 
-	/// <summary>A render that continues an async lifecycle method, after an <c>await</c>.</summary>
+	/// <summary>An async lifecycle method was still running, so the render may be one Blazor made to continue it.</summary>
 	LifecycleContinuation,
 
 	/// <summary>A parameter can't be compared: a new <c>RenderFragment</c> or lambda, or the same mutable instance.</summary>

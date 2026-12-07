@@ -1,3 +1,4 @@
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -67,7 +68,7 @@ public class EventHandlerFallbackTests
 
 		public ComponentRenderTracker.ReadEventHandler ReadHandler { get; set; } = ReadAsIfRenamed;
 
-		[Inject]
+		[Inject, IgnoreState]
 		private IServiceProvider Services { get; set; } = default!;
 
 		public override Task SetParametersAsync(ParameterView parameters)

@@ -311,12 +311,12 @@ internal sealed class TrackedFieldCatalog
 	/// <summary>
 	/// Services that never hold what a component shows, so a component that has one can still be judged.
 	/// Matched by name, so the library doesn't need their packages. <c>IJSInProcessRuntime</c> isn't one of them: a
-	/// component can show what its <c>Invoke</c> returns.
+	/// component can show what its <c>Invoke</c> returns. Nor is <c>IServiceProvider</c>: it can show any service it gets
+	/// from one.
 	/// </summary>
 	private static readonly HashSet<string> _statelessServiceNames =
 	[
 		"Blazor.WhyDidYouRender.IRenderTrackingSession",
-		"System.IServiceProvider",
 		"System.Net.Http.HttpClient",
 		"System.Net.Http.IHttpClientFactory",
 		"Microsoft.Extensions.Localization.IStringLocalizer",

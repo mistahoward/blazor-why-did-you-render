@@ -283,44 +283,41 @@ internal static class RenderEventFormatter
 		return triggers;
 	}
 
+	/// <summary>The rows that explain most come first, so the limit on rows cuts the ones that explain least.</summary>
 	private static List<ChangeView> DescribeChanges(RenderEvent render)
 	{
-		var changes = new List<ChangeView>();
 		var assignedByTheComponent = render
 			.StateChanges.Where(c => c.IsParameter)
 			.Select(c => c.Name)
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
-		foreach (var parameter in render.Triggers.Parameters)
-		{
-			// The parent passed back what the component had already assigned; the row below shows the real change.
-			if (assignedByTheComponent.Contains(parameter.Name))
-				continue;
+		// Where the parent passed back what the component had already assigned, the state row shows the real change.
+		var parameters = render.Triggers.Parameters.Where(p => !assignedByTheComponent.Contains(p.Name)).ToList();
+		IEnumerable<ChangeView> RowsFor(ParameterChangeKind kind, string? note) =>
+			parameters.Where(p => p.Kind == kind).Select(p => DescribeParameter(p, note));
 
-			var note = parameter.Kind switch
-			{
-				ParameterChangeKind.Unchanged => "unchanged",
-				ParameterChangeKind.EqualValue => "new instance, equal value",
-				ParameterChangeKind.CannotCompare => "can't compare",
-				_ => null,
-			};
-			changes.Add(
-				new(
-					parameter.IsCascading ? "cascading" : "parameter",
-					parameter.Name,
-					FormatValue(parameter.Previous),
-					FormatValue(parameter.Current),
-					note
-				)
-			);
-		}
+		return
+		[
+			.. RowsFor(ParameterChangeKind.Changed, null),
+			.. render.StateChanges.Select(DescribeField),
+			.. RowsFor(ParameterChangeKind.CannotCompare, "can't compare"),
+			.. RowsFor(ParameterChangeKind.EqualValue, "new instance, equal value"),
+			.. RowsFor(ParameterChangeKind.Unchanged, "unchanged"),
+		];
+	}
 
-		foreach (var field in render.StateChanges)
-		{
-			var (kind, note) = field.IsParameter ? ("parameter", "set by the component") : ("state", null);
-			changes.Add(new(kind, field.Name, FormatValue(field.Previous), FormatValue(field.Current), note));
-		}
+	private static ChangeView DescribeParameter(ParameterChange parameter, string? note) =>
+		new(
+			parameter.IsCascading ? "cascading" : "parameter",
+			parameter.Name,
+			FormatValue(parameter.Previous),
+			FormatValue(parameter.Current),
+			note
+		);
 
-		return changes;
+	private static ChangeView DescribeField(FieldChange field)
+	{
+		var (kind, note) = field.IsParameter ? ("parameter", "set by the component") : ("state", null);
+		return new(kind, field.Name, FormatValue(field.Previous), FormatValue(field.Current), note);
 	}
 
 	private static string BuildDetails(RenderEventView view, TrackingVerbosity verbosity)

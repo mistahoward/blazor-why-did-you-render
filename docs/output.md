@@ -84,6 +84,9 @@ verdict, colored by verdict, and how long it took. Inside, in this order:
 4. a tip, when there's one worth giving;
 5. the session id and the renderer that drew it.
 
+The table lists real changes first, then parameters it can't compare, new instances with an equal value, and unchanged
+parameters. `Verbose` log lines use the same order, so a long list is cut from the least useful end.
+
 Clicking a counter, in Interactive Server:
 
 ```text
@@ -150,8 +153,8 @@ A text box that set its own `Value` before calling `ValueChanged`, so the parent
     ┌─────────┬───────────┬──────────────┬─────────────────────────┬─────────────────────────┬──────────────────────┐
     │ (index) │ kind      │ name         │ before                  │ after                   │ note                 │
     ├─────────┼───────────┼──────────────┼─────────────────────────┼─────────────────────────┼──────────────────────┤
-    │ 0       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
-    │ 1       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    │ 0       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    │ 1       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
     └─────────┴───────────┴──────────────┴─────────────────────────┴─────────────────────────┴──────────────────────┘
     session 1a2b3c4d · Server
 ```

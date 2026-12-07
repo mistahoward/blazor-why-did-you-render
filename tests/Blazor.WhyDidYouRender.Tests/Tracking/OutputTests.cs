@@ -270,6 +270,52 @@ public class RenderEventFormatterTests
 		Assert.EndsWith(" and 3 more", view.Details);
 	}
 
+	[Fact]
+	public void The_one_real_change_among_many_parameters_is_listed_first_and_never_cut()
+	{
+		var parameters = Enumerable
+			.Range(1, 11)
+			.Select(i => new ParameterChange($"P{i}", i, i, ParameterChangeKind.Unchanged, false))
+			.Append(new("Value", "a", "ab", ParameterChangeKind.Changed, false))
+			.ToList();
+		var options = TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 10 };
+
+		var view = RenderEventFormatter.Format(Renders.Create(triggers: new(true, parameters, [], 0, false)), options);
+
+		Assert.Equal(["Value", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9"], view.Changes.Select(c => c.Name));
+		Assert.Equal(2, view.ChangesNotListed);
+		Assert.Contains("; Value: \"a\" → \"ab\", P1: 1 → 1 (unchanged), ", view.Details);
+	}
+
+	[Fact]
+	public void Changes_are_listed_by_how_much_they_explain_and_keep_their_order_within_a_group()
+	{
+		ParameterChange Parameter(string name, ParameterChangeKind kind) => new(name, 1, 2, kind, false);
+		var parameters = new[]
+		{
+			Parameter("Same1", ParameterChangeKind.Unchanged),
+			Parameter("Equal1", ParameterChangeKind.EqualValue),
+			Parameter("Opaque1", ParameterChangeKind.CannotCompare),
+			Parameter("Changed1", ParameterChangeKind.Changed),
+			Parameter("Same2", ParameterChangeKind.Unchanged),
+			Parameter("Equal2", ParameterChangeKind.EqualValue),
+			Parameter("Opaque2", ParameterChangeKind.CannotCompare),
+			Parameter("Changed2", ParameterChangeKind.Changed),
+		};
+		var render = Renders.Create(
+			triggers: new(true, parameters, [], 0, false),
+			stateChanges: [new("_state", 1, 2), new("SetByItself", 1, 2, IsParameter: true)]
+		);
+
+		var view = RenderEventFormatter.Format(render, _normal);
+
+		Assert.Equal(
+			["Changed1", "Changed2", "_state", "SetByItself", "Opaque1", "Opaque2", "Equal1", "Equal2", "Same1", "Same2"],
+			view.Changes.Select(c => c.Name)
+		);
+		Assert.Equal("Changed1, Changed2, _state and SetByItself changed", view.Headline);
+	}
+
 	[Theory]
 	[InlineData(null, "null")]
 	[InlineData("hi", "\"hi\"")]

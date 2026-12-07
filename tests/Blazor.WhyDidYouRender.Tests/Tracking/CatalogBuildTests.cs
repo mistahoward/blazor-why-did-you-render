@@ -156,7 +156,20 @@ public class CatalogBuildTests
 		Assert.Single(tracking.EventsFor<Counter<TCase>>());
 	}
 
-	private static void AssertRendersTwice(BunitContext bunit, Type component)
+	[Fact]
+	public void A_component_whose_fields_cannot_be_read_still_draws_the_render_tracking_was_turned_on_for()
+	{
+		var component = DefineComponentWithAMissingFieldType("UnreadableAndTurnedOnLater");
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
+		using var _ = bunit;
+
+		AssertRendersTwice(bunit, component, betweenRenders: () => tracking.Options = TestTrackingOptions.Default);
+
+		var failure = Assert.Single(tracking.Failures);
+		Assert.Equal((TrackingFailure.Setup, component), (failure.Failure, failure.ComponentType));
+	}
+
+	private static void AssertRendersTwice(BunitContext bunit, Type component, Action? betweenRenders = null)
 	{
 		var cut = bunit.Render(builder =>
 		{
@@ -164,6 +177,7 @@ public class CatalogBuildTests
 			builder.CloseComponent();
 		});
 		var instance = cut.FindComponent<CounterBase>().Instance;
+		betweenRenders?.Invoke();
 		cut.InvokeAsync(instance.Refresh);
 
 		cut.MarkupMatches("2");

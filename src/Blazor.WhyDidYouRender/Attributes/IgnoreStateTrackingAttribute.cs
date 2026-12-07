@@ -1,8 +1,8 @@
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Don't compare this component's fields. Its parameters are still compared, and its renders still reported, but the
-/// renders it asks for itself (events, <c>StateHasChanged</c>) are never called avoidable.
+/// Don't compare this component's fields. Its parameters are still compared, and its renders still reported, but no
+/// render is called avoidable while it has a field that could have changed.
 /// </summary>
 /// <remarks>
 /// <code>

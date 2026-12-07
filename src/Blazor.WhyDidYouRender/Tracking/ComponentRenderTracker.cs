@@ -30,13 +30,16 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// }
 /// </code>
 /// <para>
-/// A hosted tracker can't see event handlers, so renders after an event are reported as "can't tell",
-/// never as avoidable. Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to
-/// have them counted.
+/// A hosted tracker can't see event handlers, so a render only an event asked for is "can't tell" unless something
+/// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one
+/// render, and it's judged like any other the parent asks for: avoidable only if nothing changed and the tracker can
+/// see everything the component holds.
+/// Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to have them counted.
 /// </para>
 /// </remarks>
 public sealed class ComponentRenderTracker
 {
+	private readonly TimeProvider _clock;
 	private readonly ComponentBase _component;
 	private readonly Type _componentType;
 
@@ -67,11 +70,16 @@ public sealed class ComponentRenderTracker
 	private Dictionary<string, object?>? _previousUnmatchedValues;
 	private Dictionary<string, object?>? _previousParameterSnapshots;
 
-	private long[] _recentRenderTimestamps = [];
-	private int _nextRenderTimestamp;
+	/// <summary>
+	/// Each millisecond of the last second that had a render, with how many renders came before it. Renders in the same
+	/// millisecond share an entry, so there are never more than 1,000, whatever the render rate.
+	/// </summary>
+	private readonly Queue<(long Millisecond, int RendersBefore)> _rendersByMillisecond = new();
+	private long _lastRenderMillisecond = -1;
 
-	private ComponentRenderTracker(ComponentBase component)
+	private ComponentRenderTracker(ComponentBase component, TimeProvider clock)
 	{
+		_clock = clock;
 		_component = component;
 		_componentType = component.GetType();
 		_catalog = TrackedFieldCatalog.For(_componentType);
@@ -83,10 +91,14 @@ public sealed class ComponentRenderTracker
 	/// </summary>
 	/// <param name="component">The component to track.</param>
 	/// <returns>The component's tracker. Keep it in a field and call <see cref="OnSetParameters"/> from <c>SetParametersAsync</c>.</returns>
-	public static ComponentRenderTracker Attach(ComponentBase component)
+	public static ComponentRenderTracker Attach(ComponentBase component) => Attach(component, TimeProvider.System);
+
+	/// <param name="component">The component to track.</param>
+	/// <param name="clock">What renders per second are counted with. Tests pass one they move themselves.</param>
+	internal static ComponentRenderTracker Attach(ComponentBase component, TimeProvider clock)
 	{
 		ArgumentNullException.ThrowIfNull(component);
-		return new ComponentRenderTracker(component);
+		return new ComponentRenderTracker(component, clock);
 	}
 
 	/// <summary>
@@ -446,7 +458,7 @@ public sealed class ComponentRenderTracker
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
 			: Judge(options, plan.HasUnobservedMembers || cutShort is not null, triggers, stateChanges);
-		var rendersInLastSecond = RecordRenderTime(options);
+		var rendersInLastSecond = CountRendersInLastSecond();
 
 		return new PendingRender(
 			this,
@@ -488,12 +500,13 @@ public sealed class ComponentRenderTracker
 		if (triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.CannotCompare))
 			return (RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared);
 
-		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
-		if (isAskedForByTheComponentItself && hasUnobservedMembers)
+		// Whoever asked: a parent's render can be what shows a change inside a service or a mutable object.
+		if (hasUnobservedMembers)
 			return (RenderVerdict.Undetermined, RenderReason.UnobservedState);
 		if (triggers.IsLifecycleContinuation)
 			return (RenderVerdict.Undetermined, RenderReason.LifecycleContinuation);
 
+		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
 		return (
 			RenderVerdict.Avoidable,
 			isAskedForByTheComponentItself ? RenderReason.NoTrackedStateChanged : RenderReason.ParametersUnchanged
@@ -583,28 +596,19 @@ public sealed class ComponentRenderTracker
 		return triggers;
 	}
 
-	private int RecordRenderTime(TrackingOptions options)
+	/// <summary>Counts the renders in the last 1,000 milliseconds, this one included.</summary>
+	private int CountRendersInLastSecond()
 	{
-		var bufferSize = (int)Math.Clamp(Math.Ceiling(options.FrequentRenderThreshold) + 1, 2, 1_000);
-		if (_recentRenderTimestamps.Length != bufferSize)
+		var now = _clock.GetElapsedTime(0).Ticks / TimeSpan.TicksPerMillisecond;
+		if (now != _lastRenderMillisecond)
 		{
-			_recentRenderTimestamps = new long[bufferSize];
-			_nextRenderTimestamp = 0;
+			_rendersByMillisecond.Enqueue((now, _renderCount - 1));
+			_lastRenderMillisecond = now;
 		}
 
-		var now = Stopwatch.GetTimestamp();
-		_recentRenderTimestamps[_nextRenderTimestamp] = now;
-		_nextRenderTimestamp = (_nextRenderTimestamp + 1) % bufferSize;
-
-		var oneSecondAgo = now - Stopwatch.Frequency;
-		var rendersInLastSecond = 0;
-		foreach (var timestamp in _recentRenderTimestamps)
-		{
-			if (timestamp != 0 && timestamp > oneSecondAgo)
-				rendersInLastSecond++;
-		}
-
-		return rendersInLastSecond;
+		while (_rendersByMillisecond.Peek().Millisecond <= now - 1_000)
+			_rendersByMillisecond.Dequeue();
+		return _renderCount - _rendersByMillisecond.Peek().RendersBefore;
 	}
 
 	private void ForgetBaseline()

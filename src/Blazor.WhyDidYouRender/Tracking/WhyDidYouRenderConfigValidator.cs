@@ -54,8 +54,8 @@ internal static class WhyDidYouRenderConfigValidator
 			);
 		if (config.Enabled && config.DetectUnnecessaryRerenders && !config.EnableStateTracking)
 			warnings.Add(
-				$"{nameof(config.EnableStateTracking)} is off, so fields aren't compared: renders a component asks for itself "
-					+ "(events, StateHasChanged) are \"can't tell\" whenever it has a field that could have changed."
+				$"{nameof(config.EnableStateTracking)} is off, so fields aren't compared: a render is \"can't tell\" whenever "
+					+ "the component has a field that could have changed, unless a parameter changed or the render was marked intentional."
 			);
 
 		var settingsThatDoNothing = config.SettingsThatDoNothingInUse();

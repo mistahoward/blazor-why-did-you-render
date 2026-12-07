@@ -80,7 +80,7 @@ internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes,
 
 	/// <summary>
 	/// Fields and parameters that could change without the tracker seeing it: mutable objects compared only by
-	/// reference, and members the options leave out. While there are any, an event can't be called avoidable.
+	/// reference, and members the options leave out. While there are any, a render can't be called avoidable.
 	/// </summary>
 	public string[] UnobservedFields { get; } = unobservedFields;
 

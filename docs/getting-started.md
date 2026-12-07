@@ -145,7 +145,7 @@ public class OrderGrid : SomeLibraryComponentBase
 
 Call `_tracker.OnStateHasChanged()` right before your own `StateHasChanged()` calls to get them counted, and
 `_tracker.OnStateHasChangedIntentionally()` for a render you mean to make. A hosted tracker can't see event handlers,
-so a render after an event gets "can't tell", never avoidable.
+so a render that only an event asked for gets "can't tell" when nothing the tracker compares changed.
 
 ## OpenTelemetry and the Aspire dashboard
 

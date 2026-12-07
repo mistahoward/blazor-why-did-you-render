@@ -36,10 +36,10 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `AllowBrowserConsoleOutsideDevelopment` | `false` | Lets a server outside the Development environment write to the browser console. With it off there, `Output`'s `BrowserConsole` part is ignored. `ILogger`, OpenTelemetry, WebAssembly and MAUI Hybrid aren't affected. See [Privacy](#privacy). |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
 | `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
-| `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, renders the component asks for itself (events, `StateHasChanged`) are "can't tell" whenever it has a field that could have changed. |
+| `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, a render is "can't tell" whenever the component has a field that could have changed, unless a parameter changed or the render was marked intentional. |
 | `AutoTrackSimpleTypes` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple types by value, everything else by reference. Despite the name, it isn't only simple types. With it off, only `[TrackState]` members are compared. |
 | `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase`. |
-| `MaxTrackedFieldsPerComponent` | `50` | The most fields compared per component. `[TrackState]` members go first. Fields past the limit aren't compared, so they make the component's own renders "can't tell". |
+| `MaxTrackedFieldsPerComponent` | `50` | The most fields compared per component. `[TrackState]` members go first. Fields past the limit aren't compared, so a component that has any gets "can't tell" instead of avoidable. |
 | `IncludeInStateTracking` | none | Component names whose fields are compared. When it's set, other components' fields aren't. |
 | `ExcludeFromStateTracking` | none | Component names whose fields are never compared. Their parameters still are. |
 | `IncludeComponents` | none | Component class names to track. When it's set, nothing else is tracked. |
@@ -116,7 +116,7 @@ it can't see. Use it for members that don't change what the component shows, lik
 source.
 
 On an `[Inject]` property, it says the service doesn't change what the component shows, so it won't turn the
-component's own renders into "can't tell". An `@inject` directive can't take an attribute, so declare the service in
+component's renders into "can't tell". An `@inject` directive can't take an attribute, so declare the service in
 `@code` instead:
 
 ```razor

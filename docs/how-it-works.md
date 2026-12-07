@@ -70,6 +70,9 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 - `readonly` fields aren't compared. One that holds an immutable value can't change at all. But one that holds a
   mutable object, like a `readonly List<T>`, can change on the inside without ever being reassigned, so it counts as
   something the tracker can't see into.
+- On Blazor's own base classes (`LayoutComponentBase`, `ErrorBoundaryBase` and `OwningComponentBase`), only properties
+  your component can read count, like an error boundary's `CurrentException`. Their private fields are skipped, since
+  your component can't show them, and so is `IsDisposed`, since a disposed component never renders.
 
 **Parameters again, between renders.** A component can set its own parameter, like a text box does before it calls
 `ValueChanged`. The tracker compares parameters from one render to the next too, so that shows up as a change, marked
@@ -108,7 +111,8 @@ changed what it shows. When it can't, it says "can't tell" and names what it cou
 When nothing it compares changed, these make a render "can't tell", whether the component asked for it (an event or
 `StateHasChanged`) or its parent did:
 
-- A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance.
+- A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance. An error
+  boundary's `CurrentException` is one, so a boundary never gets "avoidable".
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
 - A collection marked that way whose items are mutable objects, since the copy holds the same objects.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
@@ -125,9 +129,14 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
   what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
   `IConfiguration`, `HttpClient`, `IHttpClientFactory` and the string localizers.
+- The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
+  doesn't change what the component shows, inherit `OwningComponentBase` and keep the service in a field of your own
+  marked `[IgnoreState]`.
 
 Renders the parent asks for are also "can't tell" when a parameter or captured attribute can't be compared: a mutable
-object, whether the same instance or a new equal one, a new `RenderFragment`, a new lambda, or an expression.
+object, whether the same instance or a new equal one, a new `RenderFragment` (like the page a layout gets as its
+`Body`), a new lambda, an expression, or a parameter with no property, which the component reads itself in
+`SetParametersAsync`.
 
 To get a real verdict instead:
 
@@ -145,7 +154,8 @@ avoidable when it wasn't. That covers:
 
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
-- objects reached some other way than through a field, a parameter or an injected service.
+- objects reached some other way than through a field, a parameter or an injected service, like a service taken
+  straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
 all.

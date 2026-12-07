@@ -1,3 +1,4 @@
+using System.Reflection;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
@@ -47,6 +48,46 @@ public class TrackedFieldCatalogTests
 		var members = TrackedFieldCatalog.For(typeof(DerivedComponent)).Members;
 
 		Assert.DoesNotContain(members, m => m.DeclaringType == typeof(ComponentBase));
+	}
+
+	[Fact]
+	public void Counts_the_service_an_OwningComponentBase_owns_and_none_of_its_plumbing()
+	{
+		var catalog = TrackedFieldCatalog.For(typeof(CartOwner));
+		var plan = catalog.GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["Service"], catalog.Members.Select(m => m.DisplayName));
+		Assert.Equal(["Service"], plan.UnobservedServices);
+		Assert.Empty(plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Compares_an_error_boundarys_parameters_and_exception_and_none_of_its_plumbing()
+	{
+		var catalog = TrackedFieldCatalog.For(typeof(Boundary));
+		var plan = catalog.GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["ChildContent", "ErrorContent", "MaximumErrorCount"], catalog.Parameters.Select(p => p.Name).Order());
+		Assert.Equal(["CurrentException", "MaximumErrorCount"], plan.Members.Select(m => m.DisplayName).Order());
+		Assert.Equal(ComparisonMode.Reference, ModeOf(plan, "CurrentException"));
+		// An exception is mutable, so comparing it by reference misses changes inside it.
+		Assert.Equal(["CurrentException"], plan.UnobservedFields);
+		Assert.Empty(plan.UnobservedServices);
+	}
+
+	[Fact]
+	public void Blazors_own_bases_compute_no_other_property_a_component_could_show()
+	{
+		// The catalog finds auto-properties on these by itself. If a Blazor release adds a computed one, decide here.
+		const BindingFlags declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+		var bases = typeof(ComponentBase).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(ComponentBase)));
+		var computed = bases.SelectMany(t =>
+			t.GetProperties(declared)
+				.Where(p => p.GetMethod is { IsPrivate: false } && t.GetField($"<{p.Name}>k__BackingField", declared) is null)
+				.Select(p => p.Name)
+		);
+
+		Assert.Equal(["ScopedServices", "Service"], computed.Order());
 	}
 
 	[Fact]
@@ -365,6 +406,13 @@ public class TrackedFieldCatalogTests
 	private sealed class ConstructorInjectedComponent(Cart cart, ILogger<ConstructorInjectedComponent> logger) : ComponentBase
 	{
 		public int Touch() => cart.Count + logger.GetHashCode();
+	}
+
+	private sealed class CartOwner : OwningComponentBase<Cart>;
+
+	private sealed class Boundary : ErrorBoundaryBase
+	{
+		protected override Task OnErrorAsync(Exception exception) => Task.CompletedTask;
 	}
 
 	private abstract class IntermediateBase : ComponentBase

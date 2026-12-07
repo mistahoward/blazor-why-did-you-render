@@ -5,7 +5,11 @@ using Blazor.WhyDidYouRender.Samples.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The shared setup of this repository's Aspire dev host: OpenTelemetry, health checks and service discovery.
+// MapDefaultEndpoints below and the ServiceDefaults project reference go with it. WhyDidYouRender needs none of them.
+// To export its telemetry, your app needs an OpenTelemetry setup, this or its own.
 builder.AddServiceDefaults();
+
 builder.Services.AddRazorComponents().AddInteractiveServerComponents().AddInteractiveWebAssemblyComponents();
 
 // One settings section, shared with the WebAssembly half, which reads it from its own wwwroot/appsettings.json.

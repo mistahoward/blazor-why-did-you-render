@@ -82,7 +82,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	internal BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory, int capacity, int maxBatch, TimeSpan callTimeout)
 	{
 		_services = services;
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		_maxBatch = maxBatch;
 		_callTimeout = callTimeout;
 		_queue = Channel.CreateBounded<object>(
@@ -261,10 +261,11 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		{
 			jsRuntime = _services.GetService<IJSRuntime>();
 		}
-		catch (ObjectDisposedException)
+		catch (ObjectDisposedException) when (!_stop.IsCancellationRequested)
 		{
 			// The scope is ending: it stops handing out services before it disposes the ones it made, this sink included.
 			TurnOff();
+			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "its scope has ended");
 			return null;
 		}
 

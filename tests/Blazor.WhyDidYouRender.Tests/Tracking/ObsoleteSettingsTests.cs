@@ -3,13 +3,17 @@
 
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -62,6 +66,102 @@ public class ObsoleteSettingsTests
 
 		Assert.True(options.WritesToLogger);
 		Assert.False(options.WritesToBrowserConsole);
+	}
+
+	[Fact]
+	public void Renamed_settings_forward_both_ways()
+	{
+		var setByOldName = new WhyDidYouRenderConfig { AutoTrackSimpleTypes = false, MaxParameterChangesToLog = 3 };
+		Assert.Equal((false, 3, true), (setByOldName.AutoTrackFields, setByOldName.MaxChangesListed, setByOldName.DetectAvoidableRenders));
+		setByOldName.DetectUnnecessaryRerenders = false;
+		Assert.False(setByOldName.DetectAvoidableRenders);
+
+		var setByNewName = new WhyDidYouRenderConfig { AutoTrackFields = false, MaxChangesListed = 3 };
+		Assert.Equal(
+			(false, 3, true),
+			(setByNewName.AutoTrackSimpleTypes, setByNewName.MaxParameterChangesToLog, setByNewName.DetectUnnecessaryRerenders)
+		);
+		setByNewName.DetectAvoidableRenders = false;
+		Assert.False(setByNewName.DetectUnnecessaryRerenders);
+	}
+
+	[Theory]
+	[InlineData("AutoTrackSimpleTypes", "AutoTrackFields", "false")]
+	[InlineData("DetectUnnecessaryRerenders", "DetectAvoidableRenders", "false")]
+	[InlineData("MaxParameterChangesToLog", "MaxChangesListed", "3")]
+	public void A_renamed_setting_binds_by_either_key_and_only_the_old_one_is_named(string oldName, string newName, string value)
+	{
+		var byOldKey = Bind($$"""{ "{{oldName}}": {{value}} }""");
+		var byNewKey = Bind($$"""{ "{{newName}}": {{value}} }""");
+
+		Assert.Equal(value, Value(byOldKey.Config, newName));
+		Assert.Contains($"{oldName} (now {newName})", Assert.Single(byOldKey.Warnings));
+		Assert.Equal(value, Value(byNewKey.Config, newName));
+		Assert.Empty(byNewKey.Warnings);
+	}
+
+	/// <summary>
+	/// The binder also sets settings that have no key, to the value they already have. So the new name can only win, even
+	/// when it asks for the default, if the binder sets it after the old one.
+	/// </summary>
+	[Theory]
+	[InlineData("AutoTrackSimpleTypes", "false", "AutoTrackFields", "true")]
+	[InlineData("AutoTrackSimpleTypes", "true", "AutoTrackFields", "false")]
+	[InlineData("DetectUnnecessaryRerenders", "false", "DetectAvoidableRenders", "true")]
+	[InlineData("DetectUnnecessaryRerenders", "true", "DetectAvoidableRenders", "false")]
+	[InlineData("MaxParameterChangesToLog", "3", "MaxChangesListed", "10")]
+	[InlineData("MaxParameterChangesToLog", "10", "MaxChangesListed", "3")]
+	[InlineData("MaxParameterChangesToLog", "-1", "MaxChangesListed", "7")]
+	public void The_new_name_wins_when_configuration_has_both(string oldName, string oldValue, string newName, string newValue)
+	{
+		var oldKeyFirst = Bind($$"""{ "{{oldName}}": {{oldValue}}, "{{newName}}": {{newValue}} }""");
+		var newKeyFirst = Bind($$"""{ "{{newName}}": {{newValue}}, "{{oldName}}": {{oldValue}} }""");
+
+		Assert.Equal(newValue, Value(oldKeyFirst.Config, newName));
+		Assert.Equal(newValue, Value(newKeyFirst.Config, newName));
+	}
+
+	[Fact]
+	public void A_reload_that_changes_nothing_keeps_the_snapshot_and_names_a_renamed_setting_once()
+	{
+		var configuration = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?> { ["MaxParameterChangesToLog"] = "3" })
+			.Build();
+		using var provider = BuildProvider(configuration);
+		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+		var before = holder.Current;
+
+		configuration.Reload();
+
+		Assert.Same(before, holder.Current);
+		Assert.Contains("MaxParameterChangesToLog", Assert.Single(Warnings(provider)));
+
+		configuration["MaxParameterChangesToLog"] = "4";
+		configuration.Reload();
+
+		Assert.Equal(4, holder.Current.MaxChangesListed);
+		Assert.Single(Warnings(provider));
+	}
+
+	[Fact]
+	public void An_invalid_value_set_by_its_old_name_is_an_error_that_gives_both_names()
+	{
+		var config = new WhyDidYouRenderConfig { MaxParameterChangesToLog = -1 };
+
+		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+
+		Assert.Equal("MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).", error);
+	}
+
+	[Theory]
+	[InlineData(typeof(OptedOutByNewName))]
+	[InlineData(typeof(OptedOutByOldName))]
+	public void A_component_turns_auto_tracking_off_by_either_attribute_property(Type component)
+	{
+		var plan = TrackedFieldCatalog.For(component).GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["_marked"], plan.Members.Where(m => m.Kind == MemberKind.State).Select(m => m.DisplayName));
+		Assert.False(new StateTrackingOptionsAttribute { AutoTrackFields = false }.AutoTrackSimpleTypes);
 	}
 
 	[Fact]
@@ -137,6 +237,24 @@ public class ObsoleteSettingsTests
 	}
 
 	[Fact]
+	public void GetConfigurationSummary_keeps_the_3x_names_for_the_3x_code_that_reads_it()
+	{
+		var summary = new WhyDidYouRenderConfig { AutoTrackFields = false, DetectAvoidableRenders = false }.GetConfigurationSummary();
+
+		Assert.Equal(false, summary["AutoTrackSimpleTypes"]);
+		Assert.Equal(false, summary["DetectUnnecessaryRerenders"]);
+	}
+
+	[Fact]
+	public void The_warning_names_only_the_old_names_that_change_something()
+	{
+		var warning = Assert.Single(Bind("""{ "AutoTrackSimpleTypes": true, "MaxParameterChangesToLog": 3 }""").Warnings);
+
+		Assert.Contains("MaxParameterChangesToLog (now MaxChangesListed)", warning);
+		Assert.DoesNotContain("AutoTrackSimpleTypes", warning);
+	}
+
+	[Fact]
 	public void AdaptForEnvironment_changes_nothing()
 	{
 		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.Both };
@@ -144,6 +262,47 @@ public class ObsoleteSettingsTests
 		Assert.False(config.AdaptForEnvironment(BlazorHostingModel.WebAssembly));
 		Assert.Equal(TrackingOutput.Both, config.Output);
 	}
+
+	[StateTrackingOptions(AutoTrackFields = false)]
+	private sealed class OptedOutByNewName : WidgetWithTwoFields;
+
+	[StateTrackingOptions(AutoTrackSimpleTypes = false)]
+	private sealed class OptedOutByOldName : WidgetWithTwoFields;
+
+	private abstract class WidgetWithTwoFields : ComponentBase
+	{
+		[TrackState]
+		private int _marked = 1;
+
+		private int _unmarked = 1;
+
+		public int Touch() => _marked++ + _unmarked++;
+	}
+
+	/// <summary>The settings and startup warnings an app gets from this configuration section.</summary>
+	private static (WhyDidYouRenderConfig Config, List<string> Warnings) Bind(string json)
+	{
+		using var provider = BuildProvider(
+			new ConfigurationBuilder().AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json))).Build()
+		);
+		_ = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+		return (provider.GetRequiredService<IOptions<WhyDidYouRenderConfig>>().Value, Warnings(provider));
+	}
+
+	private static ServiceProvider BuildProvider(IConfiguration configuration)
+	{
+		var services = new ServiceCollection();
+		services.AddFakeLogging();
+		services.AddWhyDidYouRender(configuration);
+		return services.BuildServiceProvider();
+	}
+
+	private static List<string> Warnings(IServiceProvider provider) =>
+		[.. provider.GetFakeLogCollector().GetSnapshot().Where(r => r.Level >= LogLevel.Warning).Select(r => r.Message)];
+
+	/// <summary>The setting's value as it's written in JSON.</summary>
+	private static string Value(WhyDidYouRenderConfig config, string name) =>
+		JsonSerializer.Serialize(typeof(WhyDidYouRenderConfig).GetProperty(name)!.GetValue(config));
 
 	private static object ValueOtherThan(PropertyInfo setting, object? current) =>
 		current switch

@@ -131,6 +131,14 @@ public class RendererThreadWarningTests
 	private static Task WaitForRendererThreadAsync(IRenderedComponent<Clock> cut) => cut.InvokeAsync(() => { });
 
 	/// <summary>
+	/// Runs the work on another thread and waits for it. Waiting for a plain <c>Task.Run</c> may run the work on the
+	/// waiting thread itself, the renderer's, when no pool thread has picked it up yet. A long-running task gets a thread
+	/// of its own.
+	/// </summary>
+	private static void RunOnAnotherThread(Action work) =>
+		Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Wait();
+
+	/// <summary>
 	/// Makes a background call to StateHasChangedIntentionally land inside the renderer thread's own: after that
 	/// call has marked its render intentional and before Blazor queues it. The background call's ShouldRender says
 	/// no, so Blazor neither throws nor queues a render for it, and no render is pending while it runs.
@@ -145,7 +153,7 @@ public class RendererThreadWarningTests
 			_duringNextShouldRender = () =>
 			{
 				Volatile.Write(ref _declinesRenders, 1);
-				Task.Run(StateHasChangedIntentionally).Wait();
+				RunOnAnotherThread(StateHasChangedIntentionally);
 				Volatile.Write(ref _declinesRenders, 0);
 			};
 			StateHasChangedIntentionally();
@@ -226,7 +234,7 @@ public class RendererThreadWarningTests
 		private void TickFromBackgroundWhileARenderIsQueued()
 		{
 			StateHasChanged();
-			Task.Run(TickWithoutInvokeAsync).Wait();
+			RunOnAnotherThread(TickWithoutInvokeAsync);
 		}
 	}
 }

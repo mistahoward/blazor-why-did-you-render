@@ -1,0 +1,10 @@
+@*
+	The text box is outside the frame so this component is its direct parent. Inside, the frame would pass the value back
+	in a render of its own, one later.
+*@
+<ScenarioFrame Name="text-box" />
+<TextBox @bind-Value="_text" />
+
+@code {
+	private string _text = "a";
+}

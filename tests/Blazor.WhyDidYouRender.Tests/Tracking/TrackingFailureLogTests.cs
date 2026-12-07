@@ -14,7 +14,7 @@ namespace Blazor.WhyDidYouRender.Tests.Tracking;
 /// <summary>
 /// Log 1100 says whether the instance that failed is still tracked. For each kind of failure a test can cause, that's
 /// checked against a real tracker and session: the instance renders again, and that render is published or it isn't.
-/// Setup needs a renamed Blazor field, so only its message is checked.
+/// Setup fails before the first render, so <see cref="CatalogBuildTests"/> checks that one.
 /// </summary>
 public class TrackingFailureLogTests
 {

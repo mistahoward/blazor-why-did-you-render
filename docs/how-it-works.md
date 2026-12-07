@@ -242,6 +242,9 @@ only formats the report when an output is listening. `[TrackState(TrackCollectio
 collection at every render, so save it for collections that are small or that matter. Browser console output is
 formatted on the render thread and sent in batches, one call per batch, without holding up the render.
 
+What a component type's fields and parameters are is worked out by reflection, once, when one is first tracked. Where
+nothing is registered, tracking is off, or the settings leave the component out, that never happens.
+
 It's a development tool. [Getting started](getting-started.md#only-in-development) shows how to register it only in
 development.
 

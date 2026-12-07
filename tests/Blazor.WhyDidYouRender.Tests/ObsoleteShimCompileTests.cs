@@ -12,9 +12,13 @@ public class ObsoleteShimCompileTests
 {
 	private const string UsesShims = """
 		using Blazor.WhyDidYouRender.Aspire;
+		using Blazor.WhyDidYouRender.Attributes;
 		using Blazor.WhyDidYouRender.Configuration;
 		using Blazor.WhyDidYouRender.Extensions;
 		using Microsoft.Extensions.DependencyInjection;
+
+		[StateTrackingOptions(AutoTrackSimpleTypes = false)]
+		public class Widget { }
 
 		public static class App
 		{
@@ -46,7 +50,7 @@ public class ObsoleteShimCompileTests
 		var errors = Errors(Compile(UsesShims, suppressWdyr001: false));
 
 		Assert.All(errors, error => Assert.Equal("WDYR001", error.Id));
-		Assert.Equal(8, errors.Count);
+		Assert.Equal(9, errors.Count);
 	}
 
 	[Fact]

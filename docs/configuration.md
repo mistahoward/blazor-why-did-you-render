@@ -138,7 +138,7 @@ On a component class: don't compare its fields. Its parameters are still compare
 ### `[StateTrackingOptions]`
 
 On a component class, to change the state-tracking settings for just that component: `EnableStateTracking`,
-`AutoTrackSimpleTypes`, `TrackInheritedFields` and `MaxFields` (`-1`, the default, uses `MaxTrackedFieldsPerComponent`).
+`AutoTrackFields`, `TrackInheritedFields` and `MaxFields` (`-1`, the default, uses `MaxTrackedFieldsPerComponent`).
 Heads up: when the attribute is there, all of its `true`/`false` values apply, including the ones you didn't set,
 which are `true`. `Description` is a note for whoever reads the code.
 

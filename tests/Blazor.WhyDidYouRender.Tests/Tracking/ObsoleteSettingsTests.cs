@@ -4,9 +4,11 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -151,6 +153,17 @@ public class ObsoleteSettingsTests
 		Assert.Equal("MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).", error);
 	}
 
+	[Theory]
+	[InlineData(typeof(OptedOutByNewName))]
+	[InlineData(typeof(OptedOutByOldName))]
+	public void A_component_turns_auto_tracking_off_by_either_attribute_property(Type component)
+	{
+		var plan = TrackedFieldCatalog.For(component).GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["_marked"], plan.Members.Where(m => m.Kind == MemberKind.State).Select(m => m.DisplayName));
+		Assert.False(new StateTrackingOptionsAttribute { AutoTrackFields = false }.AutoTrackSimpleTypes);
+	}
+
 	[Fact]
 	public void Every_setting_that_does_nothing_is_named_when_it_is_set()
 	{
@@ -230,6 +243,22 @@ public class ObsoleteSettingsTests
 
 		Assert.False(config.AdaptForEnvironment(BlazorHostingModel.WebAssembly));
 		Assert.Equal(TrackingOutput.Both, config.Output);
+	}
+
+	[StateTrackingOptions(AutoTrackFields = false)]
+	private sealed class OptedOutByNewName : WidgetWithTwoFields;
+
+	[StateTrackingOptions(AutoTrackSimpleTypes = false)]
+	private sealed class OptedOutByOldName : WidgetWithTwoFields;
+
+	private abstract class WidgetWithTwoFields : ComponentBase
+	{
+		[TrackState]
+		private int _marked = 1;
+
+		private int _unmarked = 1;
+
+		public int Touch() => _marked++ + _unmarked++;
 	}
 
 	/// <summary>The settings and startup warnings an app gets from this configuration section.</summary>

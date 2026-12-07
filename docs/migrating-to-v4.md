@@ -165,6 +165,9 @@ The last three only changed names, in code and in configuration files. If config
 name, the new one wins, whatever order they're in. An old name set to the value the setting already has, like its
 default, changes nothing, so the startup warning doesn't name it. Remove it before 5.0 anyway.
 
+`[StateTrackingOptions(AutoTrackSimpleTypes = ...)]`, which overrides that setting for one component, is `AutoTrackFields`
+now too. The old name works until 5.0. The compiler warns about it, but the app doesn't at startup.
+
 ## Validate and AdaptForEnvironment
 
 4.0 checks the settings itself when the app starts, on every hosting model. A Server app with settings that can't

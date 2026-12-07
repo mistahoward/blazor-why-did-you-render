@@ -16,6 +16,8 @@ Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.LogExclusion.get 
 Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.LogExclusion.set -> void
 Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.Reason.get -> string?
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackFields.get -> bool
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackFields.set -> void
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackSimpleTypes.get -> bool
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackSimpleTypes.set -> void
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.Description.get -> string?

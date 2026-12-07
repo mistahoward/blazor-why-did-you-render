@@ -8,37 +8,42 @@ using Microsoft.JSInterop;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
-/// <summary>A render event as the browser console script draws it: already worded, nothing but strings.</summary>
+/// <summary>
+/// A render event as the browser console script draws it, already worded. <paramref name="Verdict"/> only picks the
+/// color; <paramref name="VerdictText"/> is what people read.
+/// </summary>
 internal sealed record BrowserRenderMessage(
 	string Title,
-	string Verdict,
+	RenderVerdict Verdict,
+	string VerdictText,
+	string? Timing,
 	string Headline,
-	string[] Triggers,
+	BrowserLabeledText? Triggers,
 	BrowserChange[] Changes,
-	int ChangesNotListed,
-	string? Tip,
-	string? Duration,
-	string? Frequency,
-	string Session,
-	string? Renderer,
+	string? MoreChanges,
+	BrowserLabeledText? Tip,
+	string Footer,
 	bool Minimal
 );
+
+/// <summary>A line whose label is drawn in a quieter color than its text.</summary>
+internal sealed record BrowserLabeledText(string Label, string Text);
 
 internal sealed record BrowserChange(string Kind, string Name, string Previous, string Current, string? Note);
 
 /// <summary>A warning about a component, as the script draws it.</summary>
-internal sealed record BrowserWarning(string Title, string Advice, string Session, string? Renderer);
+internal sealed record BrowserWarning(string Title, string Advice, string Footer);
 
 /// <summary>One thing to draw: a render or a warning, never both.</summary>
 internal sealed record BrowserEntry(BrowserRenderMessage? Render, BrowserWarning? Warning);
 
 /// <summary>
-/// What one <c>logBatch</c> call sends: the renders and warnings in the order they happened, and how many were dropped
-/// since the last batch got through.
+/// What one <c>logBatch</c> call sends: the renders and warnings in the order they happened, and a note if any were
+/// dropped since the last batch got through.
 /// </summary>
-internal sealed record BrowserBatch(BrowserEntry[] Entries, int Dropped);
+internal sealed record BrowserBatch(BrowserEntry[] Entries, string? DroppedNote);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(BrowserBatch))]
 internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
 
@@ -122,7 +127,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			return;
 
 		var view = RenderEventFormatter.FormatWarning(warning);
-		Enqueue(new(null, new(view.Title, view.Advice, session.Id, warning.RendererName)), session);
+		Enqueue(new(null, new(view.Title, view.Advice, RenderEventFormatter.FormatSession(session.Id, warning.RendererName))), session);
 	}
 
 	private void Enqueue(BrowserEntry entry, IRenderTrackingSession session)
@@ -175,16 +180,15 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		var view = RenderEventFormatter.Format(renderEvent, options);
 		return new(
 			view.Title,
+			renderEvent.Verdict,
 			view.Verdict,
+			RenderEventFormatter.FormatTiming(view),
 			view.Headline,
-			[.. view.Triggers],
+			view.Triggers.Count == 0 ? null : new(RenderEventFormatter.TriggersLabel, string.Join(", ", view.Triggers)),
 			[.. view.Changes.Select(c => new BrowserChange(c.Kind, c.Name, c.Previous, c.Current, c.Note))],
-			view.ChangesNotListed,
-			view.Tip,
-			view.Duration,
-			view.Frequency,
-			session.Id,
-			renderEvent.RendererName,
+			view.ChangesNotListed == 0 ? null : RenderEventFormatter.FormatMoreChanges(view.ChangesNotListed),
+			view.Tip is null ? null : new(RenderEventFormatter.TipLabel, view.Tip),
+			RenderEventFormatter.FormatSession(session.Id, renderEvent.RendererName),
 			options.Verbosity == TrackingVerbosity.Minimal
 		);
 	}
@@ -229,7 +233,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 				return false;
 
 			var json = JsonSerializer.Serialize(
-				new BrowserBatch([.. batch], droppedBefore),
+				new BrowserBatch([.. batch], droppedBefore == 0 ? null : RenderEventFormatter.FormatDropped(droppedBefore)),
 				BrowserConsoleJsonContext.Default.BrowserBatch
 			);
 			await module.InvokeVoidAsync("logBatch", timeout.Token, json);

@@ -31,15 +31,17 @@ public class BrowserScriptContractTests
 		);
 	}
 
-	/// <summary>Each property as <c>Interface.name: type</c>, so a failure shows which line to change.</summary>
-	private static IEnumerable<string> TypesInTheScript() =>
-		from declaration in Regex.Matches(
-			Regex.Replace(_script, @"/\*.*?\*/|//[^\r\n]*", "", RegexOptions.Singleline),
-			@"^interface (\w+) \{(.*?)^\}",
-			RegexOptions.Multiline | RegexOptions.Singleline
-		)
-		from line in declaration.Groups[2].Value.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-		select $"{declaration.Groups[1].Value}.{ReadProperty(line)}";
+	/// <summary>Each property as <c>Interface.name: type</c> and each enum as <c>Enum = "A" | "B"</c>, so a failure shows which line to change.</summary>
+	private static IEnumerable<string> TypesInTheScript()
+	{
+		var code = Regex.Replace(_script, @"/\*.*?\*/|//[^\r\n]*", "", RegexOptions.Singleline);
+		var enums = Regex.Matches(code, @"^type (\w+ = .+);\r?$", RegexOptions.Multiline).Select(m => m.Groups[1].Value);
+		var properties =
+			from declaration in Regex.Matches(code, @"^interface (\w+) \{(.*?)^\}", RegexOptions.Multiline | RegexOptions.Singleline)
+			from line in declaration.Groups[2].Value.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+			select $"{declaration.Groups[1].Value}.{ReadProperty(line)}";
+		return enums.Concat(properties);
+	}
 
 	/// <summary>Fails on a line it can't read, because skipping one would leave that property unchecked.</summary>
 	private static string ReadProperty(string line)
@@ -80,6 +82,14 @@ public class BrowserScriptContractTests
 			return "number";
 		if (type == typeof(bool))
 			return "boolean";
+		if (type.IsEnum)
+		{
+			var names = Enum.GetValues(type)
+				.Cast<object>()
+				.Select(v => JsonSerializer.Serialize(v, type, BrowserConsoleJsonContext.Default));
+			described.Add($"{type.Name} = {string.Join(" | ", names)}");
+			return type.Name;
+		}
 
 		var info = BrowserConsoleJsonContext.Default.GetTypeInfo(type);
 		Assert.True(info?.Kind == JsonTypeInfoKind.Object, $"{type} has no TypeScript equivalent here yet.");

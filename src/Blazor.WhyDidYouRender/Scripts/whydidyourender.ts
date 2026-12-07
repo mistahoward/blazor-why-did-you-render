@@ -1,6 +1,8 @@
 // Blazor.WhyDidYouRender's browser console output. .NET sends render events here in batches, already
-// worded by RenderEventFormatter; this file only draws them. Every piece of text from .NET goes in as a
-// %s argument, never as the format string itself, so a % in a value can't be read as a format code.
+// worded by RenderEventFormatter; this file only draws them. The only words here are the [WhyDidYouRender]
+// prefix and the table's column headings, which console.table takes from each row's property names. Every
+// piece of text from .NET goes in as a %s argument, never as the format string itself, so a % in a value
+// can't be read as a format code.
 //
 // The build compiles this to wwwroot/whydidyourender.js (see tsconfig.json), which ships as a static web
 // asset. The interfaces below mirror the records in BrowserConsoleSink.cs, and BrowserScriptContractTests compares them.
@@ -14,19 +16,27 @@ interface BrowserChange {
 	note: string | null;
 }
 
+/** A line whose label is drawn in a quieter color than its text. */
+interface BrowserLabeledText {
+	label: string;
+	text: string;
+}
+
+/** The names of .NET's RenderVerdict enum. They pick a color and are never shown. */
+type RenderVerdict = "FirstRender" | "Necessary" | "Avoidable" | "Undetermined";
+
 /** One render, already worded by .NET. */
 interface BrowserRenderMessage {
 	title: string;
-	verdict: string;
+	verdict: RenderVerdict;
+	verdictText: string;
+	timing: string | null;
 	headline: string;
-	triggers: string[];
+	triggers: BrowserLabeledText | null;
 	changes: BrowserChange[];
-	changesNotListed: number;
-	tip: string | null;
-	duration: string | null;
-	frequency: string | null;
-	session: string;
-	renderer: string | null;
+	moreChanges: string | null;
+	tip: BrowserLabeledText | null;
+	footer: string;
 	minimal: boolean;
 }
 
@@ -34,8 +44,7 @@ interface BrowserRenderMessage {
 interface BrowserWarning {
 	title: string;
 	advice: string;
-	session: string;
-	renderer: string | null;
+	footer: string;
 }
 
 /** One thing to draw: a render or a warning, never both. */
@@ -44,20 +53,20 @@ interface BrowserEntry {
 	warning: BrowserWarning | null;
 }
 
-/** What one logBatch call receives: what to draw, in order, and how much was dropped since the last batch got through. */
+/** What one logBatch call receives: what to draw, in order, and a note if any were dropped since the last batch got through. */
 interface BrowserBatch {
 	entries: BrowserEntry[];
-	dropped: number;
+	droppedNote: string | null;
 }
 
 const prefixStyle = "color: #7c3aed; font-weight: bold";
 const resetStyle = "";
 const detailStyle = "color: #6b7280";
-const verdictStyles: Readonly<Record<string, string>> = {
-	"first render": "color: #6b7280",
-	necessary: "color: #059669; font-weight: bold",
-	avoidable: "color: #d97706; font-weight: bold",
-	"can't tell": "color: #2563eb; font-weight: bold",
+const verdictStyles: Readonly<Record<RenderVerdict, string>> = {
+	FirstRender: "color: #6b7280",
+	Necessary: "color: #059669; font-weight: bold",
+	Avoidable: "color: #d97706; font-weight: bold",
+	Undetermined: "color: #2563eb; font-weight: bold",
 };
 
 /**
@@ -78,19 +87,13 @@ export function logBatch(json: string): void {
 		}
 	}
 
-	if (batch.dropped > 0) {
-		console.warn(
-			"%c[WhyDidYouRender]%c %s",
-			prefixStyle,
-			resetStyle,
-			`${batch.dropped} message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.`,
-		);
+	if (batch.droppedNote) {
+		console.warn("%c[WhyDidYouRender]%c %s", prefixStyle, resetStyle, batch.droppedNote);
 	}
 }
 
 /** Draws a warning as one console.warn: what happened, what to do instead, and whose session it was. */
 function warn(warning: BrowserWarning): void {
-	const footer = [`session ${warning.session}`, warning.renderer].filter(Boolean).join(" · ");
 	console.warn(
 		"%c[WhyDidYouRender]%c %s\n%s\n%c%s",
 		prefixStyle,
@@ -98,22 +101,20 @@ function warn(warning: BrowserWarning): void {
 		warning.title,
 		warning.advice,
 		detailStyle,
-		footer,
+		warning.footer,
 	);
 }
 
 function draw(renderEvent: BrowserRenderMessage): void {
-	const verdictStyle = verdictStyles[renderEvent.verdict] ?? resetStyle;
-	const suffix = [renderEvent.duration, renderEvent.frequency].filter(Boolean).join(", ");
 	const titleArguments: string[] = [
 		"%c[WhyDidYouRender]%c %s %c%s%c%s",
 		prefixStyle,
 		resetStyle,
 		renderEvent.title,
-		verdictStyle,
-		renderEvent.verdict,
+		verdictStyles[renderEvent.verdict],
+		renderEvent.verdictText,
 		detailStyle,
-		suffix ? ` (${suffix})` : "",
+		renderEvent.timing ? ` ${renderEvent.timing}` : "",
 	];
 
 	if (renderEvent.minimal) {
@@ -124,8 +125,8 @@ function draw(renderEvent: BrowserRenderMessage): void {
 	console.groupCollapsed(...titleArguments);
 	try {
 		console.log("%s", renderEvent.headline);
-		if (renderEvent.triggers.length > 0) {
-			console.log("%cAsked for by:%c %s", detailStyle, resetStyle, renderEvent.triggers.join(", "));
+		if (renderEvent.triggers) {
+			console.log("%c%s%c %s", detailStyle, renderEvent.triggers.label, resetStyle, renderEvent.triggers.text);
 		}
 
 		if (renderEvent.changes.length > 0) {
@@ -138,17 +139,16 @@ function draw(renderEvent: BrowserRenderMessage): void {
 					note: change.note ?? "",
 				})),
 			);
-			if (renderEvent.changesNotListed > 0) {
-				console.log("%c%s", detailStyle, `…and ${renderEvent.changesNotListed} more`);
+			if (renderEvent.moreChanges) {
+				console.log("%c%s", detailStyle, renderEvent.moreChanges);
 			}
 		}
 
 		if (renderEvent.tip) {
-			console.info("%cTip:%c %s", detailStyle, resetStyle, renderEvent.tip);
+			console.info("%c%s%c %s", detailStyle, renderEvent.tip.label, resetStyle, renderEvent.tip.text);
 		}
 
-		const footer = [`session ${renderEvent.session}`, renderEvent.renderer].filter(Boolean).join(" · ");
-		console.log("%c%s", detailStyle, footer);
+		console.log("%c%s", detailStyle, renderEvent.footer);
 	} finally {
 		console.groupEnd();
 	}

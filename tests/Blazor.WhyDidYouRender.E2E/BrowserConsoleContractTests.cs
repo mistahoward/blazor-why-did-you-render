@@ -166,10 +166,10 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			{
 				"entries": [
 					{ "render": {{RenderJson("First")}}, "warning": null },
-					{ "render": null, "warning": { "title": "Warning", "advice": "advice", "session": "1", "renderer": null } },
+					{ "render": null, "warning": { "title": "Warning", "advice": "advice", "footer": "session" } },
 					{ "render": {{RenderJson("Last")}}, "warning": null }
 				],
-				"dropped": 0
+				"droppedNote": null
 			}
 			"""
 		);
@@ -192,9 +192,8 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	private static string RenderJson(string title) =>
 		$$"""
 			{
-				"title": "{{title}}", "verdict": "necessary", "headline": "why", "triggers": [], "changes": [],
-				"changesNotListed": 0, "tip": null, "duration": null, "frequency": null, "session": "1", "renderer": null,
-				"minimal": false
+				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "timing": null, "headline": "why",
+				"triggers": null, "changes": [], "moreChanges": null, "tip": null, "footer": "session", "minimal": false
 			}
 			""";
 

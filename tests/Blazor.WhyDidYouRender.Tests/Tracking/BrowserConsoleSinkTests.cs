@@ -34,7 +34,7 @@ public class BrowserConsoleSinkTests
 		Assert.Equal(2, batches.Count);
 		Assert.Equal(["Counter render #1"], RendersIn(batches[0]).Select(e => e.Title));
 		Assert.Equal(["Counter render #2", "Counter render #3", "Counter render #4"], RendersIn(batches[1]).Select(e => e.Title));
-		Assert.All(batches, b => Assert.Equal(0, b.Dropped));
+		Assert.All(batches, b => Assert.Null(b.DroppedNote));
 		Assert.Equal([BrowserConsoleSink.ModulePath], js.Imports);
 	}
 
@@ -59,7 +59,7 @@ public class BrowserConsoleSinkTests
 		);
 		var warning = batch.Entries[1].Warning!;
 		Assert.Contains("await InvokeAsync(StateHasChanged)", warning.Advice);
-		Assert.Equal(("feedc0de", "Server"), (warning.Session, warning.Renderer));
+		Assert.Equal("session feedc0de · Server", warning.Footer);
 	}
 
 	[Fact]
@@ -74,13 +74,38 @@ public class BrowserConsoleSinkTests
 		sink.Write(render, _session, _browserOn);
 
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
-		Assert.Equal("necessary", message.Verdict);
+		Assert.Equal((RenderVerdict.Necessary, "necessary"), (message.Verdict, message.VerdictText));
 		Assert.Equal("_count changed", message.Headline);
-		Assert.Equal(["event: IncrementCount"], message.Triggers);
+		Assert.Equal(new("Asked for by:", "event: IncrementCount"), message.Triggers);
 		Assert.Equal(("_count", "0", "1"), (message.Changes[0].Name, message.Changes[0].Previous, message.Changes[0].Current));
-		Assert.Equal("feedc0de", message.Session);
-		Assert.Equal("Server", message.Renderer);
+		Assert.Equal("session feedc0de · Server", message.Footer);
 		Assert.False(message.Minimal);
+	}
+
+	[Fact]
+	public async Task A_frequent_avoidable_render_with_more_changes_than_the_limit_is_worded_before_it_is_sent()
+	{
+		var (sink, js, _) = CreateSink();
+		var options = TrackingOptions.From(
+			new WhyDidYouRenderConfig { Output = TrackingOutput.BrowserConsole, MaxChangesListed = 1 },
+			false
+		);
+		var render = Renders.Create(
+			RenderVerdict.Avoidable,
+			triggers: Renders.Event("Save", stateHasChangedCalls: 1),
+			stateChanges: [new("_a", 0, 1), new("_b", 0, 1), new("_c", 0, 1)],
+			duration: TimeSpan.FromMilliseconds(1.5),
+			isFrequent: true,
+			rendersInLastSecond: 9
+		);
+
+		sink.Write(render, _session, options);
+
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal("(1.5 ms, frequent: 9 renders in the last second)", message.Timing);
+		Assert.Equal("…and 2 more", message.MoreChanges);
+		Assert.Equal("Tip:", message.Tip?.Label);
+		Assert.Equal("session feedc0de", message.Footer);
 	}
 
 	[Fact]
@@ -123,7 +148,10 @@ public class BrowserConsoleSinkTests
 			["Counter render #1", "Counter render #5", "Counter render #6", "Counter render #7"],
 			batches.SelectMany(RendersIn).Select(e => e.Title)
 		);
-		Assert.Equal(3, batches.Sum(b => b.Dropped));
+		Assert.Equal(
+			"3 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.",
+			Assert.Single(batches, b => b.DroppedNote is not null).DroppedNote
+		);
 	}
 
 	[Fact]
@@ -138,7 +166,7 @@ public class BrowserConsoleSinkTests
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
 		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1104 && r.Level == LogLevel.Debug);
 	}
 
@@ -155,7 +183,7 @@ public class BrowserConsoleSinkTests
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
 		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 	}
 
 	[Fact]
@@ -301,7 +329,7 @@ public class BrowserConsoleSinkTests
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
 		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 	}
 
 	[Theory]

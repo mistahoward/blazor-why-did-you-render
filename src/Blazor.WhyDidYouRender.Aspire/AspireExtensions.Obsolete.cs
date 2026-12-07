@@ -15,7 +15,11 @@ public static class AspireExtensions
 	/// <param name="services">The app's services.</param>
 	/// <param name="configure">Optional further settings.</param>
 	/// <returns>The same services, for chaining.</returns>
-	[Obsolete(ObsoleteMessages.AddWhyDidYouRenderAspire)]
+	[Obsolete(
+		ObsoleteMessages.AddWhyDidYouRenderAspire,
+		DiagnosticId = ObsoleteMessages.DiagnosticId,
+		UrlFormat = ObsoleteMessages.UrlFormat
+	)]
 	public static IServiceCollection AddWhyDidYouRenderAspire(
 		this IServiceCollection services,
 		Action<WhyDidYouRenderConfig>? configure = null

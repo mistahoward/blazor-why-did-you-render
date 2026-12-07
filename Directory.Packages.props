@@ -138,6 +138,8 @@
     <PackageVersion Include="xunit" Version="2.9.2" />
     <!-- 3.x runs both the xUnit v2 unit tests and the xUnit v3 E2E tests; v3 needs it. -->
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <!-- Compiles a small 3.x-style app in ObsoleteShimCompileTests, to check what the [Obsolete] shims report. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
     <!-- E2E tests: xUnit v3 (its TestContext tells the fixture which tests failed, to keep their traces) -->
     <PackageVersion Include="Microsoft.Playwright" Version="1.65.1" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />

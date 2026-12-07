@@ -239,7 +239,7 @@ public class OptionsHolderTests
 	[Fact]
 	public void Every_combination_of_the_defined_output_flags_is_valid()
 	{
-#pragma warning disable CS0618 // 3.x configs still set Logger, so it must stay a valid flag.
+#pragma warning disable WDYR001 // 3.x configs still set Logger, so it must stay a valid flag.
 		TrackingOutput[] flags =
 		[
 			TrackingOutput.Console,
@@ -247,7 +247,7 @@ public class OptionsHolderTests
 			TrackingOutput.Logger,
 			TrackingOutput.OpenTelemetry,
 		];
-#pragma warning restore CS0618
+#pragma warning restore WDYR001
 		var combinations = Enumerable
 			.Range(0, 1 << flags.Length)
 			.Select(mask => flags.Where((_, bit) => (mask & (1 << bit)) != 0).Aggregate(TrackingOutput.None, (all, flag) => all | flag))
@@ -294,9 +294,9 @@ public class OptionsHolderTests
 	[Fact]
 	public void No_output_warning_when_a_3x_setting_still_turns_OpenTelemetry_on()
 	{
-#pragma warning disable CS0618 // EnableOpenTelemetry is the 3.x setting under test.
+#pragma warning disable WDYR001 // EnableOpenTelemetry is the 3.x setting under test.
 		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.None, EnableOpenTelemetry = true };
-#pragma warning restore CS0618
+#pragma warning restore WDYR001
 
 		Assert.True(TrackingOptions.From(config).WritesTelemetryMetrics);
 		Assert.DoesNotContain(WhyDidYouRenderConfigValidator.Validate(config).Warnings, w => w.Contains("nothing is written anywhere"));

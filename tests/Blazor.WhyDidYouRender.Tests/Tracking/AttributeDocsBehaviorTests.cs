@@ -87,6 +87,30 @@ public class AttributeDocsBehaviorTests
 		Assert.Equal(["Record"], render.StateChanges.Select(change => change.Name));
 	}
 
+	[Fact]
+	public async Task With_detection_off_that_is_the_reason_even_if_there_is_another()
+	{
+		var (render, _) = await RenderAgain<HasAMutableParameter>(new() { DetectAvoidableRenders = false }, _ => { });
+
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.DetectionDisabled), (render.Verdict, render.Reason));
+		Assert.Equal(["Items"], render.UnobservedFields);
+	}
+
+	[Fact]
+	public void With_parameter_tracking_off_a_parents_render_that_shows_a_changed_field_is_still_necessary()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { TrackParameterChanges = false });
+		using var _ = bunit;
+		var cut = bunit.Render<AsksForStateTracking>();
+
+		cut.Instance.Count++;
+		cut.Render();
+
+		var render = tracking.LastFor<AsksForStateTracking>();
+		Assert.True(render.Triggers.ParametersSet);
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+	}
+
 	/// <summary>Renders a component, changes it, has it ask for another render, and returns that one and what it shows.</summary>
 	private static async Task<(RenderEvent Render, string Markup)> RenderAgain<TComponent>(
 		WhyDidYouRenderConfig config,

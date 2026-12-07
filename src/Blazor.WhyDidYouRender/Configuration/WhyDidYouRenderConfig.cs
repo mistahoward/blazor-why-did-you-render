@@ -39,8 +39,9 @@ public partial class WhyDidYouRenderConfig
 
 	/// <summary>
 	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values
-	/// the component sets itself. With it off, renders the parent asks for are "can't tell", and so are events in a
-	/// component with any parameter besides handlers and <c>RenderFragment</c>s. Default: <c>true</c>.
+	/// the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component
+	/// has a parameter that counts as unseen, unless a field changed or the render was marked intentional. Handlers,
+	/// <c>RenderFragment</c>s and parameters marked <c>[IgnoreState]</c> don't count. Default: <c>true</c>.
 	/// </summary>
 	public bool TrackParameterChanges { get; set; } = true;
 
@@ -88,7 +89,7 @@ public partial class WhyDidYouRenderConfig
 	}
 
 	/// <summary>
-	/// Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell". Default:
+	/// Calls renders avoidable. With it off, every render that isn't a first render or necessary is "can't tell". Default:
 	/// <c>true</c>.
 	/// </summary>
 	public bool DetectAvoidableRenders { get; set; } = true;

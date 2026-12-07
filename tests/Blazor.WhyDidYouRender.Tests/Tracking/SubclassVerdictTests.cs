@@ -242,7 +242,7 @@ public class SubclassVerdictTests
 
 		public OwnerOfATheme() => _tracker = ComponentRenderTracker.Attach(this);
 
-		[Inject]
+		[Inject, IgnoreState]
 		public IServiceProvider Services { get; set; } = default!;
 
 		public override Task SetParametersAsync(ParameterView parameters)

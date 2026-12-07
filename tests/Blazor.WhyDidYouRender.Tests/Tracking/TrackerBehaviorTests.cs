@@ -338,7 +338,7 @@ public class TrackerBehaviorTests
 		[Parameter]
 		public string Title { get; set; } = "";
 
-		[Inject]
+		[Inject, IgnoreState]
 		private IServiceProvider Services { get; set; } = default!;
 
 		public void Refresh()
@@ -383,7 +383,7 @@ public class TrackerBehaviorTests
 
 		public ComponentRenderTracker Tracker { get; }
 
-		[Inject]
+		[Inject, IgnoreState]
 		private IServiceProvider Services { get; set; } = default!;
 
 		public void Refresh() => StateHasChanged();

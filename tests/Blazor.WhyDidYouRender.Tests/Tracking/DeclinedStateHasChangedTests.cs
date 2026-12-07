@@ -158,7 +158,7 @@ public class DeclinedStateHasChangedTests
 		[IgnoreState]
 		public Action? OnClick { get; set; }
 
-		[Inject]
+		[Inject, IgnoreState]
 		private IServiceProvider Services { get; set; } = default!;
 
 		public void Refresh(bool isIntentional)

@@ -254,7 +254,7 @@ public class ParentRenderVerdictTests
 		[Parameter]
 		public Theme? Theme { get; set; }
 
-		[Inject]
+		[Inject, IgnoreState]
 		private IServiceProvider Services { get; set; } = default!;
 
 		protected virtual int ItemCount => 0;

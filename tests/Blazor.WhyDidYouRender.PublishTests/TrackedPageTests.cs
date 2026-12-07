@@ -17,6 +17,9 @@ public class TrackedPageTests(PackedLibraries packages)
 	[InlineData("full")]
 	public async Task Every_page_renders_handles_a_click_and_is_reported(string trimMode)
 	{
+		var traces = PublishedApps.LogPath("");
+		foreach (var old in Directory.EnumerateFiles(traces, $"*{TraceSuffix(trimMode)}"))
+			File.Delete(old);
 		var published = await PublishedApps.PublishAsync(packages, "TrackedPages", "net10.0", $"-p:TrimMode={trimMode}");
 		Assert.Equal(0, Microsoft.Playwright.Program.Main(["install", "chromium"]));
 		using var playwright = await Playwright.CreateAsync();
@@ -24,24 +27,27 @@ public class TrackedPageTests(PackedLibraries packages)
 
 		var problems = new List<string>();
 		foreach (var page in new[] { "Direct", "ThroughBase", "HostsTracker" })
-			problems.AddRange(await ProblemsOfAsync(page, browser, Path.Combine(published, "wwwroot")));
+			problems.AddRange(await ProblemsOfAsync(page, trimMode, browser, Path.Combine(published, "wwwroot")));
 
 		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
 	}
 
-	private static async Task<List<string>> ProblemsOfAsync(string name, IBrowser browser, string files)
+	private static string TraceSuffix(string trimMode) => $"-{trimMode}.trace.zip";
+
+	private static async Task<List<string>> ProblemsOfAsync(string name, string trimMode, IBrowser browser, string files)
 	{
+		var which = $"/{name} (TrimMode {trimMode})";
 		await using var context = await browser.NewContextAsync();
 		context.SetDefaultTimeout(15_000);
 		await context.RouteAsync("**/*", route => route.FulfillAsync(FileFor(route.Request.Url, files)));
 		await context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
 		var page = await context.NewPageAsync();
 		var problems = new List<string>();
-		page.PageError += (_, error) => problems.Add($"/{name} threw: {error}");
+		page.PageError += (_, error) => problems.Add($"{which} threw: {error}");
 		page.Console += (_, message) =>
 		{
 			if (message.Type is "error" or "warning")
-				problems.Add($"/{name} logged: {message.Text}");
+				problems.Add($"{which} logged: {message.Text} ({message.Location})");
 		};
 
 		try
@@ -56,20 +62,24 @@ public class TrackedPageTests(PackedLibraries packages)
 		}
 		catch (Exception exception) when (exception is TimeoutException or PlaywrightException)
 		{
-			problems.Add($"/{name} didn't render, count a click and report it: {exception.Message}");
+			problems.Add($"{which} didn't render, count a click and report it: {exception.Message}");
 		}
 
-		await context.Tracing.StopAsync(new() { Path = problems.Count > 0 ? PublishedApps.LogPath($"{name}.trace.zip") : null });
+		await context.Tracing.StopAsync(new() { Path = problems.Count > 0 ? PublishedApps.LogPath(name + TraceSuffix(trimMode)) : null });
 		return problems;
 	}
 
-	/// <summary>A path without a file is one of the app's routes.</summary>
+	/// <summary>A path without an extension is one of the app's routes. A file that isn't there is a 404, which the console names.</summary>
 	private static RouteFulfillOptions FileFor(string url, string files)
 	{
 		var file = Path.Combine(files, Uri.UnescapeDataString(new Uri(url).AbsolutePath).TrimStart('/'));
+		if (!Path.HasExtension(file))
+			file = Path.Combine(files, "index.html");
+		if (!File.Exists(file))
+			return new() { Status = 404 };
 		return new()
 		{
-			Path = File.Exists(file) ? file : Path.Combine(files, "index.html"),
+			Path = file,
 			// Playwright doesn't know this one, and Blazor warns about any other. Null leaves the rest to Playwright.
 			ContentType = file.EndsWith(".wasm", StringComparison.Ordinal) ? "application/wasm" : null,
 		};

@@ -245,7 +245,8 @@ that uses nothing from it. Delete those lines, and the `@using` ones in `.razor`
 - `Blazor.WhyDidYouRender.Services`
 
 `Blazor.WhyDidYouRender.Core` and `Blazor.WhyDidYouRender.Logging` still compile, but only because each holds one
-obsolete type. They're gone in 5.0, so delete those lines as well.
+obsolete type: `RenderTrackerService` and `LogLevel`. Both namespaces are gone in 5.0, so once a file no longer uses
+that type, delete its `using` line too.
 
 ## Removed types
 

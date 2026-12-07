@@ -53,7 +53,9 @@ internal sealed record CollectionSnapshot(object?[] Items, int Count)
 }
 
 /// <summary>
-/// The library's only equality code: how tracked state and parameters are compared between renders.
+/// Compares the values of tracked state and parameters between renders, copies collections to compare them by their
+/// items, and says which types can't change in place. <see cref="ParameterDiff"/> compares the parameters that are code
+/// to run itself: handlers, event callbacks, render fragments and expressions.
 /// </summary>
 internal static class ValueComparer
 {

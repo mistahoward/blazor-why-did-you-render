@@ -58,7 +58,7 @@ public sealed class ComponentRenderTracker
 	private readonly Type _componentType;
 
 	private IRenderTrackingContext? _context;
-	private TrackedFieldCatalog _catalog;
+	private TrackedFieldCatalog? _catalog;
 	private int _catalogGeneration;
 	private RenderFragment? _originalRenderFragment;
 	private bool _isBound;
@@ -95,9 +95,6 @@ public sealed class ComponentRenderTracker
 		_clock = clock;
 		_component = component;
 		_componentType = component.GetType();
-		// Generation first: if Hot Reload comes in between, the next render sees a new one and gets the catalog again.
-		_catalogGeneration = TrackedFieldCatalog.Generation;
-		_catalog = TrackedFieldCatalog.For(_componentType);
 	}
 
 	/// <summary>
@@ -127,7 +124,7 @@ public sealed class ComponentRenderTracker
 		if (!_isBound)
 			Bind(services);
 
-		if (!IsTracking(out var options))
+		if (!IsTracking(out var options) || !HasCatalog())
 			return;
 
 		try
@@ -404,7 +401,7 @@ public sealed class ComponentRenderTracker
 				new TrackingWarning(
 					TrackingWarningKind.StateHasChangedOffRendererThread,
 					_componentType,
-					_catalog.FriendlyName,
+					TypeNames.Of(_componentType),
 					renderer.Name,
 					renderer.IsInteractive,
 					DateTimeOffset.UtcNow
@@ -446,10 +443,36 @@ public sealed class ComponentRenderTracker
 		return false;
 	}
 
+	/// <summary>
+	/// Whether there's a catalog to track with. It's built here, not in the constructor, so a component that's never
+	/// tracked costs no reflection. A settings reload can turn tracking on at any time, so whichever of
+	/// <see cref="OnSetParameters"/> and the render comes first builds it, both on the renderer's thread. If the type
+	/// can't be read, tracking stops for this instance.
+	/// </summary>
+	[MemberNotNullWhen(true, nameof(_catalog))]
+	private bool HasCatalog()
+	{
+		if (_catalog is not null)
+			return true;
+
+		try
+		{
+			// Generation first: if Hot Reload comes in between, the next render sees a new one and gets the catalog again.
+			_catalogGeneration = TrackedFieldCatalog.Generation;
+			_catalog = TrackedFieldCatalog.For(_componentType);
+			return true;
+		}
+		catch (Exception exception)
+		{
+			Fail(TrackingFailure.Setup, exception);
+			return false;
+		}
+	}
+
 	private void RenderAndTrack(RenderTreeBuilder builder)
 	{
 		var originalRenderFragment = _originalRenderFragment!;
-		if (!IsTracking(out var options))
+		if (!IsTracking(out var options) || !HasCatalog())
 		{
 			originalRenderFragment(builder);
 			return;
@@ -605,7 +628,8 @@ public sealed class ComponentRenderTracker
 		List<string> unseen
 	)
 	{
-		var isComparedByItsItems = _catalog.TryGetParameter(parameter.Name, out var found) && found.IsComparedByItsItems(parameter.Current);
+		var isComparedByItsItems =
+			_catalog!.TryGetParameter(parameter.Name, out var found) && found.IsComparedByItsItems(parameter.Current);
 		var index = isComparedByItsItems ? Array.FindIndex(plan.Members, m => m.Holds(found.Property)) : -1;
 		if (index < 0)
 			return parameter;
@@ -692,7 +716,7 @@ public sealed class ComponentRenderTracker
 		if (ReferenceEquals(_planOptions, options))
 			return _plan;
 
-		var plan = _catalog.GetPlan(options);
+		var plan = _catalog!.GetPlan(options);
 		if (!ReferenceEquals(plan, _plan))
 		{
 			// A first render compares no state, but still says whether the parent passed a collection with other items.
@@ -863,7 +887,7 @@ public sealed class ComponentRenderTracker
 
 	private void ReportOnce(TrackingFailure failure, Exception exception)
 	{
-		if (!_catalog.TryMarkFailureReported(failure))
+		if (!TrackedFieldCatalog.TryMarkFailureReported(_componentType, failure))
 			return;
 
 		try
@@ -915,7 +939,7 @@ public sealed class ComponentRenderTracker
 			var renderer = Tracker.RendererInfo();
 			return new(
 				Tracker._componentType,
-				Tracker._catalog.FriendlyName,
+				Tracker._catalog!.FriendlyName,
 				Tracker._renderCount,
 				Verdict,
 				Reason,

@@ -225,14 +225,20 @@ internal static class ValueComparer
 		if (type.IsArray)
 			return CannotChangeInPlace(type.GetElementType()!);
 
-		var genericInterfaces = type.GetInterfaces().Append(type).Where(t => t.IsGenericType).ToList();
-		bool IsA(Type candidate, Type definition) => candidate.GetGenericTypeDefinition() == definition;
-		var isMaterialized =
-			typeof(ICollection).IsAssignableFrom(type)
-			|| genericInterfaces.Any(t => IsA(t, typeof(ICollection<>)) || IsA(t, typeof(IReadOnlyCollection<>)));
-		var elementTypes = genericInterfaces.Where(t => IsA(t, typeof(IEnumerable<>))).Select(t => t.GetGenericArguments()[0]).ToList();
+		var isMaterialized = typeof(ICollection).IsAssignableFrom(type) || CountedItemType(type) is not null;
+		var elementTypes = ItemTypes(type, typeof(IEnumerable<>)).ToList();
 		return isMaterialized && elementTypes.Count > 0 && elementTypes.All(CannotChangeInPlace);
 	}
+
+	/// <summary>The <c>T</c> of the <see cref="ICollection{T}"/> or <see cref="IReadOnlyCollection{T}"/> a type is, or null if it's neither.</summary>
+	private static Type? CountedItemType(Type type) =>
+		ItemTypes(type, typeof(ICollection<>), typeof(IReadOnlyCollection<>)).FirstOrDefault();
+
+	private static IEnumerable<Type> ItemTypes(Type type, params Type[] interfaces) =>
+		type.GetInterfaces()
+			.Append(type)
+			.Where(t => t.IsGenericType && interfaces.Contains(t.GetGenericTypeDefinition()))
+			.Select(t => t.GetGenericArguments()[0]);
 
 	/// <summary>Whether <see cref="ComparisonMode.Collection"/> treats a type as a collection, or a lazy sequence. A string is a value.</summary>
 	public static bool IsSequence(Type type) => typeof(IEnumerable).IsAssignableFrom(type) && type != typeof(string);
@@ -490,16 +496,11 @@ internal static class ValueComparer
 		if (typeof(ICollection).IsAssignableFrom(type))
 			return static collection => ((ICollection)collection).Count;
 
-		var genericCollection = type.GetInterfaces()
-			.FirstOrDefault(i =>
-				i.IsGenericType
-				&& (i.GetGenericTypeDefinition() == typeof(ICollection<>) || i.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>))
-			);
-		if (genericCollection is null)
+		if (CountedItemType(type) is not { } itemType)
 			return null;
 
 		var create = typeof(ValueComparer).GetMethod(nameof(CreateGenericCountReader), BindingFlags.NonPublic | BindingFlags.Static)!;
-		return (Func<object, int>)create.MakeGenericMethod(genericCollection.GetGenericArguments()[0]).Invoke(null, null)!;
+		return (Func<object, int>)create.MakeGenericMethod(itemType).Invoke(null, null)!;
 	}
 
 	private static Func<object, int> CreateGenericCountReader<T>() =>

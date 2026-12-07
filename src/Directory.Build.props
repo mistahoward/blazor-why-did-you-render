@@ -31,12 +31,11 @@
 
   <!--
     Each project's PublicAPI.Shipped.txt and PublicAPI.Unshipped.txt list its whole public API. Changing the API without
-    updating them is RS0016 or RS0017, errors like every warning, so API changes always show in review.
+    updating them is RS0016 or RS0017, errors like every warning, so API changes always show in review. The package adds
+    both files to AdditionalFiles itself; adding them here too lists them twice, and `dotnet format` then fixes nothing.
   -->
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
-    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
-    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
   <ItemGroup>

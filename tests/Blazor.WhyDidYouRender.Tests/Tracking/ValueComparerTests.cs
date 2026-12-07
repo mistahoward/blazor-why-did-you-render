@@ -68,6 +68,72 @@ public class ValueComparerTests
 		Assert.False(ValueComparer.AreEqual(new EquatableOnly(7), new EquatableOnly(8), ComparisonMode.Value));
 	}
 
+	public static TheoryData<object, object> EqualValuesHoldingSomethingElse() =>
+		new()
+		{
+			{ new IdOnlyClass(1, "Ada"), new IdOnlyClass(1, "Grace") },
+			{ new IdOnlyClass(1, null), new IdOnlyClass(1, "Ada") },
+			{ new IdOnlyStruct(1, "Ada"), new IdOnlyStruct(1, "Grace") },
+			{ new DerivedFromIdOnly(1, "Ada", 36), new DerivedFromIdOnly(1, "Grace", 36) },
+			{ Tuple.Create(new IdOnlyStruct(1, "Ada")), Tuple.Create(new IdOnlyStruct(1, "Grace")) },
+			{ Tuple.Create(_ada, _ada), Tuple.Create(new IdOnlyClass(1, "Ada"), new IdOnlyClass(1, "Grace")) },
+			{ 1.5m, 1.50m },
+			{ 0.0, -0.0 },
+			{ 0f, -0f },
+			{ (Half)0f, (Half)(-0f) },
+			{ _noon.DateTime, _noon.UtcDateTime },
+			{ new Reading(1.5m, 0, default), new Reading(1.50m, 0, default) },
+			{ new Reading(null, 0, default), new Reading(null, -0.0, default) },
+			{ new Reading(null, 0, _noon.DateTime), new Reading(null, 0, _noon.UtcDateTime) },
+			{ _noon, _noon.ToOffset(TimeSpan.FromHours(1)) },
+			{ new Uri("https://example.com/#a"), new Uri("https://example.com/#b") },
+			{ new UriHolder(new Uri("HTTPS://example.com/a")), new UriHolder(new Uri("https://example.com/a")) },
+		};
+
+	[Theory]
+	[MemberData(nameof(EqualValuesHoldingSomethingElse))]
+	public void Value_mode_does_not_take_Equals_at_its_word(object previous, object current)
+	{
+		Assert.True(previous.Equals(current));
+		Assert.False(ValueComparer.AreEqual(previous, current, ComparisonMode.Value));
+	}
+
+	public static TheoryData<object, object> NewInstancesHoldingTheSame() =>
+		new()
+		{
+			{ new IdOnlyClass(1, "Ada"), new IdOnlyClass(1, string.Concat("A", "da")) },
+			{ new IdOnlyStruct(1, null), new IdOnlyStruct(1, null) },
+			{ new NoFields(), new NoFields() },
+			{ new Uri("https://example.com/a"), new Uri("https://example.com/a") },
+			{ new Version(4, 0, 1), new Version(4, 0, 1) },
+			{ _noon, new DateTimeOffset(_noon.DateTime, _noon.Offset) },
+			{ _noon.DateTime, new DateTime(_noon.Ticks) },
+			{ double.NaN, -double.NaN },
+			{ float.NaN, -float.NaN },
+			{ Half.NaN, -Half.NaN },
+			{ new Reading(1.5m, double.NaN, default), new Reading(1.5m, -double.NaN, default) },
+			{ System.Drawing.Color.FromArgb(1, 2, 3), System.Drawing.Color.FromArgb(1, 2, 3) },
+			{ new ArrayHolder(_numbers, typeof(int)), new ArrayHolder(_numbers, typeof(int)) },
+		};
+
+	[Theory]
+	[MemberData(nameof(NewInstancesHoldingTheSame))]
+	public void Value_mode_finds_new_instances_that_hold_the_same_equal(object previous, object current) =>
+		Assert.True(ValueComparer.AreEqual(previous, current, ComparisonMode.Value));
+
+	[Fact]
+	public void Value_mode_keeps_values_unequal_when_their_own_Equals_says_so() =>
+		Assert.False(ValueComparer.AreEqual(new NeverEqual(1), new NeverEqual(1), ComparisonMode.Value));
+
+	[Fact]
+	public void Value_mode_gets_through_a_long_chain_that_ends_in_a_cycle()
+	{
+		static Link Chain(int last) => Enumerable.Range(0, 100_000).Aggregate(new Link(last, null), (next, i) => new Link(i, next));
+
+		Assert.True(ValueComparer.AreEqual(Chain(-1), Chain(-1), ComparisonMode.Value));
+		Assert.False(ValueComparer.AreEqual(Chain(-1), Chain(-2), ComparisonMode.Value));
+	}
+
 	[Fact]
 	public void Value_mode_falls_back_to_reference_equality_for_types_without_value_equality()
 	{
@@ -144,6 +210,15 @@ public class ValueComparerTests
 		var after = ValueComparer.Capture(new[] { new PointRecord(1, 1) }, ComparisonMode.Collection);
 
 		Assert.True(ValueComparer.AreEqual(before, after, ComparisonMode.Collection));
+	}
+
+	[Fact]
+	public void Collection_mode_sees_an_element_that_is_equal_but_prints_differently()
+	{
+		var before = ValueComparer.Capture(new[] { 1.5m }, ComparisonMode.Collection);
+		var after = ValueComparer.Capture(new[] { 1.50m }, ComparisonMode.Collection);
+
+		Assert.False(ValueComparer.AreEqual(before, after, ComparisonMode.Collection));
 	}
 
 	[Fact]
@@ -338,6 +413,67 @@ public class ValueComparerTests
 #pragma warning disable CS0659 // Deliberately IEquatable<T> only, to prove the comparer doesn't rely on Equals(object).
 	}
 #pragma warning restore CS0659
+
+	private static readonly DateTimeOffset _noon = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+	private static readonly System.Collections.Immutable.ImmutableArray<int> _numbers = [1, 2];
+
+	private static readonly IdOnlyClass _ada = new(1, "Ada");
+
+	private sealed record Reading(decimal? Amount, double Change, DateTime At);
+
+	private class IdOnlyClass(int id, string? name)
+	{
+		private readonly int _id = id;
+		private readonly string? _name = name;
+
+		public override bool Equals(object? obj) => obj is IdOnlyClass other && other._id == _id;
+
+		public override int GetHashCode() => _id;
+
+		public override string ToString() => $"{_id} {_name}";
+	}
+
+	/// <summary>What differs is private to the base type.</summary>
+	private sealed class DerivedFromIdOnly(int id, string name, int age) : IdOnlyClass(id, name)
+	{
+		public int Age { get; } = age;
+	}
+
+	private readonly record struct IdOnlyStruct(int Id, string? Name)
+	{
+		public bool Equals(IdOnlyStruct other) => other.Id == Id;
+
+		public override int GetHashCode() => Id;
+	}
+
+	private sealed record NoFields;
+
+	private sealed record UriHolder(Uri Address);
+
+	private sealed record ArrayHolder(System.Collections.Immutable.ImmutableArray<int> Items, Type ItemType);
+
+	private sealed record NeverEqual(int Id)
+	{
+		public bool Equals(NeverEqual? other) => false;
+
+		public override int GetHashCode() => Id;
+	}
+
+	/// <summary>The last link refers to itself, and its Equals compares nothing.</summary>
+	private sealed record Link
+	{
+		private readonly int _value;
+		private readonly Link _next;
+
+		public Link(int value, Link? next) => (_value, _next) = (value, next ?? this);
+
+		public override string ToString() => ReferenceEquals(_next, this) ? $"{_value}, last" : $"{_value}";
+
+		public bool Equals(Link? other) => other is not null;
+
+		public override int GetHashCode() => 0;
+	}
 
 	/// <summary>Counts how many items were pulled from it, so a test can see where enumerating stopped.</summary>
 	public abstract class PullCountingSequence(int length, int? reportedCount) : IEnumerable<int>

@@ -50,6 +50,31 @@ public class TrackedFieldCatalogTests
 	}
 
 	[Fact]
+	public void Counts_the_service_an_OwningComponentBase_owns_and_none_of_its_plumbing()
+	{
+		var catalog = TrackedFieldCatalog.For(typeof(CartOwner));
+		var plan = catalog.GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["Service"], catalog.Members.Select(m => m.DisplayName));
+		Assert.Equal(["Service"], plan.UnobservedServices);
+		Assert.Empty(plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Compares_an_error_boundarys_parameters_and_exception_and_none_of_its_plumbing()
+	{
+		var catalog = TrackedFieldCatalog.For(typeof(Boundary));
+		var plan = catalog.GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["ChildContent", "ErrorContent", "MaximumErrorCount"], catalog.Parameters.Select(p => p.Name).Order());
+		Assert.Equal(["CurrentException", "MaximumErrorCount"], plan.Members.Select(m => m.DisplayName).Order());
+		Assert.Equal(ComparisonMode.Reference, ModeOf(plan, "CurrentException"));
+		// An exception is mutable, so comparing it by reference misses changes inside it.
+		Assert.Equal(["CurrentException"], plan.UnobservedFields);
+		Assert.Empty(plan.UnobservedServices);
+	}
+
+	[Fact]
 	public void Prefixes_a_base_type_field_that_shares_a_name_with_one_in_the_derived_type()
 	{
 		var names = TrackedFieldCatalog.For(typeof(ShadowingComponent)).Members.Select(m => m.DisplayName).ToList();
@@ -365,6 +390,13 @@ public class TrackedFieldCatalogTests
 	private sealed class ConstructorInjectedComponent(Cart cart, ILogger<ConstructorInjectedComponent> logger) : ComponentBase
 	{
 		public int Touch() => cart.Count + logger.GetHashCode();
+	}
+
+	private sealed class CartOwner : OwningComponentBase<Cart>;
+
+	private sealed class Boundary : ErrorBoundaryBase
+	{
+		protected override Task OnErrorAsync(Exception exception) => Task.CompletedTask;
 	}
 
 	private abstract class IntermediateBase : ComponentBase

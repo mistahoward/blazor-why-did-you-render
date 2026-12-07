@@ -295,17 +295,22 @@ internal sealed class TrackedFieldCatalog
 		: track.TrackCollectionContents ? ComparisonMode.Collection
 		: ComparisonMode.Value;
 
-	/// <summary>The component's own type, then each base type, stopping before <see cref="ComponentBase"/> and the library's own bases.</summary>
+	/// <summary>
+	/// The component's own type, then each base type, stopping before <see cref="ComponentBase"/> and the library's own
+	/// bases. Blazor's other bases are part of it: <see cref="LayoutComponentBase"/> declares a layout's <c>Body</c>.
+	/// </summary>
 	private static List<Type> GetComponentHierarchy(Type componentType)
 	{
 		var hierarchy = new List<Type>();
-		for (var type = componentType; type is not null && IsUserType(type); type = type.BaseType)
+		for (var type = componentType; type is not null && !IsWhereTheWalkStops(type); type = type.BaseType)
 			hierarchy.Add(type);
 		return hierarchy;
 	}
 
-	private static bool IsUserType(Type type) =>
-		type != typeof(object) && type.Assembly != typeof(ComponentBase).Assembly && type.Assembly != typeof(TrackedFieldCatalog).Assembly;
+	private static bool IsWhereTheWalkStops(Type type) =>
+		type == typeof(object) || type == typeof(ComponentBase) || type.Assembly == typeof(TrackedFieldCatalog).Assembly;
+
+	private static bool IsBlazorBase(Type type) => type.Assembly == typeof(ComponentBase).Assembly;
 
 	private static TrackedMember[] DiscoverMembers(List<Type> hierarchy)
 	{
@@ -313,6 +318,12 @@ internal sealed class TrackedFieldCatalog
 		for (var depth = 0; depth < hierarchy.Count; depth++)
 		{
 			var type = hierarchy[depth];
+			if (IsBlazorBase(type))
+			{
+				members.AddRange(DiscoverBlazorBaseMembers(type, depth));
+				continue;
+			}
+
 			foreach (var field in type.GetFields(DeclaredInstanceMembers))
 			{
 				var member = ToMember(type, depth, field);
@@ -346,6 +357,30 @@ internal sealed class TrackedFieldCatalog
 		}
 
 		return DisambiguateNames(members);
+	}
+
+	/// <summary>
+	/// Only what one of Blazor's own bases lets a component read. The rest is private plumbing (a service scope, an
+	/// error count) that the component can't show and nobody can mark <c>[IgnoreState]</c>.
+	/// </summary>
+	private static IEnumerable<TrackedMember> DiscoverBlazorBaseMembers(Type type, int depth)
+	{
+		foreach (var field in type.GetFields(DeclaredInstanceMembers))
+		{
+			var propertyName = TryGetBackingFieldPropertyName(field.Name);
+			// Blazor never renders a component after disposing it, so OwningComponentBase.IsDisposed can't show.
+			if (propertyName is null or "IsDisposed")
+				continue;
+
+			var isReadableByTheComponent = type.GetProperty(propertyName, DeclaredInstanceMembers)?.GetMethod is { IsPrivate: false };
+			if (isReadableByTheComponent && ToMember(type, depth, field) is { } member)
+				yield return member;
+		}
+
+		// OwningComponentBase<TService> hands out its service through a computed property that creates it on first use.
+		var ownsAService = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(OwningComponentBase<>);
+		if (ownsAService && type.GetProperty("Service", DeclaredInstanceMembers) is { } service)
+			yield return new(service.Name, null, service, service.PropertyType, type, depth, true, null, null, MemberKind.InjectedService);
 	}
 
 	private static TrackedMember? ToMember(Type declaringType, int depth, FieldInfo field)

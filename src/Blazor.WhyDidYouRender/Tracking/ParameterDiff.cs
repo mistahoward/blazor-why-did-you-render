@@ -45,6 +45,11 @@ internal static class ParameterDiff
 				unmatchedValues ??= new(StringComparer.OrdinalIgnoreCase);
 				unmatchedValues[parameter.Name] = parameter.Value;
 			}
+			else
+			{
+				// The component reads it itself in SetParametersAsync, so no property holds the last value to compare with.
+				changes.Add(new(parameter.Name, null, parameter.Value, ParameterChangeKind.CannotCompare, parameter.Cascading));
+			}
 		}
 
 		if (catalog.UnmatchedValuesParameter is { } unmatched)

@@ -1,3 +1,4 @@
+using System.Collections;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
@@ -22,6 +23,20 @@ public class CollectionOptionOnAValueTests
 	{
 		AssertParameter(new Filter("a"), new Filter("a"), ParameterChangeKind.EqualValue, RenderVerdict.Avoidable);
 		AssertParameter("a", "a", ParameterChangeKind.Unchanged, RenderVerdict.Avoidable);
+	}
+
+	[Fact]
+	public void A_lazy_sequence_or_a_mutable_object_is_still_cannot_tell()
+	{
+		var numbers = new List<int>();
+		var query = new Query(() => numbers);
+		AssertParameter(query, query, ParameterChangeKind.CannotCompare, RenderVerdict.Undetermined);
+
+		var settings = new Settings();
+		AssertParameter(settings, settings, ParameterChangeKind.CannotCompare, RenderVerdict.Undetermined);
+
+		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(typeof(Query)));
+		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(typeof(Settings)));
 	}
 
 	private static void AssertState<T>(T before, T after, RenderVerdict expected)
@@ -52,6 +67,21 @@ public class CollectionOptionOnAValueTests
 	}
 
 	private sealed record Filter(string Text);
+
+	private sealed class Settings
+	{
+		public int Level { get; set; }
+	}
+
+	/// <summary>Immutable by its fields, but what it lists can change.</summary>
+	private sealed class Query(Func<IEnumerable<int>> run) : IEnumerable<int>
+	{
+		private readonly Func<IEnumerable<int>> _run = run;
+
+		public IEnumerator<int> GetEnumerator() => _run().GetEnumerator();
+
+		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+	}
 
 	private sealed class StateHolder<T> : TrackedComponentBase
 	{

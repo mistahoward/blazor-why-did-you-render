@@ -4,15 +4,20 @@ using Blazor.WhyDidYouRender.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
 /// <summary>
 /// Holds the current <see cref="TrackingOptions"/> for the whole app: one subscription to configuration
-/// changes, however many circuits or sessions there are. A reload with invalid settings keeps the last good
+/// changes, however many circuits or sessions there are. A reload with invalid or unreadable settings keeps the last good
 /// snapshot instead of breaking every render; invalid or unreadable settings at startup switch tracking off until a
 /// reload fixes them. With tracking switched off in the settings, invalid ones are only a warning.
 /// </summary>
+/// <remarks>
+/// It reads the settings through the options factory and not <c>IOptionsMonitor</c>: once a monitor exists, a reload it
+/// can't read throws out of the app's own <c>IConfigurationRoot.Reload()</c>, and its subscribers never hear of it.
+/// </remarks>
 internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 {
 	private static readonly PropertyInfo[] _settings = typeof(WhyDidYouRenderConfig).GetProperties(
@@ -22,47 +27,80 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private readonly object _reloadLock = new();
 	private readonly ILogger _logger;
 	private readonly IHostEnvironment? _serverEnvironment;
-	private readonly IDisposable? _subscription;
+	private readonly IOptionsFactory<WhyDidYouRenderConfig> _factory;
+	private readonly IDisposable[] _subscriptions;
 	private TrackingOptions _current = TrackingOptions.Disabled;
 	private object?[] _lastInputs = [];
 	private IReadOnlyList<string> _lastWarnings = [];
+	private string? _lastUnreadableProblem;
 	private int _hasLoggedBrowserConsoleHeldBack;
 
 	public WhyDidYouRenderOptionsHolder(
-		IOptionsMonitor<WhyDidYouRenderConfig> monitor,
+		IOptionsFactory<WhyDidYouRenderConfig> factory,
+		IEnumerable<IOptionsChangeTokenSource<WhyDidYouRenderConfig>> changeSources,
 		ILoggerFactory loggerFactory,
 		IServiceProvider services
 	)
-		: this(monitor, loggerFactory, FindServerEnvironment(services, WebHostEnvironmentType())) { }
+		: this(factory, changeSources, loggerFactory, FindServerEnvironment(services, WebHostEnvironmentType())) { }
 
-	/// <param name="monitor">The settings.</param>
+	/// <param name="factory">Reads the settings.</param>
+	/// <param name="changeSources">Say when to read them again.</param>
 	/// <param name="loggerFactory">Where the library's own messages go.</param>
 	/// <param name="serverEnvironment">The ASP.NET Core host's environment, or null when the app isn't served by ASP.NET Core.</param>
 	internal WhyDidYouRenderOptionsHolder(
-		IOptionsMonitor<WhyDidYouRenderConfig> monitor,
+		IOptionsFactory<WhyDidYouRenderConfig> factory,
+		IEnumerable<IOptionsChangeTokenSource<WhyDidYouRenderConfig>> changeSources,
 		ILoggerFactory loggerFactory,
 		IHostEnvironment? serverEnvironment = null
 	)
 	{
 		_logger = NonThrowingLogger.Create(loggerFactory);
 		_serverEnvironment = serverEnvironment;
-		try
+		_factory = factory;
+		// Subscribed before the first read, so a reload during it isn't missed: it waits for the lock, then reads again.
+		lock (_reloadLock)
 		{
-			var config = monitor.CurrentValue;
-			_lastInputs = InputsOf(config);
-			_current = Build(config, isStartup: true) ?? TrackingOptions.Disabled;
+			_subscriptions =
+			[
+				.. changeSources.Where(IsForOurSettings).Select(source => ChangeToken.OnChange(source.GetChangeToken, Reload)),
+			];
+			try
+			{
+				var config = _factory.Create(Options.DefaultName);
+				_lastInputs = InputsOf(config);
+				_current = Build(config, isStartup: true) ?? TrackingOptions.Disabled;
+			}
+			catch (Exception exception)
+			{
+				_lastUnreadableProblem = ProblemOf(exception);
+				LogMessages.ConfigurationInvalidAtStartup(_logger, DescribeUnreadable(exception));
+			}
 		}
-		catch (Exception exception)
-		{
-			LogMessages.ConfigurationInvalidAtStartup(_logger, DescribeUnreadable(exception));
-		}
-
-		_subscription = monitor.OnChange(Reload);
 	}
 
 	public TrackingOptions Current => Volatile.Read(ref _current);
 
-	public void Dispose() => _subscription?.Dispose();
+	public void Dispose()
+	{
+		foreach (var subscription in _subscriptions)
+			subscription.Dispose();
+	}
+
+	/// <summary>An app can have named settings of the same type. The library's are the unnamed ones, as for <c>IOptionsMonitor</c>.</summary>
+	private static bool IsForOurSettings(IOptionsChangeTokenSource<WhyDidYouRenderConfig> source) =>
+		(source.Name ?? Options.DefaultName) == Options.DefaultName;
+
+	/// <summary>
+	/// Tells one unreadable value from another, inner exceptions included, because on .NET 8 and 9 only those quote the
+	/// value. For comparing, never for logging: see <see cref="DescribeUnreadable"/>.
+	/// </summary>
+	private static string ProblemOf(Exception exception)
+	{
+		var problem = "";
+		for (var current = exception; current is not null; current = current.InnerException)
+			problem += $"{current.GetType()}: {current.Message}; ";
+		return problem;
+	}
 
 	/// <summary>
 	/// Names the settings a configuration binder exception is about, and the exception's type. Its message and inner
@@ -79,23 +117,45 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	}
 
 	/// <summary>
-	/// A bound section reloads when any key in the file changes, even one that isn't ours. Equal settings keep the same
-	/// snapshot, because a new one makes every component's next render a first render again.
+	/// Reads the settings again. Reading happens under the lock too, so of two reloads at once the last to read wins.
+	/// Nothing may escape: this runs inside the app's own configuration reload. One reload can arrive here several times,
+	/// once per change source, so the same unreadable value is logged once until the settings can be read again.
 	/// </summary>
-	private void Reload(WhyDidYouRenderConfig config)
+	private void Reload()
 	{
 		lock (_reloadLock)
 		{
-			var inputs = InputsOf(config);
-			if (AreEqual(inputs, _lastInputs))
-				return;
-			var options = Build(config, isStartup: false);
-			// Null: the reload was rejected, so the current snapshot and its inputs stay the ones to compare with.
-			if (options is null)
-				return;
-			_lastInputs = inputs;
-			Volatile.Write(ref _current, options);
+			try
+			{
+				Apply(_factory.Create(Options.DefaultName));
+				_lastUnreadableProblem = null;
+			}
+			catch (Exception exception)
+			{
+				var problem = ProblemOf(exception);
+				if (problem == _lastUnreadableProblem)
+					return;
+				_lastUnreadableProblem = problem;
+				LogMessages.ConfigurationInvalidOnReload(_logger, DescribeUnreadable(exception));
+			}
 		}
+	}
+
+	/// <summary>
+	/// A bound section reloads when any key in the file changes, even one that isn't ours. Equal settings keep the same
+	/// snapshot, because a new one makes every component's next render a first render again.
+	/// </summary>
+	private void Apply(WhyDidYouRenderConfig config)
+	{
+		var inputs = InputsOf(config);
+		if (AreEqual(inputs, _lastInputs))
+			return;
+		var options = Build(config, isStartup: false);
+		// Null: the reload was rejected, so the current snapshot and its inputs stay the ones to compare with.
+		if (options is null)
+			return;
+		_lastInputs = inputs;
+		Volatile.Write(ref _current, options);
 	}
 
 	/// <summary>

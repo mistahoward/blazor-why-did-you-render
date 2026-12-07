@@ -34,6 +34,23 @@ public class TelemetryRegistrationTests
 	}
 
 	[Fact]
+	public void OpenTelemetry_output_stays_on_after_a_reload_that_sets_Output()
+	{
+		var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Output", "Both")]).Build();
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRender(configuration);
+		services.AddWhyDidYouRenderTelemetry();
+		using var provider = services.BuildServiceProvider();
+		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
+		Assert.True(holder.Current.WritesTelemetryMetrics);
+
+		configuration["Output"] = "BrowserConsole";
+		configuration.Reload();
+
+		Assert.Equal((false, true), (holder.Current.WritesToLogger, holder.Current.WritesTelemetryMetrics));
+	}
+
+	[Fact]
 	public void It_adds_WhyDidYouRender_when_the_app_has_not()
 	{
 		var services = new ServiceCollection();

@@ -36,7 +36,7 @@ internal enum RenderReason
 	/// <summary>A parameter can't be compared: a new <c>RenderFragment</c> or lambda, or the same mutable instance.</summary>
 	ParameterCannotBeCompared,
 
-	/// <summary>The component holds mutable objects tracked only by reference, so a change inside one is invisible.</summary>
+	/// <summary>The component holds something the tracker can't see inside, like a service or a mutable object, so a change there is invisible.</summary>
 	UnobservedState,
 
 	/// <summary>Avoidable-render detection is turned off.</summary>
@@ -118,6 +118,6 @@ internal sealed record RenderEvent(
 	/// </summary>
 	public bool? IsInteractive { get; init; }
 
-	/// <summary>Injected services the tracker can't see inside. Like <see cref="UnobservedFields"/>, they keep an event from being called avoidable.</summary>
+	/// <summary>Injected services the tracker can't see inside. Like <see cref="UnobservedFields"/>, they keep a render from being called avoidable.</summary>
 	public IReadOnlyList<string> UnobservedServices { get; init; } = [];
 }

@@ -1,0 +1,2 @@
+-   **The docs say what render metrics need in WebAssembly:** `<MetricsSupport>true</MetricsSupport>` in the project file. .NET leaves metrics out of WebAssembly apps by default, so without it a .NET 10 app records none, and a .NET 8 or 9 app stops recording them once it's published and trimmed. Spans don't need it.
+-   **The docs' setup code has every `using` it needs,** and shows how to display the session id in a tracked component without making its renders "can't tell": get it from an `IServiceProvider` marked `[Inject, IgnoreState]`.

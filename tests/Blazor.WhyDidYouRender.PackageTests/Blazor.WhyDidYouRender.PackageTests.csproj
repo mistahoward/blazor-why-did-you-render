@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Checks the package the way someone using it meets it: packs the library, creates a new Blazor Web App with
-    `dotnet new`, sets it up with README.md's own code, and builds it. It needs nuget.org and takes about a minute.
+    Checks the packages the way someone using them meets them: packs both libraries, creates new Blazor Web Apps with
+    `dotnet new` on each supported framework, sets them up with the docs' own code, builds them and runs them. It needs
+    nuget.org and the .NET 8, 9 and 10 runtimes, and takes a minute or two.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

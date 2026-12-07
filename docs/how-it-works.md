@@ -15,8 +15,8 @@ of components and nothing to clean up. Each user's renders go to that user's ses
 request, WebAssembly app or MAUI WebView.
 
 Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type. It carries on when it can (one field it can't read, an event handler's name), and otherwise stops tracking that
-one component.
+type. It carries on when it can (one field it can't read or compare, an event handler's name), and otherwise stops
+tracking that one component.
 
 ## What asked for the render
 
@@ -108,6 +108,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   so a change past them would go unseen.
 - A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was
   being copied. That render is "can't tell", and so is the next one, which has nothing to compare that member with.
+- A field it couldn't compare, because an `Equals` threw. Only that render is "can't tell": the next one still has a
+  value to compare with.
 - A `readonly` field that holds a mutable object.
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
   or not marked `[TrackState]` with `AutoTrackFields` off.

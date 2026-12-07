@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using Blazor.WhyDidYouRender.Configuration;
+using Microsoft.AspNetCore.Components;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -86,6 +88,9 @@ internal static class RenderEventFormatter
 	public const string OffRendererThreadProblem = "called StateHasChanged from a background thread";
 
 	private const int MaxValueLength = 80;
+
+	private const string ComparableValues =
+		"simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)]";
 
 	/// <summary>On its own, so an output can tell whether anyone will see a render before it formats it.</summary>
 	public static RenderSeverity SeverityOf(RenderEvent render) =>
@@ -277,29 +282,63 @@ internal static class RenderEventFormatter
 		(render.Verdict, render.Reason) switch
 		{
 			(RenderVerdict.Avoidable, RenderReason.ParametersUnchanged) =>
-				"Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.",
+				"When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.",
 			(RenderVerdict.Avoidable, _) when render.Triggers.StateHasChangedCalls > 0 =>
 				"Only call StateHasChanged when something changed. Event handlers re-render on their own, so they don't need it.",
 			(RenderVerdict.Avoidable, _) =>
 				"The event handler didn't change anything this component shows. Blazor re-renders after every event a component handles; override ShouldRender if that's expensive.",
 			(RenderVerdict.Undetermined, RenderReason.UnobservedState) => UnobservedStateTip(render),
-			(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared) =>
-				"Pass immutable values (records) so WhyDidYouRender can compare them. A RenderFragment or a new lambda can't be compared.",
+			(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared) => UncomparableParameterTip(render),
 			_ => null,
 		};
 
+	private static string? UncomparableParameterTip(RenderEvent render)
+	{
+		var uncomparable = render.Triggers.Parameters.Where(p => p.Kind == ParameterChangeKind.CannotCompare).ToList();
+		if (uncomparable.All(p => p.Current is Expression))
+			return "An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.";
+
+		// One that can't be passed another way keeps the verdict at "can't tell", whatever is done about the others.
+		return uncomparable.All(p => p.Current is Expression || CanBePassedAnotherWay(p))
+			? $"Pass what this component shows as {ComparableValues}."
+			: null;
+	}
+
+	/// <summary>
+	/// Not for a fragment, a handler or captured attributes, which mostly hold handlers. Nor where the type isn't the
+	/// problem: there's no previous value when no property holds the parameter, and an immutable one's <c>Equals</c> threw.
+	/// </summary>
+	private static bool CanBePassedAnotherWay(ParameterChange parameter) =>
+		parameter is { Previous: not null, Current: not (null or Delegate or IReadOnlyDictionary<string, object?>) }
+		&& !ParameterDiff.IsEventCallback(parameter.Current.GetType())
+		&& !ValueComparer.CannotChangeInPlace(parameter.Current.GetType());
+
 	private static string UnobservedStateTip(RenderEvent render)
 	{
-		const string FieldsTip =
-			"Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
-		const string ServicesTip =
-			"If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState].";
+		const string MarkIt = "doesn't change what this component shows, mark it [IgnoreState]";
+		const string OnAService = "on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.";
+		const string ShowInstead = $"Keep what the component shows in {ComparableValues}.";
+		var ownedService = OwnsAService(render.ComponentType)
+			? " For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field."
+			: "";
 		return (render.UnobservedFields.Count > 0, render.UnobservedServices.Count > 0) switch
 		{
-			(true, true) => $"{FieldsTip} {ServicesTip}",
-			(false, true) => ServicesTip,
-			_ => FieldsTip,
+			(true, true) => $"If a field, property or service {MarkIt}, a service {OnAService}{ownedService} {ShowInstead}",
+			(false, true) => $"If a service {MarkIt}, {OnAService}{ownedService}",
+			_ => $"If a field or property {MarkIt}. {ShowInstead}",
 		};
+	}
+
+	/// <summary>Whether Blazor declares the property that holds the component's service, where nobody can put an attribute.</summary>
+	private static bool OwnsAService(Type componentType)
+	{
+		for (var type = componentType; type is not null; type = type.BaseType)
+		{
+			if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(OwningComponentBase<>))
+				return true;
+		}
+
+		return false;
 	}
 
 	public static List<string> DescribeTriggers(RenderEvent render)

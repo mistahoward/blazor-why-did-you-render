@@ -63,7 +63,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		Assert.Equal("Asked for by: parameters set (1)", child.Body[1].Text);
 		Assert.Equal([("parameter", "Settings", "(ChildSettings)", "(ChildSettings)", "unchanged")], await child.TableRowsAsync());
 		Assert.Equal(
-			"Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.",
+			"Tip: When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.",
 			child.Body[3].Text
 		);
 		await AssertNoErrorsAsync();
@@ -106,7 +106,10 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			[
 				("log", "it can't see inside Cart"),
 				("log", "Asked for by: event: AddToCart"),
-				("info", "Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState]."),
+				(
+					"info",
+					"Tip: If a service doesn't change what this component shows, mark it [IgnoreState], on its [Inject] property (an @inject line can't take it) or its primary constructor parameter."
+				),
 				("log", $"session {session} · {renderer}"),
 			],
 			group.Body.Select(m => (m.Type, m.Text))

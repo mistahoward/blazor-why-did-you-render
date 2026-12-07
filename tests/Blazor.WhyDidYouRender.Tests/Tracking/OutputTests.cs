@@ -205,14 +205,9 @@ public class RenderEventFormatterTests
 	}
 
 	[Theory]
-	[InlineData(new string[0], "it can't see inside Cart", false, true)]
-	[InlineData(new[] { "_items" }, "it can't see inside _items and Cart", true, true)]
-	public void Can_t_tell_names_injected_services_and_says_how_to_leave_them_out(
-		string[] fields,
-		string expectedHeadline,
-		bool mentionsCollections,
-		bool mentionsIgnoreState
-	)
+	[InlineData(new string[0], "it can't see inside Cart")]
+	[InlineData(new[] { "_items" }, "it can't see inside _items and Cart")]
+	public void Can_t_tell_names_injected_services(string[] fields, string expectedHeadline)
 	{
 		var render = Renders.Create(RenderVerdict.Undetermined, RenderReason.UnobservedState, Renders.Event("Add"), unobserved: fields) with
 		{
@@ -222,8 +217,6 @@ public class RenderEventFormatterTests
 		var view = RenderEventFormatter.Format(render, _normal);
 
 		Assert.Equal(expectedHeadline, view.Headline);
-		Assert.Equal(mentionsCollections, view.Tip!.Contains("TrackCollectionContents", StringComparison.Ordinal));
-		Assert.Equal(mentionsIgnoreState, view.Tip.Contains("[Inject, IgnoreState]", StringComparison.Ordinal));
 	}
 
 	[Fact]

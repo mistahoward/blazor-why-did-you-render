@@ -117,7 +117,7 @@ A child whose parent rendered it again with the same object parameter:
     ├─────────┼───────────┼──────────┼─────────────────┼─────────────────┼───────────┤
     │ 0       │ parameter │ Settings │ (ChildSettings) │ (ChildSettings) │ unchanged │
     └─────────┴───────────┴──────────┴─────────────────┴─────────────────┴───────────┘
-    Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.
+    Tip: When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.
     session 1a2b3c4d · Server
 ```
 
@@ -153,7 +153,18 @@ A click in a component with an injected service it can't see inside:
 ▶ [WhyDidYouRender] CartBadge render #2 can't tell (0.1 ms)
     it can't see inside Cart
     Asked for by: event: AddToCart
-    Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState].
+    Tip: If a service doesn't change what this component shows, mark it [IgnoreState], on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.
+    session 1a2b3c4d · Server
+```
+
+An input with a `ValueExpression` parameter, when the parent that uses `@bind-Value` on it renders again:
+
+```text
+▶ [WhyDidYouRender] BoundInput render #2 can't tell (0.1 ms)
+    ValueExpression can't be compared
+    Asked for by: parameters set (3)
+    ...
+    Tip: An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.
     session 1a2b3c4d · Server
 ```
 

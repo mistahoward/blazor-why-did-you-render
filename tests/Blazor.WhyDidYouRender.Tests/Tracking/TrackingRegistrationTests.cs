@@ -276,7 +276,7 @@ public class OptionsHolderTests
 		var config = new WhyDidYouRenderConfig
 		{
 			MaxTrackedFieldsPerComponent = maxFields,
-			MaxParameterChangesToLog = maxChanges,
+			MaxChangesListed = maxChanges,
 			FrequentRerenderThreshold = threshold,
 		};
 
@@ -342,7 +342,7 @@ public class OptionsHolderTests
 		var config = new WhyDidYouRenderConfig
 		{
 			MaxTrackedFieldsPerComponent = 0,
-			MaxParameterChangesToLog = 0,
+			MaxChangesListed = 0,
 			FrequentRerenderThreshold = 0,
 		};
 

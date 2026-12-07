@@ -1,5 +1,6 @@
 // PreToolUse hook for Bash: blocks commands that publish, release, merge or rewrite shared history.
-// Those are the maintainer's calls (see CLAUDE.md, "Never publish"). Exit code 2 blocks the call and shows stderr to Claude.
+// Publishing and releases are the maintainer's calls, and merging goes through auto-merge (see CLAUDE.md, "Never publish"
+// and "Who merges"). Exit code 2 blocks the call and shows stderr to Claude.
 //
 // Blocked: dotnet nuget push, git tag (listing tags is fine), gh release create, gh pr merge, and git push with
 // --force, -f or a +refspec unless it uses --force-with-lease. git merge is fine: branches catch up with main by
@@ -38,7 +39,7 @@ const rules = [
 	},
 	{
 		test: (s) => /\bgh\s+pr\s+merge\b/.test(s),
-		reason: "`gh pr merge` merges a pull request. The maintainer reviews and merges every pull request himself.",
+		reason: "Agents never run `gh pr merge`. The maintainer merges held pull requests; the rest go through the app's auto-merge tool after review (see CLAUDE.md, 'Who merges').",
 	},
 	{
 		test: (s) => {

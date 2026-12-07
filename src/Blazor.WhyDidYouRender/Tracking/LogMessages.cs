@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -10,6 +11,63 @@ internal static class LogCategories
 
 	/// <summary>The library's own problems: configuration, tracking failures, an output that stopped working.</summary>
 	public const string Library = "Blazor.WhyDidYouRender";
+}
+
+/// <summary>
+/// The library's own log, for code that mustn't fail because an app's logging provider throws. The log is where problems
+/// are reported, so there's nowhere left to report that one, and it's swallowed.
+/// </summary>
+internal sealed class NonThrowingLogger : ILogger
+{
+	private readonly ILogger _inner;
+
+	private NonThrowingLogger(ILogger inner) => _inner = inner;
+
+	/// <summary>A logger for <see cref="LogCategories.Library"/>, or one that writes nothing if it can't be created.</summary>
+	public static ILogger Create(ILoggerFactory loggerFactory)
+	{
+		try
+		{
+			return new NonThrowingLogger(loggerFactory.CreateLogger(LogCategories.Library));
+		}
+		catch (Exception)
+		{
+			return NullLogger.Instance;
+		}
+	}
+
+	public IDisposable? BeginScope<TState>(TState state)
+		where TState : notnull => null;
+
+	public bool IsEnabled(LogLevel logLevel)
+	{
+		try
+		{
+			return _inner.IsEnabled(logLevel);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	public void Log<TState>(
+		LogLevel logLevel,
+		EventId eventId,
+		TState state,
+		Exception? exception,
+		Func<TState, Exception?, string> formatter
+	)
+	{
+		try
+		{
+			_inner.Log(logLevel, eventId, state, exception, formatter);
+		}
+		catch (Exception)
+		{
+			// Nowhere to report it: see the summary.
+		}
+	}
 }
 
 /// <summary>

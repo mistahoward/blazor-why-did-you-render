@@ -154,9 +154,19 @@ startup that names them. They're removed in 5.0.
 | `EnableOpenTelemetry = true` | `Output \|= TrackingOutput.OpenTelemetry`, or `"Output": "Console, OpenTelemetry"` in configuration. |
 | `EnableOtelTraces = true` | `OpenTelemetrySpans = TelemetrySpans.All`, or `Avoidable` for fewer spans. |
 | `Output = TrackingOutput.Logger` | `TrackingOutput.Console`, which writes through `ILogger`. |
+| `AutoTrackSimpleTypes` | `AutoTrackFields`. It compares every field that isn't `readonly`, not only simple types. |
+| `DetectUnnecessaryRerenders` | `DetectAvoidableRenders`. |
+| `MaxParameterChangesToLog` | `MaxChangesListed`. It counts field changes too. |
 
 Spans are opt-in in 4.0, so `EnableOtelTraces` defaults to `false` now. When both are set, `OpenTelemetrySpans`
 wins.
+
+The last three only changed names, in code and in configuration files. If configuration has both the old and the new
+name, the new one wins, whatever order they're in. An old name set to the value the setting already has, like its
+default, changes nothing, so the startup warning doesn't name it. Remove it before 5.0 anyway.
+
+`[StateTrackingOptions(AutoTrackSimpleTypes = ...)]`, which overrides that setting for one component, is `AutoTrackFields`
+now too. The old name works until 5.0. The compiler warns about it, but the app doesn't at startup.
 
 ## Validate and AdaptForEnvironment
 

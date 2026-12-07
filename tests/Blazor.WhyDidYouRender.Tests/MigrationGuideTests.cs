@@ -197,6 +197,20 @@ public partial class MigrationGuideTests
 		Assert.Equal(goneIn5, named[false]);
 	}
 
+	[Theory]
+	[InlineData("Blazor.WhyDidYouRender.Abstractions")]
+	[InlineData("Blazor.WhyDidYouRender.Core.StateTracking")]
+	[InlineData("Blazor.WhyDidYouRender.Helpers")]
+	[InlineData("Blazor.WhyDidYouRender.Records")]
+	[InlineData("Blazor.WhyDidYouRender.Records.StateTracking")]
+	[InlineData("Blazor.WhyDidYouRender.Services")]
+	public void A_using_line_for_a_namespace_that_is_gone_is_CS0234(string name)
+	{
+		var diagnostics = ObsoleteShimCompileTests.Compile($"using {name};", suppressWdyr001: false).GetDiagnostics();
+
+		Assert.Contains("CS0234", diagnostics.Select(diagnostic => diagnostic.Id));
+	}
+
 	[Fact]
 	public void The_v3_entry_point_is_a_compile_error_not_a_warning()
 	{

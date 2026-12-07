@@ -111,6 +111,19 @@ public class BrowserConsoleSinkTests
 	}
 
 	[Fact]
+	public async Task With_a_limit_of_0_the_script_gets_the_count_and_no_changes()
+	{
+		var (sink, js, _) = CreateSink();
+		var options = _browserOn with { MaxChangesListed = 0 };
+
+		sink.Write(Renders.Create(stateChanges: [new("_a", 0, 1), new("_b", 0, 1)]), _session, options);
+
+		var details = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Details!;
+		Assert.Empty(details.Changes);
+		Assert.Equal("2 parameters or fields not listed", details.MoreChanges);
+	}
+
+	[Fact]
 	public async Task Text_with_percent_signs_reaches_the_script_untouched()
 	{
 		var (sink, js, _) = CreateSink();

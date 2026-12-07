@@ -1,0 +1,1 @@
+-   More of the rules behind a verdict have a test that fails when they break: inline child content and long collection parameters. So does the promise that tracking never throws into your code, when a failure can't be reported, or a log filter or the renderer's dispatcher throws.

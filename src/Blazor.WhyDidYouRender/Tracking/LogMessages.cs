@@ -149,6 +149,13 @@ internal static partial class LogMessages
 	public static partial void BrowserConsoleHeldBack(ILogger logger, string environment);
 
 	[LoggerMessage(
+		EventId = 1107,
+		Level = LogLevel.Warning,
+		Message = "WhyDidYouRender's tracking is off, because this app is compiled with Native AOT and the library can't see components' fields there. Components render as usual. To track them, run the app without Native AOT, with dotnet run for example."
+	)]
+	public static partial void FieldsHidden(ILogger logger);
+
+	[LoggerMessage(
 		EventId = 1200,
 		Level = LogLevel.Error,
 		Message = "WhyDidYouRender's configuration is invalid, so tracking is off: {Errors}"

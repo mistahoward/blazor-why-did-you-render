@@ -133,11 +133,16 @@ public sealed class ComponentRenderTracker
 				_previousUnmatchedValues,
 				out var unmatchedValues,
 				_previousParameterSnapshots,
-				out var parameterSnapshots
+				out var parameterSnapshots,
+				out var failure
 			);
 			_previousUnmatchedValues = unmatchedValues;
 			_previousParameterSnapshots = parameterSnapshots;
 			(_pendingParameterChanges ??= []).AddRange(changes);
+
+			// The same kind as a failed comparison between renders: a [TrackState] parameter can fail both, and it's one problem.
+			if (failure is not null)
+				ReportOnce(TrackingFailure.State, failure);
 		}
 		catch (Exception exception)
 		{

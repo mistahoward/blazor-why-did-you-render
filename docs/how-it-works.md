@@ -125,8 +125,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A field, parameter or service declared as a record or class that can't change, when the object in it is of one that
   derives from it and can. A plain `record Shape(string Name)` that isn't `sealed` is fine until it's a `MutableShape`.
 - Something that holds a record or class that isn't `sealed`, even an immutable one: a record inside another record or
-  a tuple, the items of an `ImmutableList<Shape>`, or the values of a dictionary, marked or not. The tracker doesn't look
-  at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked
+  a tuple, the items of an `ImmutableList<Shape>`, or a dictionary's keys or values, marked or not. The tracker doesn't
+  look at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked
   `[TrackState(TrackCollectionContents = true)]` don't have to be `sealed`, since it copies those and looks at each one.
 - A field the component can read something else through: a component's `@ref` (`@_child.Count`), an
   `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`. That last one

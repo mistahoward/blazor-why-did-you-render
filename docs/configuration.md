@@ -116,7 +116,7 @@ record with the same values isn't a change.
   set. Only the items get copied, so a collection that can hold more than those, like a page with a total count, is
   "can't tell" when its items didn't change. Use a plain collection, like `List<T>`, `HashSet<T>` or
   `Dictionary<TKey, TValue>`, and keep the total in a field of the component. The items have to be immutable too. A record
-  in a list or set doesn't have to be `sealed` for that, but one that's a dictionary's value does.
+  in a list or set doesn't have to be `sealed` for that, but one that's a dictionary's key or value does.
 - `Description` is a note for whoever reads the code. WhyDidYouRender doesn't show it.
 
 It also works on a computed property with no backing field (it reads the getter), and on a `[Parameter]`.

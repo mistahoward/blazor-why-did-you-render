@@ -25,14 +25,28 @@ public static class WhyDidYouRenderTelemetry
 	/// <summary>The span name for a render.</summary>
 	public const string RenderSpanName = "WhyDidYouRender.Render";
 
-	/// <summary>The component's type name, with generic arguments.</summary>
-	public const string ComponentTag = "blazor.component";
+	/// <summary>The component's type name, with generic arguments. On metrics and spans.</summary>
+	public const string ComponentTag = "whydidyourender.component";
 
-	/// <summary>What asked for the render: first, intentional, event, state_has_changed, parameters, lifecycle or none.</summary>
+	/// <summary>
+	/// What asked for the render: first, intentional, event, state_has_changed, parameters, lifecycle or none.
+	/// A render can have several causes at once (an event handler that also called <c>StateHasChanged</c>, say),
+	/// but the tag holds one, the first that applies in that order: first for a first render, then intentional,
+	/// event, state_has_changed, parameters and lifecycle, and none when nothing was seen.
+	/// </summary>
 	public const string TriggerTag = "whydidyourender.trigger";
 
 	/// <summary>The render's verdict: first_render, necessary, avoidable or undetermined.</summary>
 	public const string VerdictTag = "whydidyourender.verdict";
+
+	/// <summary>The component instance's render number, counting from 1 for its first render. On spans only.</summary>
+	public const string RenderNumberTag = "whydidyourender.render_number";
+
+	/// <summary>
+	/// The id of the tracking session the render happened in: one per circuit, SSR request, WebAssembly app or
+	/// WebView. On spans only, since it would give metrics a new series per session.
+	/// </summary>
+	public const string SessionTag = "whydidyourender.session";
 
 	/// <summary>What a warning is about. Today that's only state_has_changed_off_renderer_thread.</summary>
 	public const string WarningTag = "whydidyourender.warning";

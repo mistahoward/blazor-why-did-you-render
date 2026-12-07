@@ -193,11 +193,33 @@ Pausing and resuming an Interactive Server circuit starts a new session, with a 
 Every name is a constant on `WhyDidYouRenderTelemetry`.
 
 - **Meter `Blazor.WhyDidYouRender`:**
-  - `blazor.whydidyourender.renders` counts renders, tagged with `blazor.component`, `whydidyourender.trigger`
-    (`first`, `intentional`, `event`, `state_has_changed`, `parameters`, `lifecycle` or `none`) and `whydidyourender.verdict`.
-  - `blazor.whydidyourender.render.duration` records render time in seconds.
-  - `blazor.whydidyourender.warnings` counts warnings, tagged with `blazor.component` and `whydidyourender.warning`
-    (`state_has_changed_off_renderer_thread`).
+  - `blazor.whydidyourender.renders` counts renders, tagged with `whydidyourender.component`,
+    `whydidyourender.trigger` and `whydidyourender.verdict`.
+  - `blazor.whydidyourender.render.duration` records render time in seconds, with the same three tags.
+  - `blazor.whydidyourender.warnings` counts warnings, tagged with `whydidyourender.component` and
+    `whydidyourender.warning`.
 - **ActivitySource `Blazor.WhyDidYouRender`:** a `WhyDidYouRender.Render` span per render, but only when
   `OpenTelemetrySpans` asks for them (`Avoidable` or `All`). Each span is its own trace, linked to whatever was
-  running when the render happened.
+  running when the render happened. It carries `whydidyourender.component`, `whydidyourender.trigger`,
+  `whydidyourender.verdict`, `whydidyourender.render_number` and `whydidyourender.session`.
+
+| Tag | Constant | On | Value |
+| --- | --- | --- | --- |
+| `whydidyourender.component` | `ComponentTag` | metrics, spans | The component's type name, with generic arguments. It names the same component as `aspnetcore.components.type` in ASP.NET Core's own Blazor telemetry (meter and activity source `Microsoft.AspNetCore.Components`, .NET 10 and later), but ours is the type name with generic arguments. |
+| `whydidyourender.trigger` | `TriggerTag` | renders, render time, spans | `first`, `intentional`, `event`, `state_has_changed`, `parameters`, `lifecycle` or `none`. |
+| `whydidyourender.verdict` | `VerdictTag` | renders, render time, spans | `first_render`, `necessary`, `avoidable` or `undetermined`. |
+| `whydidyourender.warning` | `WarningTag` | warnings | `state_has_changed_off_renderer_thread`. |
+| `whydidyourender.render_number` | `RenderNumberTag` | spans | The component instance's render number, from 1. |
+| `whydidyourender.session` | `SessionTag` | spans | The session id, the same one the log and browser console show. |
+
+A render often has more than one cause: an event handler that also calls `StateHasChanged`, or a parent render that
+sets parameters while a lifecycle method finishes. The log and the browser console list them all, but
+`whydidyourender.trigger` holds one, the first that applies in this order:
+
+1. `first`: the component's first render.
+2. `intentional`: a `StateHasChangedIntentionally` call.
+3. `event`: an event handler ran.
+4. `state_has_changed`: a `StateHasChanged` call.
+5. `parameters`: the parent set parameters.
+6. `lifecycle`: an async lifecycle method finished.
+7. `none`: nothing the tracker saw.

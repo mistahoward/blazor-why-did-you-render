@@ -12,7 +12,8 @@
 	private readonly ComponentRenderTracker _tracker;
 	private int _page = 1;
 
-	[Inject]
+	// Only passed on to the tracker, so it doesn't change what this component shows.
+	[Inject, IgnoreState]
 	private IServiceProvider Services { get; set; } = default!;
 
 	public OrderGrid() => _tracker = ComponentRenderTracker.Attach(this);

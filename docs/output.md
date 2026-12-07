@@ -206,6 +206,12 @@ avoidable or frequent:
   [WhyDidYouRender] 12 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.
   ```
 
+- **One the browser couldn't draw.** The rest still show, and a note in its place has the error:
+
+  ```text
+  [WhyDidYouRender] A render or warning couldn't be shown in full: TypeError: ...
+  ```
+
 Pausing and resuming an Interactive Server circuit starts a new session, with a new id.
 
 ## OpenTelemetry

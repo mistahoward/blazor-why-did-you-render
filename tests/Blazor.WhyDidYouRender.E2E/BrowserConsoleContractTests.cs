@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Blazor.WhyDidYouRender.E2E;
@@ -10,6 +11,12 @@ namespace Blazor.WhyDidYouRender.E2E;
 public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app)
 {
 	private const string DurationSuffix = @" \(\d+(\.\d+)? ms\)$";
+
+	// What .NET really sends, word for word; BrowserConsoleSinkTests pins the same text there.
+	private const string FailureNote = "A render or warning couldn't be shown in full:";
+	private const string DroppedNote = "12 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.";
+
+	private const string OneChange = """[{ "kind": "state", "name": "_a", "previous": "0", "current": "1", "note": null }]""";
 
 	public static TheoryData<string> ServerAndWebAssemblyModes => ["server", "wasm"];
 
@@ -189,7 +196,8 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 					{ "render": null, "warning": { "title": "Warning", "advice": "advice", "footer": "session" } },
 					{ "render": {{RenderJson("Last")}}, "warning": null }
 				],
-				"droppedNote": null
+				"droppedNote": null,
+				"failureNote": "{{FailureNote}}"
 			}
 			"""
 		);
@@ -202,6 +210,61 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await AssertNoErrorsAsync();
 	}
 
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_script_cached_before_an_upgrade_is_not_used(string mode)
+	{
+		// What a browser or a proxy would still serve for the address without a version.
+		await Page.RouteAsync(
+			new Regex(@"whydidyourender[^?]*\.js$"),
+			route => route.FulfillAsync(new() { ContentType = "text/javascript", Body = "export function anOlderName() {}" })
+		);
+		var frame = await OpenScenarioAsync(mode, "counter");
+
+		await frame.GetByTestId("increment").ClickAsync();
+
+		await WaitForGroupAsync("Counter render #2");
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[InlineData("throw new TypeError('no table')", "TypeError: no table")]
+	[InlineData("throw Object.create(null)", "[object]")]
+	[InlineData("throw { toString() { throw new Error('no text'); } }", "[object]")]
+	public async Task An_entry_that_cannot_be_drawn_says_so_and_the_rest_still_show(string whatTheTableDoes, string shownError)
+	{
+		await OpenScenarioAsync("static", "counter");
+		await Page.EvaluateAsync($"() => {{ console.table = () => {{ {whatTheTableDoes}; }}; }}");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [
+					{ "render": {{RenderJson("First")}}, "warning": null },
+					{ "render": {{RenderJson("Broken", OneChange)}}, "warning": null },
+					{ "render": {{RenderJson("Last")}}, "warning": null }
+				],
+				"droppedNote": "{{DroppedNote}}",
+				"failureNote": "{{FailureNote}}"
+			}
+			"""
+		);
+		await WaitUntilAsync(() => ConsoleMessages.Any(m => m.Text.Contains(DroppedNote)), "the dropped note");
+
+		var shown = await ShowAsync(ConsoleMessages);
+		Assert.Equal(
+			[
+				.. (string[])["startGroupCollapsed", "log", "log", "endGroup"],
+				.. (string[])["startGroupCollapsed", "log", "endGroup", "warning"],
+				.. (string[])["startGroupCollapsed", "log", "log", "endGroup", "warning"],
+			],
+			shown.Select(m => m.Type)
+		);
+		Assert.Equal($"[WhyDidYouRender] {FailureNote} {shownError}", shown[7].Text);
+		Assert.Equal($"[WhyDidYouRender] {DroppedNote}", shown[12].Text);
+		await AssertNoErrorsAsync();
+	}
+
 	/// <summary>
 	/// Calls the script the way .NET does, for what no component can cause on cue. BrowserScriptContractTests checks that
 	/// .NET sends this shape, and BrowserConsoleSinkTests what it sends.
@@ -209,11 +272,12 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	private Task LogBatchAsync(string json) =>
 		Page.EvaluateAsync("async json => (await import('/_content/Blazor.WhyDidYouRender/whydidyourender.js')).logBatch(json)", json);
 
-	private static string RenderJson(string title) =>
+	private static string RenderJson(string title, string changes = "[]") =>
 		$$"""
 			{
-				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info",
-				"timing": null, "headline": "why", "triggers": null, "changes": [], "moreChanges": null, "tip": null, "footer": "session", "minimal": false
+				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info", "timing": null,
+				"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": null, "tip": null,
+				"footer": "session", "minimal": false
 			}
 			""";
 

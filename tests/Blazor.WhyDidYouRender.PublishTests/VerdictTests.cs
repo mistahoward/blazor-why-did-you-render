@@ -74,6 +74,10 @@ public class VerdictTests(PackedLibraries packages)
 	{
 		var published = await PublishedApps.PublishAsync(packages, "Verdicts", framework, options);
 		var run = await PublishedApps.RunAsync(Path.Combine(published, "Verdicts"));
+		await File.WriteAllTextAsync(
+			PublishedApps.LogPath($"{PublishedApps.NameOf("Verdicts", framework, options)}.output.log"),
+			run.ToString()
+		);
 		Assert.True(run.ExitCode == 0, $"The published app failed. {run}");
 		var printed = run.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 		Assert.True(

@@ -1,0 +1,22 @@
+@page "/HostsTracker"
+@* As docs/getting-started.md shows it, for components that already have a base class. *@
+
+<button @onclick="Increment">Count: @_count</button>
+
+@code {
+	private readonly ComponentRenderTracker _tracker;
+	private int _count;
+
+	public HostsTracker() => _tracker = ComponentRenderTracker.Attach(this);
+
+	[Inject, IgnoreState]
+	private IServiceProvider Services { get; set; } = default!;
+
+	public override Task SetParametersAsync(ParameterView parameters)
+	{
+		_tracker.OnSetParameters(parameters, Services);
+		return base.SetParametersAsync(parameters);
+	}
+
+	private void Increment() => _count++;
+}

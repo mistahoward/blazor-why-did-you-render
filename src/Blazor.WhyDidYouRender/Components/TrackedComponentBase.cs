@@ -53,7 +53,7 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// </summary>
 	protected new void StateHasChanged()
 	{
-		_tracker.OnStateHasChanged();
+		_tracker.BeforeStateHasChanged();
 		base.StateHasChanged();
 	}
 

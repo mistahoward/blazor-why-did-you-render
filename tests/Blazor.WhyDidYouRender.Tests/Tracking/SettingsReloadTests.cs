@@ -454,6 +454,20 @@ public class SettingsReloadTests
 		Assert.Empty(logs.GetSnapshot());
 	}
 
+	[Fact]
+	public void A_value_that_could_not_be_read_at_startup_is_not_logged_again_by_a_reload()
+	{
+		var configuration = Configuration(("Verbosity", "Lots"));
+		using var provider = BuildProvider(s => s.AddWhyDidYouRender(configuration));
+		Assert.False(CurrentOf(provider).Enabled);
+
+		configuration.Reload();
+		Assert.Equal([1200], EventsLoggedBy(provider));
+
+		Reload(configuration, "Verbosity", "Plenty");
+		Assert.Equal([1200, 1201], EventsLoggedBy(provider));
+	}
+
 	private static IConfigurationRoot Configuration(params (string Key, string Value)[] settings) =>
 		new ConfigurationBuilder()
 			.AddInMemoryCollection(settings.Select(setting => KeyValuePair.Create(setting.Key, (string?)setting.Value)))

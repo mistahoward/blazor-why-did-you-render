@@ -97,7 +97,9 @@ internal static class ParameterDiff
 		ref Dictionary<string, object?>? collectionSnapshots
 	)
 	{
-		var isCollectionTracked = member.Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 };
+		var isCollectionTracked =
+			member.Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 }
+			&& (current is null || ValueComparer.IsSequence(current.GetType()));
 		if (isCollectionTracked)
 		{
 			var snapshot = ValueComparer.Capture(current, ComparisonMode.Collection);

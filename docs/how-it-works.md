@@ -128,9 +128,10 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
   `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
-  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IJSInProcessRuntime`,
-  `IServiceProvider`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own
-  `IRenderTrackingSession`. `IConfiguration` does count, since its values can change when it reloads.
+  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
+  `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
+  `IConfiguration` does count, since its values can change when it reloads. So does `IJSInProcessRuntime`, since the
+  component can show what its `Invoke` returns.
 - Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
   one is "can't tell" too, not "necessary".
 - The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
@@ -163,6 +164,8 @@ avoidable when it wasn't. That covers:
 
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
+- JavaScript called through a cast while rendering: an injected `IJSRuntime` cast to `IJSInProcessRuntime`. Keep
+  it in a field declared `IJSInProcessRuntime` and it counts;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
 - what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or

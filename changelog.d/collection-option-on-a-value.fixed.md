@@ -1,0 +1,1 @@
+-   **`[TrackState(TrackCollectionContents = true)]` on something that isn't a collection,** like a record or a string, compares it as if the option weren't set. It used to make every render "can't tell" unless something changed.

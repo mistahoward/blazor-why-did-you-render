@@ -4,6 +4,7 @@ using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tests.Tracking;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Blazor.WhyDidYouRender.Tests;
 
@@ -42,6 +43,38 @@ public partial class OutputDocsTests
 			.SelectMany(row => InlineCode().Matches(row.Value).Select(value => (row.Tag, value.Groups["code"].Value)));
 
 		Assert.Equal(RecordedTagValues().Order(), documented.Order());
+	}
+
+	[Fact]
+	public void The_output_doc_lists_every_event_id_with_its_level_and_mentions_no_other()
+	{
+		// 2199 is for a kind of warning without an id of its own, and there's none.
+		var logged = typeof(LogMessages)
+			.GetMethods(BindingFlags.Public | BindingFlags.Static)
+			.Select(method => method.GetCustomAttribute<LoggerMessageAttribute>())
+			.OfType<LoggerMessageAttribute>()
+			.Where(message => message.EventId != 2199)
+			.Select(message => (Id: $"{message.EventId}", Level: message.EventId == 2000 ? "Information or Warning" : $"{message.Level}"))
+			.ToList();
+		var page = RepositoryFiles.Read("docs", "output.md");
+
+		Assert.Equal(logged.Order(), EventRow().Matches(page).Select(row => (row.Groups["id"].Value, row.Groups["level"].Value)).Order());
+		Assert.Superset(MentionedEventId().Matches(page).Select(id => id.Value).ToHashSet(), logged.Select(l => l.Id).ToHashSet());
+	}
+
+	[Theory]
+	[InlineData(1, "`…and 2 more`", "` and 2 more`")]
+	[InlineData(0, "`3 parameters or fields not listed`", "`3 parameters or fields not listed`")]
+	public void The_output_doc_quotes_the_lines_that_count_what_is_not_listed(int limit, string inTheBrowser, string inTheLog)
+	{
+		var options = TestTrackingOptions.Default with { MaxChangesListed = limit, Verbosity = TrackingVerbosity.Verbose };
+		var view = RenderEventFormatter.Format(Renders.Create(stateChanges: [new("_a", 0, 1), new("_b", 0, 1), new("_c", 0, 1)]), options);
+		var page = RepositoryFiles.Read("docs", "output.md");
+
+		Assert.Equal(inTheBrowser.Trim('`'), RenderEventFormatter.FormatMoreChanges(view));
+		Assert.EndsWith(inTheLog.Trim('`'), view.Details);
+		Assert.Contains(inTheBrowser, page);
+		Assert.Contains(inTheLog, page);
 	}
 
 	[Fact]
@@ -111,6 +144,12 @@ public partial class OutputDocsTests
 
 	[GeneratedRegex(@"^\| `(?<tag>whydidyourender\.[^`]+)` \| `(?<constant>\w+)` \| [^|]+ \| (?<value>[^|]+) \|", RegexOptions.Multiline)]
 	private static partial Regex TagRow();
+
+	[GeneratedRegex(@"^\| (?<id>\d{4}) \| (?<level>[^|]+) \|", RegexOptions.Multiline)]
+	private static partial Regex EventRow();
+
+	[GeneratedRegex(@"(?<=\bevent\s+id\s(\d{4} or )?)\d{4}")]
+	private static partial Regex MentionedEventId();
 
 	[GeneratedRegex(@"(?<=the log fields are on the entry itself:)[^.]+")]
 	private static partial Regex LogFields();

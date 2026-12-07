@@ -40,6 +40,12 @@ internal sealed record TrackingWarningView(string Title, string Advice);
 /// <summary>Turns a <see cref="RenderEvent"/> into a <see cref="RenderEventView"/>, and a warning into a <see cref="TrackingWarningView"/>.</summary>
 internal static class RenderEventFormatter
 {
+	/// <summary>In the browser console, what comes before the list of what asked for a render.</summary>
+	public const string TriggersLabel = "Asked for by:";
+
+	/// <summary>In the browser console, what comes before a tip.</summary>
+	public const string TipLabel = "Tip:";
+
 	private const int MaxValueLength = 80;
 
 	public static RenderEventView Format(RenderEvent render, TrackingOptions options)
@@ -87,6 +93,21 @@ internal static class RenderEventFormatter
 			),
 			_ => new($"{warning.ComponentName}: {warning.Kind}", ""),
 		};
+
+	/// <summary>What the browser console shows after the verdict: how long the render took, and whether it's frequent.</summary>
+	public static string? FormatTiming(RenderEventView view)
+	{
+		var parts = new[] { view.Duration, view.Frequency }.Where(part => part is not null).ToList();
+		return parts.Count == 0 ? null : $"({string.Join(", ", parts)})";
+	}
+
+	public static string FormatMoreChanges(int count) => $"…and {count} more";
+
+	public static string FormatSession(string sessionId, string? rendererName) =>
+		string.IsNullOrEmpty(rendererName) ? $"session {sessionId}" : $"session {sessionId} · {rendererName}";
+
+	public static string FormatDropped(int count) =>
+		$"{count} message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.";
 
 	/// <summary>
 	/// Formats a captured value for output, escaped so it stays on one line, and cut short if it's long. Every value

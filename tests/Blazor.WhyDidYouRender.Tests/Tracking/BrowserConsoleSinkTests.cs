@@ -142,12 +142,12 @@ public class BrowserConsoleSinkTests
 	[Fact]
 	public async Task A_call_that_times_out_is_dropped_and_output_carries_on()
 	{
-		var (sink, js, _) = CreateSink(callTimeout: TimeSpan.FromMilliseconds(100));
+		var (sink, js, logs) = CreateSink(callTimeout: TimeSpan.FromMilliseconds(100));
 		js.Module.HangNextCall();
 
 		sink.Write(Render(1), _session, _browserOn);
 		await js.Module.WaitForCallsStartedAsync(1);
-		await Task.Delay(300);
+		await WaitUntilAsync(() => logs.GetSnapshot().Any(r => r.Id.Id == 1104));
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
@@ -267,11 +267,8 @@ public class BrowserConsoleSinkTests
 	)
 	{
 		var js = new FakeJSRuntime();
-		var logs = new FakeLogCollector();
+		var (loggerFactory, logs) = CollectedLogs.Create();
 		var services = new ServiceCollection().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
-		var loggerFactory = LoggerFactory.Create(builder =>
-			builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new FakeLoggerProvider(logs))
-		);
 		var sink = new BrowserConsoleSink(services, loggerFactory, capacity, maxBatch, callTimeout ?? TimeSpan.FromSeconds(5));
 		return (sink, js, logs);
 	}

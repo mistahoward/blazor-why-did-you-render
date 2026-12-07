@@ -34,7 +34,7 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private string? _lastUnreadableProblem;
 	private int _hasLoggedBrowserConsoleHeldBack;
 
-	/// <summary>How many requests to read the settings aren't answered yet. 0: nobody is reading. 1: the constructor's own.</summary>
+	/// <summary>0 when nobody is reading, otherwise how many reads were asked for since the thread that's reading began. It starts at 1 for the first read.</summary>
 	private int _pendingReads = 1;
 
 	public WhyDidYouRenderOptionsHolder(

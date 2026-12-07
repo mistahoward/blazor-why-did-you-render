@@ -51,7 +51,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		var child = await WaitForGroupAsync("AvoidableChild render #2");
 		Assert.Equal(1, await CountGroupsAsync(ConsoleMessages, "AvoidableChild render #2"));
 		Assert.Matches(@"^\[WhyDidYouRender\] AvoidableChild render #2 avoidable" + DurationSuffix, child.Title);
-		Assert.Equal(["log", "log", "table", "info", "log"], child.Types);
+		Assert.Equal(["warning", "log", "table", "info", "log"], child.Types);
 		Assert.Equal("the parent re-rendered and passed the same values", child.Body[0].Text);
 		Assert.Equal("Asked for by: parameters set (1)", child.Body[1].Text);
 		Assert.Equal([("parameter", "Settings", "(ChildSettings)", "(ChildSettings)", "unchanged")], await child.TableRowsAsync());
@@ -59,6 +59,26 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			"Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.",
 			child.Body[3].Text
 		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_frequent_render_says_how_frequent_and_is_a_warning_even_when_it_is_necessary(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "frequent");
+
+		await frame.GetByTestId("count-to-seven").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("7");
+		var first = await WaitForGroupAsync("FrequentRenders render #2");
+		var seventh = await WaitForGroupAsync("FrequentRenders render #8");
+
+		Assert.Equal("log", first.Types.First());
+		Assert.Matches(
+			@"^\[WhyDidYouRender\] FrequentRenders render #8 necessary \(\d+(\.\d+)? ms, frequent: [78] renders in the last second\)$",
+			seventh.Title
+		);
+		Assert.Equal(("warning", "_count changed"), (seventh.Body[0].Type, seventh.Body[0].Text));
 		await AssertNoErrorsAsync();
 	}
 
@@ -155,6 +175,47 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			);
 		await AssertNoErrorsAsync();
 	}
+
+	[Fact]
+	public async Task Renders_and_warnings_sent_together_show_in_the_order_they_happened()
+	{
+		await OpenScenarioAsync("static", "counter");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [
+					{ "render": {{RenderJson("First")}}, "warning": null },
+					{ "render": null, "warning": { "title": "Warning", "advice": "advice", "footer": "session" } },
+					{ "render": {{RenderJson("Last")}}, "warning": null }
+				],
+				"droppedNote": null
+			}
+			"""
+		);
+		await WaitForGroupAsync("Last");
+
+		var titles = (await ShowAsync(ConsoleMessages))
+			.Where(m => m.Type == "startGroupCollapsed" || IsLibraryConsoleWarning(m))
+			.Select(m => m.Text.Split(' ', '\n')[1]);
+		Assert.Equal(["First", "Warning", "Last"], titles);
+		await AssertNoErrorsAsync();
+	}
+
+	/// <summary>
+	/// Calls the script the way .NET does, for what no component can cause on cue. BrowserScriptContractTests checks that
+	/// .NET sends this shape, and BrowserConsoleSinkTests what it sends.
+	/// </summary>
+	private Task LogBatchAsync(string json) =>
+		Page.EvaluateAsync("async json => (await import('/_content/Blazor.WhyDidYouRender/whydidyourender.js')).logBatch(json)", json);
+
+	private static string RenderJson(string title) =>
+		$$"""
+			{
+				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info",
+				"timing": null, "headline": "why", "triggers": null, "changes": [], "moreChanges": null, "tip": null, "footer": "session", "minimal": false
+			}
+			""";
 
 	[Fact]
 	public async Task In_WebAssembly_there_is_one_thread_so_the_call_works_and_nothing_is_reported()

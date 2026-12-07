@@ -58,6 +58,38 @@ Code that used `RenderTrackerService` won't compile anymore. If a component can'
 `ComponentRenderTracker` itself.
 [Getting started](getting-started.md#components-that-already-have-a-base-class) shows how.
 
+## `WhyDidYouRenderConfig` is no longer a service
+
+3.x registered the settings object itself, so a component could inject it. 4.0 uses .NET's options instead. Injecting
+`WhyDidYouRenderConfig` still compiles, but it throws when the component renders, and
+`GetService<WhyDidYouRenderConfig>()` returns null. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read
+`CurrentValue`.
+
+Before:
+
+```razor
+@using Blazor.WhyDidYouRender.Configuration
+@inject WhyDidYouRenderConfig Config
+
+<p>Tracking is turned @(Config.Enabled ? "on" : "off") in the settings.</p>
+```
+
+After:
+
+```razor
+@using Blazor.WhyDidYouRender.Configuration
+@using Microsoft.Extensions.Options
+@inject IOptionsMonitor<WhyDidYouRenderConfig> Options
+
+<p>Tracking is turned @(Options.CurrentValue.Enabled ? "on" : "off") in the settings.</p>
+```
+
+- **The settings can change while the app runs.** On Server they follow the configuration when it reloads, so read
+  `CurrentValue` each time instead of keeping the object.
+- **Only read it.** Changing the object doesn't change what the tracker does. In 3.x it mostly didn't either: the
+  tracker had its own copy, so `Config.Enabled = false` left tracking on. To change a setting, change the
+  configuration or the `AddWhyDidYouRender` call.
+
 ## `IHttpContextAccessor` is no longer registered for you
 
 v3's `AddWhyDidYouRender` called `AddHttpContextAccessor()`. 4.0 doesn't use `HttpContext` at all. If your app was
@@ -210,9 +242,38 @@ to before or after the call. It also adds its source and meter to the tracing an
 For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumentation()` adds WhyDidYouRender to a
 `TracerProviderBuilder` or a `MeterProviderBuilder`.
 
+## Namespaces that are gone
+
+Nothing public is left in these 3.x namespaces, so a `using` line for one stops the build with `CS0234`, even in a file
+that uses nothing from it. Delete those lines, and the `@using` ones in `.razor` files. Check `_Imports.razor` too.
+
+- `Blazor.WhyDidYouRender.Abstractions`
+- `Blazor.WhyDidYouRender.Core.StateTracking`
+- `Blazor.WhyDidYouRender.Helpers`
+- `Blazor.WhyDidYouRender.Records`
+- `Blazor.WhyDidYouRender.Records.StateTracking`
+- `Blazor.WhyDidYouRender.Services`
+
+`Blazor.WhyDidYouRender.Core` and `Blazor.WhyDidYouRender.Logging` still compile, but only because each holds one
+obsolete type: `RenderTrackerService` and `LogLevel`. Both namespaces are gone in 5.0, so once a file no longer uses
+that type, delete its `using` line too.
+
 ## Removed types
 
 These public types were internal plumbing, so 4.0 removes them without an obsolete step first.
+
+3.x also registered some of them as services. If you injected one, this is what to use now:
+
+| 3.x service | 4.0 |
+| --- | --- |
+| `ISessionContextService` | `IRenderTrackingSession`, in the `Blazor.WhyDidYouRender` namespace. Its `Id` replaces `GetSessionId()`, but only for display: it's eight random hex characters, so it isn't unique enough to use as a key, and there's a new one for each circuit, static request or app. It's scoped, so a singleton can't inject it. |
+| `IErrorTracker` | `ILogger<T>` for your own errors. The library's own problems are logged under the `Blazor.WhyDidYouRender` category, and 4.0 keeps no list of them to read back. |
+| `IWhyDidYouRenderLogger` | `ILogger<T>` for your own messages. 4.0 logs the renders itself. |
+| `IBrowserConsoleLogger`, `BrowserConsoleLogger` | `IJSRuntime` for your own messages, like `JS.InvokeVoidAsync("console.log", message)`. 4.0 writes the renders itself. |
+| `IHostingEnvironmentDetector` | `OperatingSystem.IsBrowser()`, which is true in WebAssembly. |
+| `ParameterChangeDetector`, `PerformanceTracker` | Nothing. 4.0 reports what changed and how long each render took. |
+
+The full list:
 
 **Replaced by the 4.0 tracker:**
 `AspireWhyDidYouRenderLogger`, `BrowserConsoleLogger`, `CacheConfiguration`, `CacheEntry`, `CacheInfo`,

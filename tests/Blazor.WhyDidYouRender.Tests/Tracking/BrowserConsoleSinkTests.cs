@@ -32,9 +32,9 @@ public class BrowserConsoleSinkTests
 
 		var batches = await js.Module.WaitForBatchesAsync(2);
 		Assert.Equal(2, batches.Count);
-		Assert.Equal(["Counter render #1"], batches[0].Events.Select(e => e.Title));
-		Assert.Equal(["Counter render #2", "Counter render #3", "Counter render #4"], batches[1].Events.Select(e => e.Title));
-		Assert.All(batches, b => Assert.Equal(0, b.Dropped));
+		Assert.Equal(["Counter render #1"], RendersIn(batches[0]).Select(e => e.Title));
+		Assert.Equal(["Counter render #2", "Counter render #3", "Counter render #4"], RendersIn(batches[1]).Select(e => e.Title));
+		Assert.All(batches, b => Assert.Null(b.DroppedNote));
 		Assert.Equal([BrowserConsoleSink.ModulePath], js.Imports);
 	}
 
@@ -46,17 +46,20 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(1), _session, _browserOn);
 		await js.Module.WaitForCallsStartedAsync(1);
 
+		sink.Write(Render(2), _session, _browserOn);
 		sink.WriteWarning(Warnings.OffRendererThread(isInteractive: false), _session, _browserOn);
 		sink.WriteWarning(Warnings.OffRendererThread(), _session, _browserOn);
-		sink.Write(Render(2), _session, _browserOn);
+		sink.Write(Render(3), _session, _browserOn);
 		gate.SetResult();
 
 		var batch = (await js.Module.WaitForBatchesAsync(2))[1];
-		var warning = Assert.Single(batch.Warnings);
-		Assert.Equal("Ticker called StateHasChanged from a background thread", warning.Title);
+		Assert.Equal(
+			["Counter render #2", "Ticker called StateHasChanged from a background thread", "Counter render #3"],
+			batch.Entries.Select(e => e.Render?.Title ?? e.Warning?.Title)
+		);
+		var warning = batch.Entries[1].Warning!;
 		Assert.Contains("await InvokeAsync(StateHasChanged)", warning.Advice);
-		Assert.Equal(("feedc0de", "Server"), (warning.Session, warning.Renderer));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
+		Assert.Equal("session feedc0de · Server", warning.Footer);
 	}
 
 	[Fact]
@@ -70,14 +73,41 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(render, _session, _browserOn);
 
-		var message = Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Events);
-		Assert.Equal("necessary", message.Verdict);
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal((RenderVerdict.Necessary, "necessary"), (message.Verdict, message.VerdictText));
+		Assert.Equal(RenderSeverity.Info, message.Severity);
 		Assert.Equal("_count changed", message.Headline);
-		Assert.Equal(["event: IncrementCount"], message.Triggers);
+		Assert.Equal(new("Asked for by:", "event: IncrementCount"), message.Triggers);
 		Assert.Equal(("_count", "0", "1"), (message.Changes[0].Name, message.Changes[0].Previous, message.Changes[0].Current));
-		Assert.Equal("feedc0de", message.Session);
-		Assert.Equal("Server", message.Renderer);
+		Assert.Equal("session feedc0de · Server", message.Footer);
 		Assert.False(message.Minimal);
+	}
+
+	[Fact]
+	public async Task A_frequent_avoidable_render_with_more_changes_than_the_limit_is_worded_before_it_is_sent()
+	{
+		var (sink, js, _) = CreateSink();
+		var options = TrackingOptions.From(
+			new WhyDidYouRenderConfig { Output = TrackingOutput.BrowserConsole, MaxChangesListed = 1 },
+			false
+		);
+		var render = Renders.Create(
+			RenderVerdict.Avoidable,
+			triggers: Renders.Event("Save", stateHasChangedCalls: 1),
+			stateChanges: [new("_a", 0, 1), new("_b", 0, 1), new("_c", 0, 1)],
+			duration: TimeSpan.FromMilliseconds(1.5),
+			isFrequent: true,
+			rendersInLastSecond: 9
+		);
+
+		sink.Write(render, _session, options);
+
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal(RenderSeverity.Warning, message.Severity);
+		Assert.Equal("(1.5 ms, frequent: 9 renders in the last second)", message.Timing);
+		Assert.Equal("…and 2 more", message.MoreChanges);
+		Assert.Equal("Tip:", message.Tip?.Label);
+		Assert.Equal("session feedc0de", message.Footer);
 	}
 
 	[Fact]
@@ -87,7 +117,7 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Renders.Create(stateChanges: [new("_label", "50%", "100%c")]), _session, _browserOn);
 
-		var change = Assert.Single(Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Events).Changes);
+		var change = Assert.Single(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Changes);
 		Assert.Equal(("\"50%\"", "\"100%c\""), (change.Previous, change.Current));
 	}
 
@@ -100,7 +130,7 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2) with { IsInteractive = true }, _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
 	}
 
 	[Fact]
@@ -118,9 +148,12 @@ public class BrowserConsoleSinkTests
 		var batches = await js.Module.WaitForBatchesAsync(4);
 		Assert.Equal(
 			["Counter render #1", "Counter render #5", "Counter render #6", "Counter render #7"],
-			batches.SelectMany(b => b.Events).Select(e => e.Title)
+			batches.SelectMany(RendersIn).Select(e => e.Title)
 		);
-		Assert.Equal(3, batches.Sum(b => b.Dropped));
+		Assert.Equal(
+			"3 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.",
+			Assert.Single(batches, b => b.DroppedNote is not null).DroppedNote
+		);
 	}
 
 	[Fact]
@@ -134,8 +167,8 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1104 && r.Level == LogLevel.Debug);
 	}
 
@@ -151,8 +184,8 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 	}
 
 	[Fact]
@@ -297,8 +330,8 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 	}
 
 	[Theory]
@@ -411,8 +444,11 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Render(1), _session, minimal);
 
-		Assert.True(Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Events).Minimal);
+		Assert.True(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Minimal);
 	}
+
+	private static IEnumerable<BrowserRenderMessage> RendersIn(BrowserBatch batch) =>
+		batch.Entries.Select(e => e.Render).OfType<BrowserRenderMessage>();
 
 	private static RenderEvent Render(int number) => Renders.Create() with { RenderNumber = number };
 

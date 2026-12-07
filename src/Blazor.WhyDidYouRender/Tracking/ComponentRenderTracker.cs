@@ -296,9 +296,9 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
-	/// Records the task <c>SetParametersAsync</c> returned. A render while it's still running may be one
-	/// Blazor made to continue an async lifecycle method (after an <c>await</c> in <c>OnInitializedAsync</c>, say), so it's
-	/// never called avoidable.
+	/// Records the task <c>SetParametersAsync</c> returned. Until it completes, an async lifecycle method is running or has
+	/// just finished: Blazor renders once more after <c>OnInitializedAsync</c> or <c>OnParametersSetAsync</c>, and the task
+	/// completes after that. Any render in that time may be one Blazor makes for the method, so it's never called avoidable.
 	/// </summary>
 	internal void OnLifecycleTask(Task lifecycle)
 	{

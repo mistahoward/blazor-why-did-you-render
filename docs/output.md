@@ -252,7 +252,7 @@ Every name is a constant on `WhyDidYouRenderTelemetry`.
 | `whydidyourender.session` | `SessionTag` | spans | The session id, the same one the log and browser console show. |
 
 A render often has more than one cause: an event handler that also calls `StateHasChanged`, or a parent render that
-sets parameters while a lifecycle method finishes. The log and the browser console list them all, but
+sets parameters while an async lifecycle method is running. The log and the browser console list them all, but
 `whydidyourender.trigger` holds one, the first that applies in this order:
 
 1. `first`: the component's first render.
@@ -260,5 +260,5 @@ sets parameters while a lifecycle method finishes. The log and the browser conso
 3. `event`: an event handler ran.
 4. `state_has_changed`: a `StateHasChanged` call.
 5. `parameters`: the parent set parameters.
-6. `lifecycle`: an async lifecycle method finished.
+6. `lifecycle`: an async lifecycle method was running or had just finished.
 7. `none`: nothing the tracker saw.

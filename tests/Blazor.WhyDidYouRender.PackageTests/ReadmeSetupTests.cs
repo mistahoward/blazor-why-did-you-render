@@ -34,7 +34,8 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		AddRegistration(server, $"{usings}\n{byEnvironment}", "var app = builder.Build();");
 		AddRegistration(client, registration, "await builder.Build().RunAsync();");
 		TrackComponent(Path.Combine(client, "Pages", "Counter.razor"), readme.Take("Set it up", "razor"));
-		TrackComponent(Path.Combine(server, "Components", "Pages", "Weather.razor"), guide.Take("Track a component", "razor"));
+		var track = guide.Take("Track a component", "razor");
+		TrackComponent(Path.Combine(server, "Components", "Pages", "Weather.razor"), track);
 
 		AddSnippet(server, "WebAppServer", ServerBuilder, guide.Take("Blazor Web App"));
 		AddSnippet(client, "WebAppClient", ClientBuilder, guide.Take("Blazor Web App"));
@@ -48,9 +49,14 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		);
 		AddSnippet(server, "Settings", ServerBuilder, guide.Take("Settings"));
 		AddSnippet(server, "OnlyInDevelopment", ServerBuilder, guide.Take("Only in development"));
+		var sessionId = guide.Take("Only in development", "razor");
+		await File.WriteAllTextAsync(Path.Combine(server, "Components", "Pages", "SessionId.razor"), $"@page \"/session-id\"\n{sessionId}");
+		const string inject = "@inject IServiceProvider Services\n";
+		Assert.Contains(inject, sessionId);
+		var property = guide.Take("Only in development", "razor");
 		await File.WriteAllTextAsync(
-			Path.Combine(server, "Components", "Pages", "SessionId.razor"),
-			"@page \"/session-id\"\n" + guide.Take("Only in development", "razor")
+			Path.Combine(server, "Components", "Pages", "TrackedSessionId.razor"),
+			$"@page \"/tracked-session-id\"\n{track}{sessionId.Replace(inject, "", StringComparison.Ordinal)}{property}"
 		);
 		await File.WriteAllTextAsync(
 			Path.Combine(server, "OrderGrid.cs"),
@@ -71,6 +77,8 @@ public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<
 		await running.AssertServesAsync("/weather");
 		await running.WaitForLogAsync(RenderOf("Weather"));
 		Assert.Matches("<p>WhyDidYouRender session [0-9a-f]{8}</p>", await running.AssertServesAsync("/session-id"));
+		Assert.Matches("<p>WhyDidYouRender session [0-9a-f]{8}</p>", await running.AssertServesAsync("/tracked-session-id"));
+		await running.WaitForLogAsync(RenderOf("TrackedSessionId"));
 		await running.AssertServesAsync($"/_content/{Core}/whydidyourender.js");
 
 		await using var unregistered = Run(server, "ReadmeCheck", framework, "Production");

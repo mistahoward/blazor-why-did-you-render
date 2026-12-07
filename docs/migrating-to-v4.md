@@ -350,7 +350,7 @@ These public types were internal plumbing, so 4.0 removes them without an obsole
 
 | 3.x service | 4.0 |
 | --- | --- |
-| `ISessionContextService` | `IRenderTrackingSession`, in the `Blazor.WhyDidYouRender` namespace. Its `Id` replaces `GetSessionId()`, but only for display: it's eight random hex characters, so it isn't unique enough to use as a key, and there's a new one for each circuit, static request or app. It's scoped, so a singleton can't inject it. If you only register WhyDidYouRender in development, don't inject it in a component either: [get it with `GetService`](getting-started.md#only-in-development). |
+| `ISessionContextService` | `IRenderTrackingSession`, in the `Blazor.WhyDidYouRender` namespace. Its `Id` replaces `GetSessionId()`, but only for display: it's eight random hex characters, so it isn't unique enough to use as a key, and there's a new one for each circuit, static request or app. It's scoped, so a singleton can't inject it. If you only register WhyDidYouRender in development, don't inject it in a component either: [get it with `GetService`](getting-started.md#only-in-development), from a provider marked `[Inject, IgnoreState]` if the component is tracked. |
 | `IErrorTracker` | `ILogger<T>` for your own errors. The library's own problems are logged under the `Blazor.WhyDidYouRender` category, and 4.0 keeps no list of them to read back. |
 | `IWhyDidYouRenderLogger` | `ILogger<T>` for your own messages. 4.0 logs the renders itself. |
 | `IBrowserConsoleLogger`, `BrowserConsoleLogger` | `IJSRuntime` for your own messages, like `JS.InvokeVoidAsync("console.log", message)`. 4.0 writes the renders itself. |

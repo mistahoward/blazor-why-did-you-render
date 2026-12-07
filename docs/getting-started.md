@@ -134,6 +134,21 @@ where nothing is registered. Ask for it with `GetService`, which returns null th
 }
 ```
 
+If that component is tracked, swap the `@inject` line for a property marked `[IgnoreState]`, since `@inject` can't take
+an attribute:
+
+```razor
+@using Blazor.WhyDidYouRender.Attributes
+
+@code {
+    [Inject, IgnoreState]
+    private IServiceProvider Services { get; set; } = default!;
+}
+```
+
+Without it, a render that changed nothing is always "can't tell", since the component could show any service it gets
+from there. If yours shows another one, leave `[IgnoreState]` off.
+
 ## Components that already have a base class
 
 Some components have to inherit from a component library's base class (MudBlazor's or Telerik's, say), and those

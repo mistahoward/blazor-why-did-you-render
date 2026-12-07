@@ -106,6 +106,50 @@ public class TrackedComponentBaseParityTests
 		Assert.Equal("async", asyncFailure.Message);
 	}
 
+	[Fact]
+	public async Task InvokeAsync_with_null_fails_the_way_ComponentBases_does()
+	{
+		var (bunit, _) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var tracked = bunit.Render<TrackedProbe>();
+		var untracked = bunit.Render<UntrackedProbe>();
+
+		string[] Outcomes(IProbe probe) => [Outcome(() => probe.Invoke(null!)), Outcome(() => probe.InvokeAsyncWork(null!))];
+
+		var expectedOffThread = Outcomes(untracked.Instance);
+		var expectedOnThread = await untracked.InvokeAsync(() => Outcomes(untracked.Instance));
+
+		Assert.Equal(expectedOffThread, Outcomes(tracked.Instance));
+		Assert.Equal(expectedOnThread, await tracked.InvokeAsync(() => Outcomes(tracked.Instance)));
+	}
+
+	/// <summary>How a call failed: thrown before it returned, or through the task it returned.</summary>
+	private static string Outcome(Func<Task> call)
+	{
+		Task task;
+		try
+		{
+			task = call();
+		}
+		catch (Exception exception)
+		{
+			return $"threw {Describe(exception)}";
+		}
+
+		try
+		{
+			task.GetAwaiter().GetResult();
+			return "succeeded";
+		}
+		catch (Exception exception)
+		{
+			return $"faulted with {Describe(exception)}";
+		}
+	}
+
+	private static string Describe(Exception exception) =>
+		exception is ArgumentException argument ? $"{exception.GetType().Name} ({argument.ParamName})" : exception.GetType().Name;
+
 	private static void SyncHandlerRendersOnce<TProbe>()
 		where TProbe : ComponentBase, IProbe
 	{

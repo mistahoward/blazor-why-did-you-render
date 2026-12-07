@@ -146,6 +146,38 @@ public class InjectedServiceVerdictTests
 		Assert.Equal(["_browser"], render.UnobservedFields);
 	}
 
+	[Fact]
+	public void A_render_that_shows_a_service_taken_from_an_injected_provider_is_never_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Services.AddSingleton(new Cart());
+		var cut = bunit.Render<LocatorBadge>();
+
+		cut.Find("#add").Click();
+
+		Assert.EndsWith("1", cut.Markup);
+		var render = tracking.LastFor<LocatorBadge>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["Services"], render.UnobservedServices);
+	}
+
+	[Fact]
+	public void A_provider_kept_in_a_field_counts_too()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Services.AddScoped<Cart>();
+		var cut = bunit.Render<OwnScopeBadge>();
+
+		cut.Find("#add").Click();
+
+		Assert.EndsWith("1", cut.Markup);
+		var render = tracking.LastFor<OwnScopeBadge>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["_scoped"], render.UnobservedFields);
+	}
+
 	internal sealed class Cart
 	{
 		public int Count { get; set; }
@@ -230,6 +262,34 @@ public class InjectedServiceVerdictTests
 		protected override void OnInitialized() => _browser = (IJSInProcessRuntime)JS;
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _browser.Invoke<int>("getWidth"));
+	}
+
+	private sealed class LocatorBadge : TrackedComponentBase
+	{
+		[Inject]
+		private IServiceProvider Services { get; set; } = default!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "add", () => Services.GetRequiredService<Cart>().Count++);
+			builder.AddContent(10, Services.GetRequiredService<Cart>().Count);
+		}
+	}
+
+	private sealed class OwnScopeBadge : TrackedComponentBase
+	{
+		private IServiceProvider _scoped = default!;
+
+		[Inject, IgnoreState]
+		private IServiceScopeFactory Scopes { get; set; } = default!;
+
+		protected override void OnInitialized() => _scoped = Scopes.CreateScope().ServiceProvider;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "add", () => _scoped.GetRequiredService<Cart>().Count++);
+			builder.AddContent(10, _scoped.GetRequiredService<Cart>().Count);
+		}
 	}
 
 	private sealed class Browser : IJSInProcessRuntime

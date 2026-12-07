@@ -17,15 +17,18 @@ follows.
 
 ## Setting up
 
-You'll need the .NET 10 SDK, plus the .NET 8 and 9 runtimes to run the tests on every framework the package supports.
+You'll need a .NET 10 SDK from the 10.0.1xx band (a version like 10.0.115), plus the .NET 8 and 9 runtimes to run the
+tests on every framework the package supports. `global.json` picks the newest 10.0.1xx you have, and a newer band such
+as 10.0.2xx won't do: each band can bring new warnings, and warnings are errors here. Other SDKs can stay installed.
 On Windows, with [Chocolatey](https://chocolatey.org/), from Command Prompt:
 
 ```cmd
-sudo choco install dotnet-10.0-sdk dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y
+sudo choco install dotnet-10.0-sdk-1xx dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y
 ```
 
 `sudo` needs Windows' sudo turned on once (Settings › System › For developers › Enable sudo). On macOS and Linux,
-grab the same SDK and runtimes from [dot.net](https://dot.net).
+pick a 10.0.1xx SDK on the [.NET 10 download page](https://dotnet.microsoft.com/download/dotnet/10.0), and get the .NET 8
+and 9 runtimes from [dot.net](https://dot.net).
 
 Then build and test. These `dotnet` commands work the same in any shell:
 

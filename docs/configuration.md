@@ -165,8 +165,12 @@ On a component class: don't compare its fields. Its parameters are still compare
 
 On a component class, to change the state-tracking settings for just that component: `EnableStateTracking`,
 `AutoTrackFields`, `TrackInheritedFields` and `MaxFields` (`-1`, the default, uses `MaxTrackedFieldsPerComponent`).
-Heads up: when the attribute is there, all of its `true`/`false` values apply, including the ones you didn't set,
-which are `true`. `Description` is a note for whoever reads the code.
+`Description` is a note for whoever reads the code.
+
+Heads up: when the attribute is there, its `AutoTrackFields` and `TrackInheritedFields` win over the app's settings, even
+if you didn't set them. They're `true` then. `EnableStateTracking` only works one way: `false` stops comparing the
+component's fields, but `true` can't bring that back when the app's `EnableStateTracking` is off, or its state-tracking
+lists leave the component out.
 
 ```csharp
 using Blazor.WhyDidYouRender.Attributes;

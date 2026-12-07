@@ -1,8 +1,9 @@
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Changes the state-tracking settings for one component. When the attribute is there, all of its
-/// <c>true</c>/<c>false</c> values apply, including the ones you didn't set, which are <c>true</c>.
+/// Changes the state-tracking settings for one component. When the attribute is there, its <see cref="AutoTrackFields"/>
+/// and <see cref="TrackInheritedFields"/> win over the app's settings, even if you didn't set them: they're <c>true</c>
+/// then. <see cref="EnableStateTracking"/> can only turn comparing fields off.
 /// </summary>
 /// <remarks>
 /// <code>
@@ -13,7 +14,10 @@ namespace Blazor.WhyDidYouRender.Attributes;
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed partial class StateTrackingOptionsAttribute : Attribute
 {
-	/// <summary>Whether this component's fields are compared. Its parameters are either way. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// <c>false</c> stops comparing this component's fields. Its parameters still are. <c>true</c>, the default, leaves it
+	/// to the app's settings: it can't turn this back on when they have it off, or leave the component out.
+	/// </summary>
 	public bool EnableStateTracking { get; set; } = true;
 
 	/// <summary>

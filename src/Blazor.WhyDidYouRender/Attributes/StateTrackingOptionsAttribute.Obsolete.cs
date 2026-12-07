@@ -26,7 +26,7 @@ public sealed partial class StateTrackingOptionsAttribute
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogStateChanges { get; set; } = true;
 
-	/// <summary>Does nothing in 4.0: values are compared one level deep.</summary>
+	/// <summary>Does nothing in 4.0: how a field is compared depends on its type and on <c>[TrackState]</c>, not on a depth.</summary>
 	[Obsolete(
 		ObsoleteMessages.AttributePropertyDoesNothing,
 		DiagnosticId = ObsoleteMessages.DiagnosticId,

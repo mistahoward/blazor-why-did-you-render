@@ -41,7 +41,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | 1104 | Debug | `Blazor.WhyDidYouRender` | The browser couldn't be reached, so browser output paused. |
 | 1105 | Debug | `Blazor.WhyDidYouRender` | A session has no browser console output, and why. |
 | 1106 | Information | `Blazor.WhyDidYouRender` | A server outside Development is keeping the browser console off. Logged once. |
-| 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid, so tracking is off. |
+| 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid or can't be read, so tracking is off. |
 | 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid, so the previous ones stay. |
 | 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, or is a 3.x setting. |
 | 2000 | Information or Warning | `Blazor.WhyDidYouRender.Renders` | A render. |
@@ -67,6 +67,10 @@ Ticker called StateHasChanged from a background thread. Blazor only renders a co
 - **`Normal`** (the default): like the lines above.
 - **`Verbose`:** the changes come after the time: `Counter render #2: necessary — _currentCount changed [event: IncrementCount] (0.1 ms); _currentCount: 0 → 1 [session 1a2b3c4d]`.
 
+In a value, line breaks, other control characters and characters that change the text direction print as C#-style
+escapes (`\n`, `\u001b`), a backslash as `\\`, and a quote inside a quoted string as `\"`. So text a visitor typed can't
+start a log line of its own, or end its own quotes. The browser console shows values the same way.
+
 ## Browser console
 
 Each render is one collapsed group, in the browser console of the user whose render it was. Other users' renders never
@@ -79,6 +83,9 @@ verdict, colored by verdict, and how long it took. Inside, in this order:
 3. a table of what changed;
 4. a tip, when there's one worth giving;
 5. the session id and the renderer that drew it.
+
+The table lists real changes first, then parameters it can't compare, new instances with an equal value, and unchanged
+parameters. `Verbose` log lines use the same order, so a long list is cut from the least useful end.
 
 Clicking a counter, in Interactive Server:
 
@@ -146,8 +153,8 @@ A text box that set its own `Value` before calling `ValueChanged`, so the parent
     ┌─────────┬───────────┬──────────────┬─────────────────────────┬─────────────────────────┬──────────────────────┐
     │ (index) │ kind      │ name         │ before                  │ after                   │ note                 │
     ├─────────┼───────────┼──────────────┼─────────────────────────┼─────────────────────────┼──────────────────────┤
-    │ 0       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
-    │ 1       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    │ 0       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    │ 1       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
     └─────────┴───────────┴──────────────┴─────────────────────────┴─────────────────────────┴──────────────────────┘
     session 1a2b3c4d · Server
 ```

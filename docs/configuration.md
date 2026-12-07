@@ -83,6 +83,11 @@ app with one of them stops at startup and tells you which. In WebAssembly and MA
 why. If a reload brings one in, the previous settings stay put. With `Enabled` set to `false`, none of that happens:
 the app starts, tracking stays off, and the errors are logged as a warning, so you can fix them before turning it on.
 
+A value that can't be read at all, like `"Output": "Browser"` or a word where a number goes, stops a Server app at
+startup too, even with `Enabled` set to `false`. So does an exception from your own `configure` callback. In WebAssembly
+and MAUI, tracking switches off and logs an error (event id 1200) that names the setting when it can. It leaves out the
+value, in case it's a secret.
+
 Settings that are allowed but probably not what you meant get a warning: tracking on with nothing written anywhere
 (`Output` set to `None`, say), `OpenTelemetry` output with `EnableOtelMetrics` off and `OpenTelemetrySpans` set to
 `None`, and `EnableStateTracking` off. Each one is logged once at startup (in WebAssembly and MAUI, when the first
@@ -100,7 +105,8 @@ They're in `Blazor.WhyDidYouRender.Attributes`, so add `@using Blazor.WhyDidYouR
 ### `[TrackState]`
 
 On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponent`, even with `AutoTrackFields`
-off. It's compared by value, using the type's own `Equals`, so a new record with the same values isn't a change.
+off. It's compared by value, using the type's own `Equals` and, for an immutable type, every field as well. So a new
+record with the same values isn't a change.
 
 - `MaxComparisonDepth = 0` compares it by reference instead, so only a new instance is a change.
 - `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so

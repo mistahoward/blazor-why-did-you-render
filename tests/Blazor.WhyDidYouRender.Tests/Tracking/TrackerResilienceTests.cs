@@ -98,6 +98,59 @@ public class TrackerResilienceTests
 	}
 
 	[Fact]
+	public void A_member_whose_Equals_throws_makes_only_that_render_cannot_tell_and_names_it()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceTag>();
+
+		for (var amount = 1; amount <= 2; amount++)
+		{
+			cut.Instance.Price = new Money(amount);
+			cut.InvokeAsync(cut.Instance.Refresh);
+			AssertCannotSee(nameof(PriceTag.Price), tracking.LastFor<PriceTag>());
+		}
+
+		// Both values were read, so the next render has the last one's to compare with.
+		cut.Instance.Price = new Money(2);
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceTag>().Verdict);
+		AssertReportedOnce<PriceTag>(tracking);
+	}
+
+	[Fact]
+	public void A_change_beside_a_member_whose_Equals_throws_is_still_necessary()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceTag>();
+
+		(cut.Instance.Price, cut.Instance.Title) = (new Money(1), "new");
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		var render = tracking.LastFor<PriceTag>();
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Equal(nameof(PriceTag.Title), Assert.Single(render.StateChanges).Name);
+	}
+
+	[Fact]
+	public void A_parameter_whose_Equals_throws_against_the_last_renders_value_is_cannot_tell()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceLabel>(p => p.Add(c => c.Price, new Money(0)));
+
+		// The parent's new instance equals what the component set, and only the last render's value makes Equals throw.
+		cut.Instance.Price = new Money(1);
+		cut.Render(p => p.Add(c => c.Price, new Money(1)));
+		AssertCannotSee(nameof(PriceLabel.Price), tracking.LastFor<PriceLabel>());
+
+		cut.Render(p => p.Add(c => c.Price, new Money(1)));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceLabel>().Verdict);
+		AssertReportedOnce<PriceLabel>(tracking);
+	}
+
+	[Fact]
 	public void A_component_created_with_new_and_never_injected_renders_untracked()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
@@ -113,6 +166,41 @@ public class TrackerResilienceTests
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
 		Assert.Equal([name], render.UnobservedFields);
 		Assert.Empty(render.StateChanges);
+	}
+
+	private static void AssertReportedOnce<TComponent>(RecordingTrackingContext tracking)
+	{
+		var failure = Assert.Single(tracking.Failures);
+		Assert.Equal((TrackingFailure.State, typeof(TComponent)), (failure.Failure, failure.ComponentType));
+		Assert.IsType<NotSupportedException>(failure.Exception);
+	}
+
+	/// <summary>Immutable, with an <c>Equals</c> that throws instead of saying no.</summary>
+	private sealed class Money(int amount) : IEquatable<Money>
+	{
+		private readonly int _amount = amount;
+
+		public bool Equals(Money? other) => other?._amount == _amount ? true : throw new NotSupportedException("different amounts");
+
+		public override bool Equals(object? obj) => Equals(obj as Money);
+
+		public override int GetHashCode() => _amount;
+	}
+
+	private sealed class PriceTag : TrackedComponentBase
+	{
+		[TrackState]
+		public Money Price { get; set; } = new(0);
+
+		public string Title { get; set; } = "";
+
+		public void Refresh() => StateHasChanged();
+	}
+
+	private sealed class PriceLabel : TrackedComponentBase
+	{
+		[Parameter]
+		public Money? Price { get; set; }
 	}
 
 	/// <summary>Draws a component it created itself, so Blazor never injects that component's services.</summary>

@@ -34,7 +34,8 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one
 /// render, and it's judged like any other the parent asks for: avoidable only if nothing changed and the tracker can
 /// see everything the component holds.
-/// Call <see cref="BeforeStateHasChanged"/> right before your own <c>StateHasChanged</c> calls to have them counted.
+/// Call <see cref="BeforeStateHasChanged"/> right before your own <c>StateHasChanged</c> calls to have them counted, and
+/// <see cref="AfterStateHasChanged"/> right after them if the component overrides <c>ShouldRender</c>.
 /// </para>
 /// </remarks>
 public sealed class ComponentRenderTracker
@@ -179,26 +180,23 @@ public sealed class ComponentRenderTracker
 	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
 	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
 	/// avoidable. Call it right before your own <c>StateHasChanged()</c>: if you call it after, the render may already
-	/// have run without the mark, and the next render gets it instead. Safe to call from any thread.
+	/// have run without the mark, and the next render gets it instead.
 	/// </summary>
+	/// <remarks>
+	/// Safe to call from any thread. Called from anywhere but the component's renderer thread, it marks and counts nothing,
+	/// like <see cref="BeforeStateHasChanged"/>: it's only reported, once per component.
+	/// </remarks>
 	public void BeforeStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
 
-	/// <summary>
-	/// <see cref="BeforeStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
-	/// connected tracker: only then may <see cref="AfterStateHasChangedIntentionally"/> follow.
-	/// </summary>
-	internal bool MarkStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
-
-	/// <returns>Whether the request was recorded on the renderer's thread of a connected tracker.</returns>
-	private bool RecordStateHasChanged(bool isIntentional)
+	private void RecordStateHasChanged(bool isIntentional)
 	{
 		Dispatcher? dispatcher = null;
-		var isConnected = Volatile.Read(ref _context) is not null;
+		var isConnected = IsConnected;
 		var isOffRendererThread = isConnected && IsOnRendererThread(out dispatcher) == false;
 		if (isOffRendererThread)
 		{
 			WarnAboutRendererThread(dispatcher);
-			return false;
+			return;
 		}
 
 		if (isIntentional)
@@ -206,24 +204,41 @@ public sealed class ComponentRenderTracker
 		Interlocked.Increment(ref _stateHasChangedCalls);
 		if (isConnected && _invokeAsyncDepth > 0)
 			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
-		return isConnected;
 	}
 
 	/// <summary>
-	/// Called right after <c>StateHasChanged</c> for an intentional request, on the renderer's thread only (it reads
-	/// Blazor's own field). If no render ran and none is queued, <c>ShouldRender</c> said no, so the mark is dropped
-	/// instead of landing on some later, unrelated render.
+	/// Takes back the request recorded right before a <c>StateHasChanged</c> call if <c>ShouldRender</c> said no to it, so
+	/// it isn't counted on some later, unrelated render. Call it right after your own <c>StateHasChanged()</c> when the
+	/// component, or a class it inherits from, overrides <c>ShouldRender</c>.
 	/// </summary>
-	internal void AfterStateHasChangedIntentionally()
+	/// <remarks>
+	/// It pairs with both <see cref="BeforeStateHasChanged"/> and <see cref="BeforeStateHasChangedIntentionally"/>. A request
+	/// whose render has run or is still queued stays counted on that render. Safe to call from any thread, and does nothing
+	/// anywhere but the component's renderer thread.
+	/// </remarks>
+	public void AfterStateHasChanged()
 	{
+		// Blazor's own field and the counts belong to the renderer's thread.
+		if (!IsConnected || IsOnRendererThread(out _) != true)
+			return;
+
 		try
 		{
-			if (!ComponentInternals.HasPendingQueuedRender(_component))
+			// A render that ran has already taken the count.
+			var isDeclined = !ComponentInternals.HasPendingQueuedRender(_component) && Volatile.Read(ref _stateHasChangedCalls) > 0;
+			if (!isDeclined)
+				return;
+
+			// Only this call's share: ShouldRender can run inside another call that's still being decided.
+			if (_invokeAsyncDepth > 0 && Volatile.Read(ref _stateHasChangedViaInvokeAsync) > 0)
+				Interlocked.Decrement(ref _stateHasChangedViaInvokeAsync);
+			var isLastRequest = Interlocked.Decrement(ref _stateHasChangedCalls) == 0;
+			if (isLastRequest)
 				Interlocked.Exchange(ref _isIntentional, 0);
 		}
 		catch (Exception)
 		{
-			// Without the field, a declined render's mark carries over to the next render. That's all.
+			// Without the field, a declined call carries over to the next render. That's all.
 		}
 	}
 
@@ -459,14 +474,14 @@ public sealed class ComponentRenderTracker
 		var plan = PlanFor(options);
 		var isFirstRender = !_hasBaseline;
 		var stateChanges = CaptureState(plan, compare: !isFirstRender, out var unseen);
-		var unobservedFields = unseen is null ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(unseen)];
 		_hasBaseline = true;
 
 		var triggers = TakeTriggers();
-		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers));
+		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers, unseen));
+		var unobservedFields = unseen.Count == 0 ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(unseen)];
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
-			: Judge(options, plan.HasUnobservedMembers || unseen is not null, triggers, stateChanges);
+			: Judge(options, plan.HasUnobservedMembers || unseen.Count > 0, triggers, stateChanges);
 		var rendersInLastSecond = CountRendersInLastSecond();
 
 		return new PendingRender(
@@ -527,22 +542,22 @@ public sealed class ComponentRenderTracker
 	/// parameter diff, so it isn't a change of the component's own. One the diff calls unchanged was assigned by the
 	/// component itself before the parent passed the same value back, as two-way binding does.
 	/// </summary>
-	private static bool IsExplainedByTheParent(FieldChange change, RenderTriggers triggers) =>
+	private bool IsExplainedByTheParent(FieldChange change, RenderTriggers triggers, List<string> unseen) =>
 		change.IsParameter
 		&& triggers.Parameters.Any(p =>
-			string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase) && IsExplainedBy(p.Kind, change)
+			string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase) && IsExplainedBy(p.Kind, change, unseen)
 		);
 
 	/// <summary>
 	/// A new instance equal to the one it replaced explains a new reference, never a new value. If the value differs
 	/// from the last render's, the component assigned it, before the parent passed its own or after (in
-	/// <c>OnParametersSet</c>, say).
+	/// <c>OnParametersSet</c>, say). If the two can't be compared, nothing says the component changed it, so it's unseen.
 	/// </summary>
-	private static bool IsExplainedBy(ParameterChangeKind kind, FieldChange change) =>
+	private bool IsExplainedBy(ParameterChangeKind kind, FieldChange change, List<string> unseen) =>
 		kind switch
 		{
 			ParameterChangeKind.Unchanged => false,
-			ParameterChangeKind.EqualValue => ValueComparer.AreEqual(change.Previous, change.Current, ComparisonMode.Value),
+			ParameterChangeKind.EqualValue => AreEqualOrUnseen(change.Name, change.Previous, change.Current, ComparisonMode.Value, unseen),
 			_ => true,
 		};
 
@@ -567,13 +582,13 @@ public sealed class ComponentRenderTracker
 	/// <param name="plan">The members to capture.</param>
 	/// <param name="compare">Whether to compare with the previous render's values.</param>
 	/// <param name="unseen">
-	/// Members a change could have gone unseen in this time: ones that couldn't be read now or at the last render, and
-	/// collections too long to copy whole.
+	/// Members a change could have gone unseen in this time: ones that couldn't be read now or at the last render, ones
+	/// that couldn't be compared, and collections too long to copy whole.
 	/// </param>
-	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string>? unseen)
+	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string> unseen)
 	{
 		var changes = new List<FieldChange>();
-		unseen = null;
+		unseen = [];
 		for (var i = 0; i < plan.Members.Length; i++)
 		{
 			var member = plan.Members[i];
@@ -585,8 +600,8 @@ public sealed class ComponentRenderTracker
 			// An older value won't do instead: whether it matches or not says nothing about what the last render showed.
 			var isMissingAValue = ReferenceEquals(captured, _unread) || (compare && ReferenceEquals(previous, _unread));
 			if (isMissingAValue || captured is CollectionSnapshot { IsTruncated: true })
-				(unseen ??= []).Add(member.DisplayName);
-			if (compare && !isMissingAValue && !ValueComparer.AreEqual(previous, captured, mode))
+				unseen.Add(member.DisplayName);
+			if (compare && !isMissingAValue && !AreEqualOrUnseen(member.DisplayName, previous, captured, mode, unseen))
 				changes.Add(new(member.DisplayName, previous, captured, member.Kind == MemberKind.Parameter));
 		}
 
@@ -605,6 +620,24 @@ public sealed class ComponentRenderTracker
 		{
 			ReportOnce(TrackingFailure.State, exception);
 			return _unread;
+		}
+	}
+
+	/// <summary>
+	/// Whether two values are equal. If an <c>Equals</c> throws, the member is unseen and no change is claimed, for this
+	/// render only: both values were read, so the next render still has this one's to compare with.
+	/// </summary>
+	private bool AreEqualOrUnseen(string name, object? previous, object? current, ComparisonMode mode, List<string> unseen)
+	{
+		try
+		{
+			return ValueComparer.AreEqual(previous, current, mode);
+		}
+		catch (Exception exception)
+		{
+			ReportOnce(TrackingFailure.State, exception);
+			unseen.Add(name);
+			return true;
 		}
 	}
 

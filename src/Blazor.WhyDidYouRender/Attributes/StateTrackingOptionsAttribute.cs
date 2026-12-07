@@ -20,7 +20,7 @@ public sealed partial class StateTrackingOptionsAttribute : Attribute
 	/// Whether fields without <c>[TrackState]</c> are compared: simple types by value, everything else by reference.
 	/// When <c>false</c>, only <c>[TrackState]</c> members are. Default: <c>true</c>.
 	/// </summary>
-	public bool AutoTrackSimpleTypes { get; set; } = true;
+	public bool AutoTrackFields { get; set; } = true;
 
 	/// <summary>
 	/// The most fields compared for this component, <c>[TrackState]</c> members first. Default: <c>-1</c>, which uses

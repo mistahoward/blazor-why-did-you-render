@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Components.Rendering;
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
 /// <summary>
-/// Renders while OnInitializedAsync or OnParametersSetAsync is still running. The tracker can't tell whether the method
+/// Renders while OnInitializedAsync or OnParametersSetAsync is running or has just finished. The tracker can't tell whether it
 /// asked for one, alone or along with an event or the parent, so it lists the method and never says avoidable.
 /// </summary>
 public class LifecycleRenderTests
@@ -30,6 +30,30 @@ public class LifecycleRenderTests
 		var render = tracking.LastFor<OrderPage>();
 		Assert.False(render.Triggers.IsLifecycleContinuation);
 		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+	}
+
+	[Fact]
+	public async Task The_reason_is_true_of_a_click_while_loading_and_of_the_render_once_it_is_done()
+	{
+		const string reason = "an async lifecycle method is running or has just finished";
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<OrderPage>();
+
+		// OnInitializedAsync is running, and the click's render doesn't continue it.
+		cut.Find("#nothing").Click();
+		var click = tracking.LastFor<OrderPage>();
+		AssertListsTheClickAndTheLifecycle(click);
+		Assert.Equal(reason, RenderEventFormatter.Explain(click));
+
+		// OnParametersSetAsync has nothing to wait for, so once OnInitializedAsync is done, neither is running.
+		cut.Instance.Lines.SetResult();
+		await cut.InvokeAsync(cut.Instance.Order.SetResult);
+		var render = tracking.LastFor<OrderPage>();
+		Assert.Equal(click.RenderNumber + 1, render.RenderNumber);
+		Assert.Empty(render.Triggers.Events);
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.LifecycleContinuation), (render.Verdict, render.Reason));
+		Assert.Equal(reason, RenderEventFormatter.Explain(render));
 	}
 
 	[Fact]

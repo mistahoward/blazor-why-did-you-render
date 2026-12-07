@@ -263,7 +263,7 @@ internal static class RenderEventFormatter
 			{
 				RenderReason.NoObservedTrigger =>
 					"nothing WhyDidYouRender can see asked for it (Blazor itself, Hot Reload, or an event on a hosted tracker)",
-				RenderReason.LifecycleContinuation => "it continues an async lifecycle method after an await",
+				RenderReason.LifecycleContinuation => "an async lifecycle method is running or has just finished",
 				RenderReason.ParameterCannotBeCompared => $"{JoinNames(UncomparableParameters(render))} can't be compared",
 				RenderReason.UnobservedState =>
 					$"it can't see inside {JoinNames(render.UnobservedFields.Concat(render.UnobservedServices))}",

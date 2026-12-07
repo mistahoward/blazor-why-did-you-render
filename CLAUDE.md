@@ -2,19 +2,19 @@
 
 `Blazor.WhyDidYouRender`, a NuGet package that tells Blazor developers why a component re-rendered and whether it needed to, like React's why-did-you-render. It ships two packages: `Blazor.WhyDidYouRender` and `Blazor.WhyDidYouRender.Aspire`. Read this before changing anything.
 
-## Where things stand (Jay, 2026-11-29)
+## Where things stand (2026-11-29)
 
-- **4.0.0 is a rebuild, one PR per step.** The approved plan is `C:\Users\Alex\.claude\plans\so-this-tool-was-zany-wind-of-e914f3fc-c59b-4e2c-b39a-1eafcf0c365c.md`, outside the repo. Read the step you're on before starting it.
+- **4.0.0 is a rebuild, one PR per step.** The maintainer keeps the approved plan outside the repo. Read the step you're on before starting it.
 - **v3's pipeline is gone** since step 7 (the cutover). What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
 - **The docs describe 4.0** since step 11 (the docs). The 3.x guides are gone; they're at the `v3.3.1` tag.
 
-## 4.0 fix campaign (Jay, 2026-12-04)
+## 4.0 fix campaign (2026-12-04)
 
 A review found 130 problems to fix before 4.0.0. An orchestrator session runs leads, and leads run builders in their own worktrees.
 
-- **The tracker** is `.claude/orchestrator/` in the main checkout (gitignored): `findings.json` (each finding's id, spec and state), `decisions.json` (Jay's calls), `state-summary.md` and `review-report.md`. Only the orchestrator writes it.
+- **The tracker** is `.claude/orchestrator/` in the main checkout (gitignored): `findings.json` (each finding's id, spec and state), `decisions.json` (the maintainer's calls), `state-summary.md` and `review-report.md`. Only the orchestrator writes it.
 - **One commit per finding,** with a `Finding: <ID>` trailer in the commit body (`Finding: CORE-1`), above `Co-Authored-By`.
-- **PRs of 300 net lines or fewer.** A high finding gets a PR of its own. At most 3 PRs open for Jay at once. Branches catch up with `main` by merging it in, never by rebasing and force-pushing.
+- **PRs of 300 net lines or fewer.** A high finding gets a PR of its own. At most 3 PRs open for the maintainer at once. Branches catch up with `main` by merging it in, never by rebasing and force-pushing.
 - **Behaviour fixes start with a failing test:** write the test, watch it fail for the reason the finding gives, then fix it. The test and the fix go in the finding's one commit.
 - **Independent review:** before a PR opens, the `adversarial-reviewer` agent (`.claude/agents/`) gets only the finding's spec, the diff and the test logs, never the builder's reasoning, and returns PASS or REJECT as JSON. It may raise the review tier, never lower it.
 - **Review tiers:** `dotnet run eng/risk-floor.cs -- origin/main [--high]` prints the lowest tier from the paths and diff. T3 (public API, `*.Obsolete.cs`, `Configuration/`, project files, CI, the browser console contract, deleted asserts or new skips, or `--high` for high findings), T2 (other library code), T1 (the rest). Put the tier in the PR description.
@@ -23,9 +23,9 @@ A review found 130 problems to fix before 4.0.0. An orchestrator session runs le
 - **Public API files:** each `src/` project has `PublicAPI.Shipped.txt` (empty until 4.0.0 ships) and `PublicAPI.Unshipped.txt`. Changing the API without updating them fails the build (RS0016, RS0017). Use the IDE's fix or `dotnet format analyzers <csproj> --diagnostics RS0016 RS0017 --severity info` rather than typing entries. An API change makes the PR T3.
 - **Mutation testing** (see Commands) is optional: run it on the file a fix changes when you want to know whether its tests would notice a wrong change.
 
-## Working the way Jay wants
+## Working the way the maintainer wants
 
-From packhouse's rules. They hold here too.
+The maintainer's house rules for every project. They hold here too.
 
 - **The checks are the review.** Write tests that would catch a real mistake, not ones that just pass. Never weaken a check, skip a test, or add a suppression just to get green. Fix the cause, or stop and say why you can't. A suppression that stays gets the specific code and the reason next to it, like `BL0005` in the test csproj.
 - **Verify, then report what you verified.** Say what you ran and saw, what you didn't check, and anything that only passed locally or only on net10.
@@ -34,10 +34,10 @@ From packhouse's rules. They hold here too.
 
 ## Commands
 
-`dotnet` commands work the same in any shell. When you give Jay a command to run, use `cmd` and `sudo` (see his global rules).
+`dotnet` commands work the same in any shell. When you give the maintainer a command to run, use `cmd`, with Windows' `sudo` for anything that needs admin.
 
 ```bash
-dotnet build BlazorRenderTracker.sln                         # warnings are errors everywhere
+dotnet build Blazor.WhyDidYouRender.sln                         # warnings are errors everywhere
 dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0    # quick local run
 dotnet test tests/Blazor.WhyDidYouRender.Tests               # net8.0, net9.0 and net10.0, like CI
 dotnet test tests/Blazor.WhyDidYouRender.E2E                 # Playwright, every render mode (about a minute)
@@ -46,7 +46,7 @@ dotnet tool restore && dotnet csharpier format .             # format; CI runs `
 dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library (only src/ is packable)
 ```
 
-- **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. Jay installs them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
+- **Local runtimes:** the full test run needs the .NET 8 and 9 runtimes. On Windows, install them once with `sudo choco install dotnet-8.0-runtime dotnet-8.0-aspnetruntime dotnet-9.0-runtime dotnet-9.0-aspnetruntime -y`. Until then, say that only net10 ran locally.
 - **Mutation testing** (Stryker.NET, in the tool manifest) shows whether the tests would notice a change to the code. Run it on one file at a time, from the test project, on net10.0 only; the whole library takes far too long:
 
   ```bash
@@ -54,8 +54,8 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   dotnet stryker --project Blazor.WhyDidYouRender.csproj --target-framework net10.0 --mutate "**/Tracking/ValueComparer.cs"
   ```
 
-  On ValueComparer.cs that took 8.6 minutes on Jay's PC (122 mutants tested: 110 killed, 8 survived, 4 timed out, 93% score). The HTML report lands in `tests/Blazor.WhyDidYouRender.Tests/StrykerOutput/<date>/reports/`, which is gitignored. A surviving mutant is a change no test noticed: a lead for a missing test, not a failure to fix in the code.
-- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). The `readme` job runs `PackageTests`: it packs the library, creates a new app with `dotnet new blazor`, applies the C# and Razor blocks under the README's "Set it up" heading and getting-started's "Track a component", and builds. Keep those blocks complete enough to paste. It fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `changelog` job checks each pull request adds a changelog fragment (see Changelog below). The `ci` job is the one required check: add new jobs to its `needs`. The one exception is `.github/workflows/maui.yml`, which builds the MAUI sample on Windows behind a path filter; a required check behind a path filter would sit pending on pull requests it skips.
+  On ValueComparer.cs that took 8.6 minutes on the maintainer's PC (122 mutants tested: 110 killed, 8 survived, 4 timed out, 93% score). The HTML report lands in `tests/Blazor.WhyDidYouRender.Tests/StrykerOutput/<date>/reports/`, which is gitignored. A surviving mutant is a change no test noticed: a lead for a missing test, not a failure to fix in the code.
+- **CI** (`.github/workflows/ci.yml`) checks formatting, builds, tests all three frameworks, packs the two libraries, and runs the E2E tests twice: in-process (`e2e`) and against a trimmed `dotnet publish` of the test app (`e2e-published`, see the E2E README). The `build-test` job fails unless exactly two `.nupkg` files come out, because anything extra would be published to nuget.org for good. The `readme` job runs `PackageTests`: it packs the library, creates a new app with `dotnet new blazor`, applies the C# and Razor blocks under the README's "Set it up" heading and getting-started's "Track a component", and builds. Keep those blocks complete enough to paste. The `changelog` job checks each pull request adds a changelog fragment (see Changelog below). The `ci` job is the one required check: add new jobs to its `needs`. The one exception is `.github/workflows/maui.yml`, which builds the MAUI sample on Windows behind a path filter; a required check behind a path filter would sit pending on pull requests it skips.
 
 ## Layout
 
@@ -118,13 +118,13 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
   - **Types:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `style`, `revert`.
   - **Scopes:** `core`, `tracking`, `output`, `aspire`, `samples`, `e2e`, `devhost`, `deps`. Leave the scope out when nothing fits.
   - **Body:** says why. A breaking change gets `!` and a `BREAKING CHANGE:` footer.
-- **Author:** commit as Claude, not as Jay, because this PC's git identity is Jay's: `git commit --author="Claude (PC) <claude@pc>"`. End every message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- **This repo is on GitHub (`mistahoward/blazor-why-did-you-render`), not Jay's Forgejo.** Link PRs and issues with full github.com URLs. Use `gh`, not `fj`. Turn on Auto-fix right after opening a PR.
+- **Author:** commit as Claude, not as the maintainer, because this PC's git identity is the maintainer's: `git commit --author="Claude (PC) <claude@pc>"`. End every message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **This repo is on GitHub (`mistahoward/blazor-why-did-you-render`).** Link PRs and issues with full github.com URLs. Use `gh`, not `fj`. Turn on Auto-fix right after opening a PR.
 - **Before opening a PR,** check that its changelog fragment covers it (see Changelog below). Its description says what changed, the judgment calls, and what was and wasn't verified.
 - **Write "Refs #N", never "Closes #N" or "Fixes #N",** in PRs and commits during the rebuild. The issues stay open until 4.0.0 ships and Jay has approved the reply.
-- **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). Releases are Jay's call.
+- **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). Releases are Jay's call. The workflow has a dry run that builds, tests, packs and lists the packages without pushing, but only the maintainer runs it, dry or not: `gh workflow run publish.yml --ref <branch> -f tag=v4.0.0-dryrun.1 -f dry_run=true -f ref=<branch>` (`dry_run` is passed explicitly so a copy without that input rejects the run instead of publishing). Leaving out `ref` on a pushed throwaway tag also tries the tag checkout.
 
-## Changelog (Jay, 2026-11-29; fragments 2026-12-04)
+## Changelog (2026-11-29; fragments 2026-12-04)
 
 `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Keep it current as you go, never as a catch-up at release time.
 

@@ -52,8 +52,7 @@ internal static class ParameterDiff
 			// Blazor builds a new dictionary for these on every call, so compare their contents, not the dictionary.
 			var current = (IReadOnlyDictionary<string, object?>?)unmatchedValues ?? new Dictionary<string, object?>();
 			var previous = previousUnmatchedValues ?? new Dictionary<string, object?>();
-			var kind = AreSameUnmatchedValues(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
-			changes.Add(new(unmatched.Name, previous, current, kind, false));
+			changes.Add(new(unmatched.Name, previous, current, ClassifyUnmatchedValues(previous, current), false));
 		}
 
 		return changes;
@@ -86,10 +85,11 @@ internal static class ParameterDiff
 			return copyShowsEveryChange ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
 
-		return ClassifyValue(member, previous, current);
+		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
+		return ClassifyValue(previous, current, mode);
 	}
 
-	private static ParameterChangeKind ClassifyValue(ParameterMember member, object? previous, object? current)
+	private static ParameterChangeKind ClassifyValue(object? previous, object? current, ComparisonMode mode)
 	{
 		if (previous is null || current is null)
 			return previous is null && current is null ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
@@ -113,9 +113,13 @@ internal static class ParameterDiff
 			return ValueComparer.IsImmutable(current.GetType()) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
 
-		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
 		if (!ValueComparer.AreEqual(previous, current, mode))
 			return ParameterChangeKind.Changed;
+
+		// Equal says nothing about what it holds: a record or tuple holding a list compares the list by
+		// reference, and an entity may compare only its Id. Only a type that can't change sees every change.
+		if (!ValueComparer.IsImmutable(current.GetType()))
+			return ParameterChangeKind.CannotCompare;
 
 		return current.GetType().IsValueType || ValueComparer.IsSimpleType(current.GetType())
 			? ParameterChangeKind.Unchanged
@@ -173,17 +177,39 @@ internal static class ParameterDiff
 			);
 	}
 
-	private static bool AreSameUnmatchedValues(IReadOnlyDictionary<string, object?> previous, IReadOnlyDictionary<string, object?> current)
+	/// <summary>
+	/// Each attribute is classified like a parameter, and the dictionary takes the strongest kind: any change makes it
+	/// changed, then any attribute that can't be compared makes the whole set so.
+	/// </summary>
+	private static ParameterChangeKind ClassifyUnmatchedValues(
+		IReadOnlyDictionary<string, object?> previous,
+		IReadOnlyDictionary<string, object?> current
+	)
 	{
 		if (previous.Count != current.Count)
-			return false;
+			return ParameterChangeKind.Changed;
 
+		var kind = ParameterChangeKind.Unchanged;
 		foreach (var (name, value) in current)
 		{
-			if (!previous.TryGetValue(name, out var previousValue) || !ValueComparer.AreEqual(previousValue, value, ComparisonMode.Value))
-				return false;
+			if (!previous.TryGetValue(name, out var previousValue))
+				return ParameterChangeKind.Changed;
+
+			var valueKind = ClassifyValue(previousValue, value, ComparisonMode.Value);
+			if (valueKind == ParameterChangeKind.Changed)
+				return ParameterChangeKind.Changed;
+			if (Strength(valueKind) > Strength(kind))
+				kind = valueKind;
 		}
 
-		return true;
+		return kind;
 	}
+
+	private static int Strength(ParameterChangeKind kind) =>
+		kind switch
+		{
+			ParameterChangeKind.CannotCompare => 2,
+			ParameterChangeKind.EqualValue => 1,
+			_ => 0,
+		};
 }

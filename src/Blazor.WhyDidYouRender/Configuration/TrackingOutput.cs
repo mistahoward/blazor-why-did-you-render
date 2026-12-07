@@ -1,5 +1,3 @@
-using System;
-
 namespace Blazor.WhyDidYouRender.Configuration;
 
 /// <summary>

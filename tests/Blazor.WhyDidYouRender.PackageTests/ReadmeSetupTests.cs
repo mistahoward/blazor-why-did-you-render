@@ -179,9 +179,9 @@ public partial class ReadmeSetupTests
 	private static string RepositoryRoot()
 	{
 		for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-			if (File.Exists(Path.Combine(directory.FullName, "BlazorRenderTracker.sln")))
+			if (File.Exists(Path.Combine(directory.FullName, "Blazor.WhyDidYouRender.sln")))
 				return directory.FullName;
-		throw new DirectoryNotFoundException($"No BlazorRenderTracker.sln above {AppContext.BaseDirectory}.");
+		throw new DirectoryNotFoundException($"No Blazor.WhyDidYouRender.sln above {AppContext.BaseDirectory}.");
 	}
 
 	[GeneratedRegex(@"```(?<language>\w+)\n(?<code>.*?)```", RegexOptions.Singleline)]

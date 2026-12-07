@@ -6,8 +6,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents().AddInteractiveWebAssemblyComponents();
 
-// Both outputs: the tests read the server log and each browser's console.
-builder.Services.AddWhyDidYouRender(config => config.Output = TrackingOutput.Both);
+// Both outputs: the tests read the server log and each browser's console. CI also runs a published build in
+// Production, where a server keeps the browser console off unless it's allowed.
+builder.Services.AddWhyDidYouRender(config =>
+{
+	config.Output = TrackingOutput.Both;
+	config.AllowBrowserConsoleOutsideDevelopment = true;
+});
 
 var app = builder.Build();
 

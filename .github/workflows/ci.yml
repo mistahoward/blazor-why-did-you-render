@@ -55,7 +55,7 @@ jobs:
       - name: Restore
         run: |
           dotnet tool restore
-          dotnet restore BlazorRenderTracker.sln
+          dotnet restore Blazor.WhyDidYouRender.sln
 
       - name: Check formatting
         run: dotnet csharpier check .
@@ -64,7 +64,7 @@ jobs:
         run: |
           args=()
           if [ -n "$VERSION" ]; then args+=("-p:Version=$VERSION"); fi
-          dotnet build BlazorRenderTracker.sln -c Release --no-restore "${args[@]}"
+          dotnet build Blazor.WhyDidYouRender.sln -c Release --no-restore "${args[@]}"
 
       - name: Test (net8.0, net9.0, net10.0)
         run: dotnet test tests/Blazor.WhyDidYouRender.Tests/Blazor.WhyDidYouRender.Tests.csproj -c Release --no-build

@@ -17,6 +17,9 @@ internal sealed class ComponentFilter
 	private readonly bool _namePatternsMatchFullNames;
 	private readonly ConditionalWeakTable<Type, StrongBox<bool>> _decisionByType = new();
 
+	// Made once, so a cached answer costs no allocation: a lambda that calls Decide would capture this on every call.
+	private readonly ConditionalWeakTable<Type, StrongBox<bool>>.CreateValueCallback _decide;
+
 	/// <param name="includeNames">Component names that must match, if any are given.</param>
 	/// <param name="excludeNames">Component names never tracked.</param>
 	/// <param name="includeNamespaces">Patterns over the full type name that must match, if any are given.</param>
@@ -35,12 +38,13 @@ internal sealed class ComponentFilter
 		_includeNamespaces = Compile(includeNamespaces);
 		_excludeNamespaces = Compile(excludeNamespaces);
 		_namePatternsMatchFullNames = namePatternsMatchFullNames;
+		_decide = type => new(Decide(type));
 	}
 
 	/// <summary>A filter that lets every component through.</summary>
 	public static ComponentFilter All { get; } = new(null, null);
 
-	public bool Allows(Type componentType) => _decisionByType.GetValue(componentType, type => new(Decide(type))).Value;
+	public bool Allows(Type componentType) => _decisionByType.GetValue(componentType, _decide).Value;
 
 	private bool Decide(Type componentType)
 	{

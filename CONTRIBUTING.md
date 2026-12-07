@@ -30,13 +30,13 @@ grab the same SDK and runtimes from [dot.net](https://dot.net).
 Then build and test. These `dotnet` commands work the same in any shell:
 
 ```cmd
-dotnet build BlazorRenderTracker.sln
+dotnet build Blazor.WhyDidYouRender.sln
 dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 ```
 
 | Command | What it does |
 | --- | --- |
-| `dotnet build BlazorRenderTracker.sln` | Builds everything. Warnings are errors. |
+| `dotnet build Blazor.WhyDidYouRender.sln` | Builds everything. Warnings are errors. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. Takes a few seconds. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |

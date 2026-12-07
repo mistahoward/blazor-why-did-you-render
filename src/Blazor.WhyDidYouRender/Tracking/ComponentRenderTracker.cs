@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
@@ -144,7 +145,10 @@ public sealed class ComponentRenderTracker
 				out var failure
 			);
 			_previousUnmatchedValues = unmatchedValues;
-			(_pendingParameterChanges ??= []).AddRange(changes);
+			if (_pendingParameterChanges is null)
+				_pendingParameterChanges = changes;
+			else
+				_pendingParameterChanges.AddRange(changes);
 
 			// The same kind as a failed comparison between renders: a [TrackState] parameter can fail both, and it's one problem.
 			if (failure is not null)
@@ -427,13 +431,19 @@ public sealed class ComponentRenderTracker
 		}
 	}
 
-	private bool IsTracking(out TrackingOptions options)
+	/// <summary>
+	/// Whether this component is tracked right now. If not, it also forgets the baseline, whichever call notices first:
+	/// what happens from here on goes unseen, so a later render has nothing to be compared with.
+	/// </summary>
+	private bool IsTracking([NotNullWhen(true)] out TrackingOptions? options)
 	{
-		options = _context?.Options!;
-		var isTracking = !_isDisabled && _context is not null && options.Enabled && options.Components.Allows(_componentType);
-		if (!isTracking && _hasBaseline)
+		options = _context?.Options;
+		if (!_isDisabled && options is { Enabled: true } && options.Components.Allows(_componentType))
+			return true;
+
+		if (_hasBaseline)
 			ForgetBaseline();
-		return isTracking;
+		return false;
 	}
 
 	private void RenderAndTrack(RenderTreeBuilder builder)
@@ -489,28 +499,32 @@ public sealed class ComponentRenderTracker
 		var stateChanges = CaptureState(plan, compare: !isFirstRender, out var unseen);
 		_hasBaseline = true;
 
+		// The next steps' lambdas are in methods of their own: in this one, every render would allocate what they capture.
 		var triggers = TakeTriggers();
-		triggers = triggers with
-		{
-			Parameters = [.. triggers.Parameters.Select(p => SettleByItsCopies(p, plan, isFirstRender ? null : stateChanges, unseen))],
-		};
-		foreach (var ignored in plan.Members.Where(member => member.Ignore is not null))
+		if (plan.HasCollections)
+			triggers = SettleCollections(triggers, plan, isFirstRender ? null : stateChanges, unseen);
+		foreach (var ignored in plan.IgnoredNames)
 		{
 			// [IgnoreState] leaves out the component's own changes. The parent's are in the triggers by now.
-			stateChanges.RemoveAll(change => change.Name == ignored.DisplayName);
-			unseen.RemoveAll(name => name == ignored.DisplayName);
+			stateChanges.RemoveAll(change => change.Name == ignored);
+			unseen.RemoveAll(name => name == ignored);
 		}
 
-		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers, unseen));
-		var unseenServices = new List<string>();
+		if (stateChanges.Count > 0)
+			RemoveWhatTheParentExplains(stateChanges, triggers, unseen);
+		var unobservedServices = plan.UnobservedServices;
 		foreach (var member in plan.TrustedMembers)
 		{
-			if (CanChangeInPlace(member.Read(_component), ComparisonMode.Reference))
-				(member.Kind == MemberKind.InjectedService ? unseenServices : unseen).Add(member.DisplayName);
+			if (!CanChangeInPlace(member.Read(_component), ComparisonMode.Reference))
+				continue;
+
+			if (member.Kind == MemberKind.InjectedService)
+				unobservedServices = [.. unobservedServices, member.DisplayName];
+			else
+				unseen.Add(member.DisplayName);
 		}
 
 		var unobservedFields = unseen.Count == 0 ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(unseen)];
-		var unobservedServices = unseenServices.Count == 0 ? plan.UnobservedServices : [.. plan.UnobservedServices, .. unseenServices];
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
 			: Judge(options, unobservedFields.Length > 0 || unobservedServices.Length > 0, triggers, stateChanges);
@@ -530,6 +544,7 @@ public sealed class ComponentRenderTracker
 		);
 	}
 
+	/// <summary>docs/how-it-works.md describes these rules, in this order. Change both together.</summary>
 	private static (RenderVerdict Verdict, RenderReason Reason) Judge(
 		TrackingOptions options,
 		bool hasUnobservedMembers,
@@ -569,6 +584,13 @@ public sealed class ComponentRenderTracker
 			isAskedForByTheComponentItself ? RenderReason.NoTrackedStateChanged : RenderReason.ParametersUnchanged
 		);
 	}
+
+	private RenderTriggers SettleCollections(
+		RenderTriggers triggers,
+		FieldPlan plan,
+		List<FieldChange>? stateChanges,
+		List<string> unseen
+	) => triggers with { Parameters = [.. triggers.Parameters.Select(p => SettleByItsCopies(p, plan, stateChanges, unseen))] };
 
 	/// <summary>
 	/// What became of a parameter that's compared by its items, going by the copies of this render and the last one. A
@@ -644,10 +666,12 @@ public sealed class ComponentRenderTracker
 	/// parameter diff, so it isn't a change of the component's own. One the diff calls unchanged was assigned by the
 	/// component itself before the parent passed the same value back, as two-way binding does.
 	/// </summary>
-	private bool IsExplainedByTheParent(FieldChange change, RenderTriggers triggers, List<string> unseen) =>
-		change.IsParameter
-		&& triggers.Parameters.Any(p =>
-			string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase) && IsExplainedBy(p.Kind, change, unseen)
+	private void RemoveWhatTheParentExplains(List<FieldChange> stateChanges, RenderTriggers triggers, List<string> unseen) =>
+		stateChanges.RemoveAll(change =>
+			change.IsParameter
+			&& triggers.Parameters.Any(p =>
+				string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase) && IsExplainedBy(p.Kind, change, unseen)
+			)
 		);
 
 	/// <summary>
@@ -788,6 +812,7 @@ public sealed class ComponentRenderTracker
 		}
 	}
 
+	/// <summary>What asked for a render since the last time this was called. It starts over from nothing.</summary>
 	private RenderTriggers TakeTriggers()
 	{
 		var triggers = new RenderTriggers(
@@ -827,12 +852,7 @@ public sealed class ComponentRenderTracker
 	{
 		_hasBaseline = false;
 		_planOptions = null;
-		_parametersSet = false;
-		_pendingParameterChanges = null;
-		_pendingEvents = null;
-		Interlocked.Exchange(ref _stateHasChangedCalls, 0);
-		Interlocked.Exchange(ref _stateHasChangedViaInvokeAsync, 0);
-		Interlocked.Exchange(ref _isIntentional, 0);
+		_ = TakeTriggers();
 	}
 
 	private void Fail(TrackingFailure failure, Exception exception)

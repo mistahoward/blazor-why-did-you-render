@@ -57,10 +57,14 @@ interface BrowserEntry {
 	warning: BrowserWarning | null;
 }
 
-/** What one logBatch call receives: what to draw, in order, and a note if any were dropped since the last batch got through. */
+/**
+ * What one logBatch call receives: what to draw, in order, a note if any were dropped since the last batch got
+ * through, and the note to show for one that can't be drawn.
+ */
 interface BrowserBatch {
 	entries: BrowserEntry[];
 	droppedNote: string | null;
+	failureNote: string;
 }
 
 const prefixStyle = "color: #7c3aed; font-weight: bold";
@@ -76,23 +80,46 @@ const verdictStyles: Readonly<Record<RenderVerdict, string>> = {
 /**
  * Draws a batch in the order it happened: each warning as a console.warn, each render as one collapsed console
  * group. Then a note of any the library had to drop (while the browser was unreachable, or because too many
- * arrived at once).
+ * arrived at once). One that can't be drawn is noted in its place, and never stops the rest or fails the call,
+ * which would turn browser output off.
  * @param json A serialized {@link BrowserBatch}.
  */
 export function logBatch(json: string): void {
 	const batch = JSON.parse(json) as BrowserBatch;
 	for (const entry of batch.entries) {
-		if (entry.warning) {
-			warn(entry.warning);
-		}
+		try {
+			if (entry.warning) {
+				warn(entry.warning);
+			}
 
-		if (entry.render) {
-			draw(entry.render);
+			if (entry.render) {
+				draw(entry.render);
+			}
+		} catch (error) {
+			note(`${batch.failureNote} ${describe(error)}`);
 		}
 	}
 
 	if (batch.droppedNote) {
-		console.warn("%c[WhyDidYouRender]%c %s", prefixStyle, resetStyle, batch.droppedNote);
+		note(batch.droppedNote);
+	}
+}
+
+/** What was thrown, as text. Anything can be thrown, and some of it throws again when it's turned into a string. */
+function describe(error: unknown): string {
+	try {
+		return String(error);
+	} catch {
+		return `[${typeof error}]`;
+	}
+}
+
+/** Draws a note about the output itself. */
+function note(text: string): void {
+	try {
+		console.warn("%c[WhyDidYouRender]%c %s", prefixStyle, resetStyle, text);
+	} catch {
+		// The page replaced console.warn with something that throws, so there's nowhere left to say it.
 	}
 }
 

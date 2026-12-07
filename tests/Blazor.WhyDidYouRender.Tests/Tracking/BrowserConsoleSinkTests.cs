@@ -154,6 +154,7 @@ public class BrowserConsoleSinkTests
 			"3 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.",
 			Assert.Single(batches, b => b.DroppedNote is not null).DroppedNote
 		);
+		Assert.All(batches, b => Assert.Equal("A render or warning couldn't be shown in full:", b.FailureNote));
 	}
 
 	[Fact]

@@ -60,8 +60,10 @@ public sealed class ConsoleEntry
 }
 
 /// <summary>A render's console group: its title and what was logged inside it, in order, as the console shows them.</summary>
-public sealed record ConsoleGroup(string Title, IReadOnlyList<ShownConsoleMessage> Body)
+public sealed record ConsoleGroup(ShownConsoleMessage Start, IReadOnlyList<ShownConsoleMessage> Body)
 {
+	public string Title => Start.Text;
+
 	public IEnumerable<string> Types => Body.Select(m => m.Type);
 
 	/// <summary>The rows of the group's table of changes, as (kind, name, before, after, note).</summary>

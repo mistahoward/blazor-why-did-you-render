@@ -247,6 +247,35 @@ jobs:
       - name: Test
         run: dotnet test tests/Blazor.WhyDidYouRender.PackageTests -c Release
 
+  # Publishes a small app trimmed and with Native AOT, against the packed library, and checks the verdicts it gives.
+  publish-modes:
+    name: Trimmed and Native AOT apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      PUBLISH_TEST_FRAMEWORKS: ${{ github.event_name == 'schedule' && 'net8.0 net9.0 net10.0' || 'net10.0' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          global-json-file: global.json
+
+      # Native AOT needs clang, which the runner has. On .NET 8 it also needs this, which the runner may not have.
+      - name: Install zlib for .NET 8
+        if: contains(env.PUBLISH_TEST_FRAMEWORKS, 'net8.0')
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.PublishTests -c Release
+
   # Each pull request adds its changelog lines as a changelog.d/ fragment instead of editing CHANGELOG.md, so
   # pull requests running side by side never conflict there. See changelog.d/README.md.
   changelog:
@@ -277,7 +306,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme, changelog]
+    needs: [build-test, e2e, e2e-published, readme, publish-modes, changelog]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

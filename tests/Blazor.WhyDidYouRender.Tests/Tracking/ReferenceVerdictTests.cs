@@ -135,6 +135,24 @@ public class ReferenceVerdictTests
 		Assert.Equal(unchanged, Pass<IJSObjectReference>(module, module));
 	}
 
+	[Fact]
+	public void An_in_process_JavaScript_object_passed_again_cannot_be_compared_even_inside_another_value()
+	{
+		var chart = new Chart(new FakeModule());
+		Assert.Equal((ParameterChangeKind.CannotCompare, RenderVerdict.Undetermined), Pass(chart.Module, chart.Module));
+		Assert.Equal((ParameterChangeKind.CannotCompare, RenderVerdict.Undetermined), Pass(chart, chart));
+		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(typeof(List<IJSInProcessObjectReference>)));
+	}
+
+	[Fact]
+	public void A_DotNetObjectReference_parameter_of_the_components_own_type_is_never_avoidable()
+	{
+		using var page = new Page<TreeNode>();
+		page.Component.Parent = DotNetObjectReference.Create(page.Component);
+		page.Refresh();
+		AssertCannotSee(nameof(TreeNode.Parent), page.Refresh());
+	}
+
 	private static void AssertNeverAvoidable<T>(T reference)
 		where T : class
 	{
@@ -236,6 +254,14 @@ public class ReferenceVerdictTests
 	private sealed class CalledFromJavaScript : Refreshable
 	{
 		public DotNetObjectReference<CalledFromJavaScript>? Self { get; set; }
+	}
+
+	private sealed record Chart(IJSInProcessObjectReference Module);
+
+	private sealed class TreeNode : Refreshable
+	{
+		[Parameter]
+		public DotNetObjectReference<TreeNode>? Parent { get; set; }
 	}
 
 	private sealed class Holder<T> : Refreshable

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -41,6 +42,11 @@ internal enum ComparisonMode
 internal sealed record CollectionSnapshot(object?[] Items, int Count)
 {
 	public bool IsTruncated => Count > Items.Length;
+
+	/// <summary>Whether the collection can hold more than its items, like a page's total count, which this has no copy of.</summary>
+	public bool HasOtherState { get; init; }
+
+	public bool ShowsEveryChange => !IsTruncated && !HasOtherState;
 }
 
 /// <summary>
@@ -64,6 +70,7 @@ internal static class ValueComparer
 		public readonly ConditionalWeakTable<Type, Func<object, object, bool>> ValueEquality = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> FieldsToCompare = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> CountReader = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> WrappedCollections = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<bool>> IsImmutable = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<bool>> CopyShowsEveryChange = new();
 	}
@@ -172,8 +179,9 @@ internal static class ValueComparer
 	/// Whether a copy of a collection of this type shows every change to it: <see cref="Capture"/> copies it (it's
 	/// materialized, not a lazy sequence) and its elements can't change in place. The copy holds the elements
 	/// themselves, so a mutable element changed in place looks the same, and so does an element type it can't
-	/// know, as in a non-generic collection. A type that's no sequence at all isn't copied but compared by value, so
-	/// it only has to be immutable.
+	/// know, as in a non-generic collection. The object at hand can be of a type that holds more than its items, and
+	/// then its copy says so (<see cref="CollectionSnapshot.HasOtherState"/>). A type that's no sequence at all isn't
+	/// copied but compared by value, so it only has to be immutable.
 	/// </summary>
 	public static bool CollectionCopyShowsEveryChange(Type collectionType) =>
 		_caches.CopyShowsEveryChange.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
@@ -211,6 +219,7 @@ internal static class ValueComparer
 		if (readCount is null)
 			return value;
 
+		var hasOtherState = HasStateBesidesItsItems(value!);
 		var items = new List<object?>();
 		foreach (var item in (IEnumerable)value!)
 		{
@@ -218,11 +227,53 @@ internal static class ValueComparer
 			// that stopped here is truncated whatever that count says, since a wrong one mustn't pass it off as whole.
 			var isPastTheCap = items.Count == MaxCollectionItems;
 			if (isPastTheCap)
-				return new CollectionSnapshot([.. items], Math.Max(readCount(value!), MaxCollectionItems + 1));
+				return new CollectionSnapshot([.. items], Math.Max(readCount(value!), MaxCollectionItems + 1))
+				{
+					HasOtherState = hasOtherState,
+				};
 			items.Add(item);
 		}
 
-		return new CollectionSnapshot([.. items], items.Count);
+		return new CollectionSnapshot([.. items], items.Count) { HasOtherState = hasOtherState };
+	}
+
+	/// <summary>
+	/// Whether a collection can hold something its items don't show: any field that isn't declared by a plain collection,
+	/// which has a comparer or spare capacity at most. One that derives from a wrapper such as <c>Collection&lt;T&gt;</c> without
+	/// adding a field can still hand on what the collection it wraps holds.
+	/// </summary>
+	private static bool HasStateBesidesItsItems(object collection)
+	{
+		var wrapped = _caches.WrappedCollections.GetValue(collection.GetType(), static t => new(FindWrappedCollections(t))).Value;
+		return wrapped is null || Array.Exists(wrapped, field => field.GetValue(collection) is { } inner && HasStateBesidesItsItems(inner));
+	}
+
+	/// <summary>The fields a class of the app's can reach a wrapped collection through, or null if the type has fields of its own.</summary>
+	private static FieldInfo[]? FindWrappedCollections(Type type)
+	{
+		if (type.IsArray || IsPlainCollection(type))
+			return [];
+
+		var fields = InstanceFields(type).ToList();
+		return fields.TrueForAll(field => IsPlainCollection(field.DeclaringType!))
+			? [.. fields.Where(field => field.FieldType.IsInterface && IsSequence(field.FieldType))]
+			: null;
+	}
+
+	/// <summary>
+	/// A collection from <c>System.Collections</c> or a namespace under it, or a list the compiler makes for a
+	/// <c>[1, 2]</c> assigned to a read-only interface. A <see cref="BlockingCollection{T}"/> isn't plain: it also says
+	/// whether adding to it is completed.
+	/// </summary>
+	private static bool IsPlainCollection(Type type)
+	{
+		if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(BlockingCollection<>))
+			return false;
+
+		var isFromDotNet =
+			type.Namespace?.StartsWith("System.Collections", StringComparison.Ordinal) == true
+			&& type.Assembly.GetName().Name?.StartsWith("System.", StringComparison.Ordinal) == true;
+		return isFromDotNet || type.Name.StartsWith("<>z__ReadOnly", StringComparison.Ordinal);
 	}
 
 	/// <summary>Whether two captured values are the same for the purposes of deciding whether a render was needed.</summary>

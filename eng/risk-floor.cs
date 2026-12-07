@@ -6,9 +6,9 @@
 //   dotnet run eng/risk-floor.cs -- <base-ref> [--high]
 //
 // Compares the commits since the branch left <base-ref> and prints T1, T2 or T3 on stdout, with the reasons on stderr.
-//   T3: public API files, *.Obsolete.cs, src/**/Configuration/**, any .csproj or Directory.*.props, global.json,
-//       nuget.config, dotnet-tools.json, .github/**, BrowserConsoleContractTests.cs, docs/output.md, or a diff to
-//       tests/**/*.cs that deletes Assert lines or adds Skip.
+//   T3: public API files, *.Obsolete.cs, src/**/Configuration/**, any .csproj, Directory.*.props or Directory.*.targets,
+//       global.json, nuget.config, dotnet-tools.json, .editorconfig, BannedSymbols.txt, .github/**, .claude/**, eng/**,
+//       BrowserConsoleContractTests.cs, docs/output.md, or a diff to tests/**/*.cs that deletes Assert lines or adds Skip.
 //   T2: any other C#, Razor or TypeScript file under src/.
 //   T1: everything else.
 // --high forces T3, for findings rated high.
@@ -78,9 +78,11 @@ static bool IsT3Path(string path)
 		|| name.EndsWith(".Obsolete.cs", StringComparison.Ordinal)
 		|| (path.StartsWith("src/", StringComparison.Ordinal) && path.Contains("/Configuration/"))
 		|| name.EndsWith(".csproj", StringComparison.Ordinal)
-		|| Regex.IsMatch(name, @"^Directory\..*\.props$")
-		|| name is "global.json" or "nuget.config" or "dotnet-tools.json"
+		|| Regex.IsMatch(name, @"^Directory\..*\.(props|targets)$")
+		|| name is "global.json" or "nuget.config" or "dotnet-tools.json" or ".editorconfig" or "BannedSymbols.txt"
 		|| path.StartsWith(".github/", StringComparison.Ordinal)
+		|| path.StartsWith(".claude/", StringComparison.Ordinal)
+		|| path.StartsWith("eng/", StringComparison.Ordinal)
 		|| name == "BrowserConsoleContractTests.cs"
 		|| path == "docs/output.md";
 }

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <UseCurrentRuntimeIdentifier>true</UseCurrentRuntimeIdentifier>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!--
+      Blazor's own assembly has trim warnings (IL2104), so they can't be errors here. That lets the library's own
+      through too. It still has some, and nothing in this app notices them: they go when it's marked trimmable.
+    -->
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
+  </ItemGroup>
+</Project>

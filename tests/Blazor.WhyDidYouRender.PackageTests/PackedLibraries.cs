@@ -13,8 +13,10 @@ public sealed class PackedLibraries : IAsyncLifetime
 
 	public string Root { get; } = RepositoryRoot();
 
-	/// <summary>A version of its own, so NuGet's cache can never hand back an older build.</summary>
-	public string Version { get; } = $"0.0.0-readme.{DateTime.UtcNow:yyyyMMddHHmmss}";
+	public string Work => _work;
+
+	/// <summary>A version of this run's own, so NuGet's cache never hands back another build, or loses this one to another run.</summary>
+	public string Version { get; } = $"0.0.0-readme.{DateTime.UtcNow:yyyyMMddHHmmss}.{Environment.ProcessId}";
 
 	public async Task InitializeAsync()
 	{
@@ -22,6 +24,7 @@ public sealed class PackedLibraries : IAsyncLifetime
 		File.Copy(Path.Combine(Root, "global.json"), Path.Combine(_work, "global.json"));
 		var feed = Path.Combine(_work, "feed");
 		await File.WriteAllTextAsync(Path.Combine(_work, "nuget.config"), NuGetConfig(feed));
+		using var packing = await WaitToPackAsync();
 		foreach (var id in new[] { Core, Aspire })
 			await DotnetAsync(
 				Root,
@@ -35,6 +38,23 @@ public sealed class PackedLibraries : IAsyncLifetime
 			);
 		Assert.Contains("staticwebassets/whydidyourender.js", PackageEntries(feed, Core));
 		Assert.All([Core, Aspire], id => Assert.Contains("README.md", PackageEntries(feed, id)));
+	}
+
+	/// <summary>PackageTests and PublishTests pack the same projects, and `dotnet test` on the solution runs both at once.</summary>
+	private async Task<IDisposable> WaitToPackAsync()
+	{
+		var obj = Directory.CreateDirectory(Path.Combine(Root, "src", Core, "obj")).FullName;
+		// Longer than the other run's two packs can take. After that, the exception says what's really wrong.
+		var deadline = DateTime.UtcNow.AddMinutes(11);
+		while (true)
+			try
+			{
+				return new FileStream(Path.Combine(obj, "packing.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+			}
+			catch (IOException) when (DateTime.UtcNow < deadline)
+			{
+				await Task.Delay(500);
+			}
 	}
 
 	public Task DisposeAsync()
@@ -119,6 +139,10 @@ public sealed class PackedLibraries : IAsyncLifetime
 			    <add key="local" value="{feed}" />
 			    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
 			  </packageSources>
+			  <packageSourceMapping>
+			    <packageSource key="local"><package pattern="Blazor.WhyDidYouRender*" /></packageSource>
+			    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+			  </packageSourceMapping>
 			</configuration>
 			""";
 

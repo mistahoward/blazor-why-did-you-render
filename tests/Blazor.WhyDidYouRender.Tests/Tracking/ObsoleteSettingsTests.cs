@@ -237,6 +237,24 @@ public class ObsoleteSettingsTests
 	}
 
 	[Fact]
+	public void GetConfigurationSummary_keeps_the_3x_names_for_the_3x_code_that_reads_it()
+	{
+		var summary = new WhyDidYouRenderConfig { AutoTrackFields = false, DetectAvoidableRenders = false }.GetConfigurationSummary();
+
+		Assert.Equal(false, summary["AutoTrackSimpleTypes"]);
+		Assert.Equal(false, summary["DetectUnnecessaryRerenders"]);
+	}
+
+	[Fact]
+	public void The_warning_names_only_the_old_names_that_change_something()
+	{
+		var warning = Assert.Single(Bind("""{ "AutoTrackSimpleTypes": true, "MaxParameterChangesToLog": 3 }""").Warnings);
+
+		Assert.Contains("MaxParameterChangesToLog (now MaxChangesListed)", warning);
+		Assert.DoesNotContain("AutoTrackSimpleTypes", warning);
+	}
+
+	[Fact]
 	public void AdaptForEnvironment_changes_nothing()
 	{
 		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.Both };

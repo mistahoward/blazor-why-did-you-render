@@ -18,7 +18,10 @@
 <h2>How to read a report</h2>
 <ul>
 	<li><strong>first render</strong>: the baseline later renders are compared with.</li>
-	<li><strong>necessary</strong>: a parameter or a field the component shows changed.</li>
+	<li>
+		<strong>necessary</strong>: a parameter or a field the component shows changed, or the component asked for the
+		render with <code>StateHasChangedIntentionally()</code>.
+	</li>
 	<li><strong>avoidable</strong>: nothing it tracks changed, and it could see everything that could have.</li>
 	<li><strong>can't tell</strong>: it can't see inside something that might have changed, so it won't guess.</li>
 </ul>

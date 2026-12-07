@@ -28,6 +28,11 @@ look at the console.
   `StateHasChangedIntentionally()`.
 - **StateHasChanged from another thread ([#6](https://github.com/mistahoward/blazor-why-did-you-render/issues/6)):** the
   warning, and the fix.
+- **Several StateHasChanged calls, one render:** how Blazor folds the calls in one event handler into one render.
+- **Frequent renders:** a stopwatch that renders often enough to be flagged.
+- **Two-way binding:** a text box that sets its own parameter before it tells its parent.
+- **An injected service:** why it makes a render "can't tell", and when `[Inject, IgnoreState]` is the way out.
+- **A component with its own base class:** one that can't inherit `TrackedComponentBase` and hosts its own tracker.
 
 ## The MAUI sample
 

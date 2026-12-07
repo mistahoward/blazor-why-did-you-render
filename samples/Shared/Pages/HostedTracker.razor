@@ -1,0 +1,26 @@
+@page "/hosted-tracker"
+@inherits TrackedComponentBase
+
+<PageTitle>A component with its own base class</PageTitle>
+
+<h1>A component with its own base class</h1>
+
+<OrderGrid />
+
+<div class="explain">
+	<p>
+		<code>OrderGrid</code> has to inherit a component library's base class, so it can't inherit
+		<code>TrackedComponentBase</code>. It hosts a <code>ComponentRenderTracker</code> itself instead.
+	</p>
+	<ul>
+		<li><strong>Next page</strong>, the first time: <em>necessary</em>, <em>_page changed</em>.</li>
+		<li>
+			<strong>Next page</strong> again, on the last page: <em>can't tell</em>. Nothing changed, and a hosted tracker
+			can't see event handlers, so it doesn't know what asked for the render.
+		</li>
+		<li>
+			<strong>Refresh</strong> calls <code>BeforeStateHasChanged()</code> on the tracker right before
+			<code>StateHasChanged()</code>, so the tracker knows: <em>avoidable</em>, asked for by <em>StateHasChanged</em>.
+		</li>
+	</ul>
+</div>

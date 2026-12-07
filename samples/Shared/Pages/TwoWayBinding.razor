@@ -1,0 +1,28 @@
+@page "/two-way-binding"
+@inherits TrackedComponentBase
+
+<PageTitle>Two-way binding</PageTitle>
+
+<h1>Two-way binding</h1>
+
+<NameBox @bind-Value="_name" />
+<p>Hello, <strong>@_name</strong>!</p>
+
+<div class="explain">
+	<p>
+		Type a letter. <code>NameBox</code> sets its own <code>Value</code> parameter, then calls
+		<code>ValueChanged</code>, so this page renders and passes the same value right back.
+	</p>
+	<ul>
+		<li><strong>TwoWayBinding</strong>, this page: <em>necessary</em>, <em>_name changed</em>.</li>
+		<li>
+			<strong>NameBox</strong>: <em>necessary</em>, <em>Value changed</em>, asked for by
+			<em>parameters set (2), event: @@bind</em>. The page passed nothing new, but the box shows something new since
+			its last render, so the table marks <code>Value</code> as <em>set by the component</em>.
+		</li>
+	</ul>
+</div>
+
+@code {
+	private string _name = "Ada";
+}

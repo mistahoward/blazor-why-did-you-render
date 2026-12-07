@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly on main, so a new Blazor, SDK patch or Chromium that breaks something shows up without a pull request.
+  schedule:
+    - cron: "0 5 * * 1"
   # publish.yml calls this workflow, so a release is built, tested and packed exactly like a PR.
   workflow_call:
     inputs:
@@ -16,8 +19,12 @@ on:
         type: string
         default: ""
 
+# Called from publish.yml, github.workflow and github.ref are the caller's, so a dry run and a real retry from
+# one branch would share a group and one could cancel the other's CI. publish.yml always passes a ref and
+# queues its own runs, so a call gets a group of its own run. The weekly run gets its own group too, so it and a
+# push to main never replace each other's pending run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.ref && github.run_id || github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -33,12 +40,12 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: true
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
       # The SDK comes from global.json; the 8.0 and 9.0 SDKs bring the runtimes the tests need.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -48,7 +55,7 @@ jobs:
       - name: Restore
         run: |
           dotnet tool restore
-          dotnet restore BlazorRenderTracker.sln
+          dotnet restore Blazor.WhyDidYouRender.sln
 
       - name: Check formatting
         run: dotnet csharpier check .
@@ -57,7 +64,7 @@ jobs:
         run: |
           args=()
           if [ -n "$VERSION" ]; then args+=("-p:Version=$VERSION"); fi
-          dotnet build BlazorRenderTracker.sln -c Release --no-restore "${args[@]}"
+          dotnet build Blazor.WhyDidYouRender.sln -c Release --no-restore "${args[@]}"
 
       - name: Test (net8.0, net9.0, net10.0)
         run: dotnet test tests/Blazor.WhyDidYouRender.Tests/Blazor.WhyDidYouRender.Tests.csproj -c Release --no-build
@@ -69,17 +76,36 @@ jobs:
           dotnet pack src/Blazor.WhyDidYouRender/Blazor.WhyDidYouRender.csproj -c Release --no-build -o nupkgs "${args[@]}"
           dotnet pack src/Blazor.WhyDidYouRender.Aspire/Blazor.WhyDidYouRender.Aspire.csproj -c Release --no-build -o nupkgs "${args[@]}"
 
-      # Anything else in nupkgs would be published to nuget.org by publish.yml, permanently.
-      - name: Check that exactly the two library packages were packed
+      # publish.yml pushes these exact files. Anything else in nupkgs would go to nuget.org permanently, and a
+      # package missing a file (the browser script, say) would go out broken.
+      - name: Check the two library packages and their contents
         run: |
+          set -euo pipefail
+          version="${VERSION:-$(dotnet msbuild src/Blazor.WhyDidYouRender/Blazor.WhyDidYouRender.csproj -getProperty:Version)}"
           ls -1 nupkgs
-          count=$(find nupkgs -name '*.nupkg' | wc -l)
-          if [ "$count" -ne 2 ]; then
-            echo "::error::Expected 2 .nupkg files (Blazor.WhyDidYouRender and Blazor.WhyDidYouRender.Aspire), found $count."
+          expected="$(printf '%s\n' "Blazor.WhyDidYouRender.$version.nupkg" "Blazor.WhyDidYouRender.Aspire.$version.nupkg" | sort)"
+          actual="$(find nupkgs -name '*.nupkg' -printf '%f\n' | sort)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Expected exactly ${expected//$'\n'/ } in nupkgs, found ${actual//$'\n'/ }."
             exit 1
           fi
+          missing=0
+          for id in Blazor.WhyDidYouRender Blazor.WhyDidYouRender.Aspire; do
+            pkg="nupkgs/$id.$version.nupkg"
+            required=(README.md)
+            for tfm in net8.0 net9.0 net10.0; do required+=("lib/$tfm/$id.dll" "lib/$tfm/$id.xml"); done
+            if [ "$id" = Blazor.WhyDidYouRender ]; then required+=(staticwebassets/whydidyourender.js); fi
+            files="$(unzip -Z1 "$pkg")"
+            for file in "${required[@]}"; do
+              if ! grep -qxF "$file" <<< "$files"; then
+                echo "::error::$(basename "$pkg") is missing $file."
+                missing=1
+              fi
+            done
+          done
+          exit "$missing"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: nupkgs/
@@ -94,11 +120,11 @@ jobs:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -114,7 +140,7 @@ jobs:
         run: dotnet test tests/Blazor.WhyDidYouRender.E2E -c Release --no-build
 
       # Failing tests save a Playwright trace. Open it at https://trace.playwright.dev.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-traces
@@ -133,11 +159,11 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: true
       E2E_APP_URL: http://127.0.0.1:5280
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -154,7 +180,7 @@ jobs:
         working-directory: e2e-app
         run: |
           nohup dotnet Blazor.WhyDidYouRender.E2E.App.dll --urls "$E2E_APP_URL" > ../e2e-app.log 2>&1 &
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -sf "$E2E_APP_URL/e2e/static/counter" > /dev/null; then exit 0; fi
             sleep 1
           done
@@ -165,16 +191,28 @@ jobs:
       - name: Test
         run: dotnet test tests/Blazor.WhyDidYouRender.E2E -c Release --no-build
 
-      # What AssertNoErrorsAsync checks in the in-process run. Render lines (Blazor.WhyDidYouRender.Renders) are left
-      # out, because an avoidable render logs as a warning on purpose.
+      # What AssertNoErrorsAsync checks in the in-process run: Warning or above in any category starting
+      # Blazor.WhyDidYouRender except Blazor.WhyDidYouRender.Renders, because an avoidable render logs as a warning
+      # on purpose. Render lines must be there, or the log is empty or someone else's and the check proves nothing.
       - name: Check the app logged no library problems
         run: |
-          if grep -E -A2 '^(warn|fail|crit): Blazor\.WhyDidYouRender\[' e2e-app.log; then
+          if ! grep -qE '^[a-z]+: Blazor\.WhyDidYouRender\.Renders\[' e2e-app.log; then
+            echo "::error::e2e-app.log has no Blazor.WhyDidYouRender.Renders entries, so it can't show library problems either."
+            exit 1
+          fi
+          # Prints each problem and the two lines after it. awk exits 0 on a clean log and 3 if it found a problem.
+          # Any other code means awk itself failed (1 for a bad program, 2 for an unreadable file), which fails too.
+          status=0
+          awk '/^(warn|fail|crit): Blazor\.WhyDidYouRender[A-Za-z0-9_.]*\[/ && !/^[a-z]+: Blazor\.WhyDidYouRender\.Renders\[/ { n = 3; found = 1 } n-- > 0 { print } END { exit found ? 3 : 0 }' e2e-app.log || status=$?
+          if [ "$status" -eq 3 ]; then
             echo "::error::The published app logged warnings from WhyDidYouRender itself (above)."
+            exit 1
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Couldn't check e2e-app.log for library problems: awk exited $status."
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-traces-published
@@ -194,11 +232,11 @@ jobs:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -216,12 +254,12 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
       # The whole history, so the check can find where the branch left its base.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         if: github.event_name == 'pull_request'
         with:
           global-json-file: global.json

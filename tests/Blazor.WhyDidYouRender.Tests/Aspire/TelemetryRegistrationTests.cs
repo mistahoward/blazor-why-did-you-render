@@ -67,7 +67,7 @@ public class TelemetryRegistrationTests
 		Assert.True(host.Services.GetRequiredService<WhyDidYouRenderOptionsHolder>().Current.WritesTelemetryMetrics);
 	}
 
-#pragma warning disable CS0618 // Checks that 3.x's AddWhyDidYouRenderAspire still behaves as documented until 5.0.
+#pragma warning disable WDYR001 // Checks that 3.x's AddWhyDidYouRenderAspire still behaves as documented until 5.0.
 	[Fact]
 	public void The_3x_entry_point_still_turns_on_OpenTelemetry_with_a_span_for_every_render()
 	{
@@ -81,5 +81,5 @@ public class TelemetryRegistrationTests
 		Assert.Equal(TelemetrySpans.All, options.TelemetrySpans);
 		Assert.Equal(TrackingVerbosity.Verbose, options.Verbosity);
 	}
-#pragma warning restore CS0618
+#pragma warning restore WDYR001
 }

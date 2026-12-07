@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 
@@ -14,16 +15,33 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	protected const string WhyDidYouRenderRenderCategory = "Blazor.WhyDidYouRender.Renders";
 
+	/// <summary>What the library's script starts every console message with.</summary>
+	protected const string ConsolePrefix = "[WhyDidYouRender]";
+
+	/// <summary>Every interactive render mode, for tests that run in each. See <see cref="ExpectedRenderer"/>.</summary>
+	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto", "auto-cached"];
+
+	/// <summary>
+	/// How WebAssembly's console logger writes an entry at Warning or above, such as
+	/// "warn: Blazor.WhyDidYouRender[1202]" and the message on the next line.
+	/// </summary>
+	private static readonly Regex WebAssemblyLogLine = new(@"^(warn|fail|crit): (?<category>[^\s\[]+)\[\d+\]\s.*", RegexOptions.Singleline);
+
 	private readonly ConcurrentQueue<string> _pageErrors = new();
 	private readonly ConcurrentQueue<ConsoleEntry> _consoleMessages = new();
+	private readonly ConcurrentQueue<ConsoleEntry> _warmUpConsoleMessages = new();
+	private readonly List<IPage> _pages = [];
 
-	private IBrowserContext _context = default!;
+	private IBrowserContext? _context;
+	private bool _isTracing;
 
 	protected E2EAppFixture App { get; } = app;
 
 	protected IPage Page { get; private set; } = default!;
 
 	protected IReadOnlyCollection<ConsoleEntry> ConsoleMessages => _consoleMessages;
+
+	private IEnumerable<ConsoleEntry> AllConsoleMessages => _consoleMessages.Concat(_warmUpConsoleMessages);
 
 	public async ValueTask InitializeAsync()
 	{
@@ -32,17 +50,32 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 		_context = await App.Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
 		_context.SetDefaultTimeout(15_000);
 		await _context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
+		_isTracing = true;
 
-		Page = await _context.NewPageAsync();
-		Page.PageError += (_, error) => _pageErrors.Enqueue(error);
-		Page.Console += (_, message) => _consoleMessages.Enqueue(ConsoleEntry.From(message));
+		Page = await OpenWatchedPageAsync(_consoleMessages);
+	}
+
+	/// <summary>A new tab whose errors and console AssertNoErrorsAsync checks, with its console kept in <paramref name="console"/>.</summary>
+	private async Task<IPage> OpenWatchedPageAsync(ConcurrentQueue<ConsoleEntry> console)
+	{
+		var page = await _context!.NewPageAsync();
+		page.PageError += (_, error) => _pageErrors.Enqueue(error);
+		page.Console += (_, message) => console.Enqueue(ConsoleEntry.From(message));
+		_pages.Add(page);
+		return page;
 	}
 
 	public async ValueTask DisposeAsync()
 	{
-		// xUnit sets the test's result once the test method has finished, before this runs.
-		var hasFailed = TestContext.Current.TestState?.Result is TestResult.Failed;
-		await _context.Tracing.StopAsync(new() { Path = hasFailed ? TracePath() : null });
+		// When InitializeAsync failed part way, undo only what it got to, so its own exception is the one reported.
+		if (_context is null)
+			return;
+		if (_isTracing)
+		{
+			// xUnit sets the test's result once the test method has finished, before this runs.
+			var hasFailed = TestContext.Current.TestState?.Result is TestResult.Failed;
+			await _context.Tracing.StopAsync(new() { Path = hasFailed ? TracePath() : null });
+		}
 		await _context.DisposeAsync();
 	}
 
@@ -52,39 +85,71 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	/// </summary>
 	protected async Task<ILocator> OpenScenarioAsync(string mode, string scenario)
 	{
-		await Page.GotoAsync($"/e2e/{mode}/{scenario}");
+		var isAutoCached = mode == "auto-cached";
+		if (isAutoCached)
+			await CacheWebAssemblyAsync();
+		await Page.GotoAsync($"/e2e/{(isAutoCached ? "auto" : mode)}/{scenario}");
 		var isStatic = mode == "static";
 		var frame = Page.Locator($"[data-scenario='{scenario}'][data-interactive='{(isStatic ? "false" : "true")}']");
 		await Assertions.Expect(frame).ToBeVisibleAsync();
 
-		var renderer = await frame.GetAttributeAsync("data-renderer");
-		Assert.Contains(renderer, ExpectedRenderers(mode));
+		Assert.Equal(ExpectedRenderer(mode), await frame.GetAttributeAsync("data-renderer"));
 		return frame;
 	}
 
-	/// <summary>Auto starts on Server and moves to WebAssembly once the runtime is cached, so it can be either.</summary>
-	private static string[] ExpectedRenderers(string mode) =>
+	/// <summary>
+	/// blazor.web.js gives Auto to WebAssembly only when localStorage says the runtime is already cached (its
+	/// blazor-resource-hash entry), so "auto" on a fresh context is always Server, and "auto-cached" is Auto after
+	/// a WebAssembly page has loaded in the same context.
+	/// </summary>
+	private static string ExpectedRenderer(string mode) =>
 		mode switch
 		{
-			"static" => ["Static"],
-			"server" => ["Server"],
-			"wasm" => ["WebAssembly"],
-			"auto" => ["Server", "WebAssembly"],
-			_ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Use static, server, wasm or auto."),
+			"static" => "Static",
+			"server" => "Server",
+			"wasm" => "WebAssembly",
+			"auto" => "Server",
+			"auto-cached" => "WebAssembly",
+			_ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Use static, server, wasm, auto or auto-cached."),
 		};
 
 	/// <summary>
-	/// Every test ends here: no uncaught page errors, no console errors, Blazor's error UI never shown,
-	/// and nothing at Warning or above from the library in the server log, when the log can be read.
+	/// Loads a WebAssembly scenario in another tab of this test's context, which caches the runtime and records
+	/// its hash in localStorage. Its console is kept apart from <see cref="ConsoleMessages"/>, so its renders don't
+	/// count as the test's, and it stays open so AssertNoErrorsAsync checks it like the test's own page.
+	/// </summary>
+	private async Task CacheWebAssemblyAsync()
+	{
+		var page = await OpenWatchedPageAsync(_warmUpConsoleMessages);
+		await page.GotoAsync("/e2e/wasm/counter");
+		await Assertions.Expect(page.Locator("[data-scenario='counter'][data-interactive='true']")).ToBeVisibleAsync();
+	}
+
+	/// <summary>
+	/// Every test ends here: in every tab the test opened, no uncaught page errors, no console errors, Blazor's
+	/// error UI never shown, and nothing at Warning or above from the library in WebAssembly's console log or, when
+	/// the log can be read, in the server log.
 	/// </summary>
 	protected async Task AssertNoErrorsAsync()
 	{
-		await Assertions.Expect(Page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+		foreach (var page in _pages)
+			await Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
 		Assert.Empty(_pageErrors);
 
 		// Materialized so a failure prints what went wrong, not just that something did.
-		var consoleErrors = _consoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
+		var consoleErrors = AllConsoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
 		Assert.Empty(consoleErrors);
+
+		var consoleLibraryProblems = AllConsoleMessages
+			.Select(m => WebAssemblyLogLine.Match(m.Text))
+			.Where(match => match.Success && IsLibraryProblem(match.Groups["category"].Value))
+			.Select(match => match.Value)
+			.ToList();
+		// Assert.Fail rather than Assert.Empty, which cuts each entry short and would hide the message.
+		if (consoleLibraryProblems.Count > 0)
+			Assert.Fail(
+				$"The library logged problems in the browser console:{Environment.NewLine}{string.Join(Environment.NewLine, consoleLibraryProblems)}"
+			);
 
 		if (!App.CanReadServerLogs)
 			return;
@@ -112,19 +177,35 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 
 	protected static async Task<ConsoleGroup> WaitForGroupAsync(IEnumerable<ConsoleEntry> messages, string title)
 	{
+		List<ShownConsoleMessage> shown = [];
+		ConsoleGroup? group = null;
+		await WaitUntilAsync(
+			async () =>
+			{
+				shown = await ShowAsync(messages);
+				var start = shown.FindIndex(m => IsGroup(m, title));
+				var end = start < 0 ? -1 : shown.FindIndex(start, m => m.Type == "endGroup");
+				group = end >= 0 ? new(shown[start].Text, shown[(start + 1)..end]) : null;
+				return group is not null;
+			},
+			() =>
+				$"No complete console group \"{title}\". Saw:{Environment.NewLine}"
+				+ string.Join(Environment.NewLine, shown.Select(m => $"{m.Type}: {m.Text}"))
+		);
+		return group!;
+	}
+
+	protected static Task WaitUntilAsync(Func<bool> condition, string waitingFor) =>
+		WaitUntilAsync(() => Task.FromResult(condition()), () => $"Still waiting for {waitingFor}.");
+
+	/// <summary>Checks <paramref name="condition"/> every 100 ms, and fails with <paramref name="failure"/>'s text after 15 seconds.</summary>
+	protected static async Task WaitUntilAsync(Func<Task<bool>> condition, Func<string> failure)
+	{
 		var deadline = DateTime.UtcNow.AddSeconds(15);
-		while (true)
+		while (!await condition())
 		{
-			var shown = await ShowAsync(messages);
-			var start = shown.FindIndex(m => IsGroup(m, title));
-			var end = start < 0 ? -1 : shown.FindIndex(start, m => m.Type == "endGroup");
-			if (end >= 0)
-				return new(shown[start].Text, shown[(start + 1)..end]);
 			if (DateTime.UtcNow > deadline)
-				Assert.Fail(
-					$"No complete console group \"{title}\" after 15 seconds. Saw:{Environment.NewLine}"
-						+ string.Join(Environment.NewLine, shown.Select(m => $"{m.Type}: {m.Text}"))
-				);
+				Assert.Fail($"After 15 seconds: {failure()}");
 			await Task.Delay(100, TestContext.Current.CancellationToken);
 		}
 	}
@@ -143,7 +224,11 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	}
 
 	private static bool IsGroup(ShownConsoleMessage message, string title) =>
-		message.Type == "startGroupCollapsed" && message.Text.StartsWith($"[WhyDidYouRender] {title} ", StringComparison.Ordinal);
+		message.Type == "startGroupCollapsed" && message.Text.StartsWith($"{ConsolePrefix} {title} ", StringComparison.Ordinal);
+
+	/// <summary>Whether the library's script printed <paramref name="message"/> as a console warning, such as the background-thread one.</summary>
+	protected static bool IsLibraryConsoleWarning(ShownConsoleMessage message) =>
+		message.Type == "warning" && message.Text.StartsWith(ConsolePrefix, StringComparison.Ordinal);
 
 	private static string TracePath()
 	{

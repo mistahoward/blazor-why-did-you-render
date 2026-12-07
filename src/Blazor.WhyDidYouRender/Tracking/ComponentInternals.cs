@@ -7,7 +7,7 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// The four pieces of Blazor's private state the tracker needs. <see cref="UnsafeAccessorAttribute"/>
 /// binds when the JIT first compiles a caller, is safe under trimming, and throws
 /// <see cref="MissingFieldException"/> if a future Blazor version renames a field. Callers catch that
-/// and fall back instead of breaking the component.
+/// and either fall back (a missing handler name, say) or stop tracking that instance, but never break the component.
 /// </summary>
 internal static class ComponentInternals
 {

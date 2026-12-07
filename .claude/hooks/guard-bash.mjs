@@ -38,7 +38,7 @@ const rules = [
 	},
 	{
 		test: (s) => /\bgh\s+pr\s+merge\b/.test(s),
-		reason: "`gh pr merge` merges a pull request. The maintainer reviews and merges every pull request himself.",
+		reason: "Agents never run `gh pr merge`. The maintainer merges held pull requests; the rest go through the app's auto-merge tool after review (see CLAUDE.md, 'Who merges').",
 	},
 	{
 		test: (s) => {

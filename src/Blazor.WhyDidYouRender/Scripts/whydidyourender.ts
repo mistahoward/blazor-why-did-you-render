@@ -35,13 +35,17 @@ interface BrowserRenderMessage {
 	verdictText: string;
 	severity: RenderSeverity;
 	timing: string | null;
+	details: BrowserRenderDetails | null;
+}
+
+/** What's inside a render's group. At Minimal verbosity there's none, and the render is a single line. */
+interface BrowserRenderDetails {
 	headline: string;
 	triggers: BrowserLabeledText | null;
 	changes: BrowserChange[];
 	moreChanges: string | null;
 	tip: BrowserLabeledText | null;
 	footer: string;
-	minimal: boolean;
 }
 
 /** A warning about something a component did, apart from any one render, already worded by .NET. */
@@ -151,21 +155,22 @@ function draw(renderEvent: BrowserRenderMessage): void {
 	// A console group has no level of its own. A browser that filters by level shows a group when something inside it
 	// matches, so one warning inside is enough to keep the whole group.
 	const writeAtSeverity = renderEvent.severity === "Warning" ? console.warn : console.log;
-	if (renderEvent.minimal) {
+	const details = renderEvent.details;
+	if (!details) {
 		writeAtSeverity(...titleArguments);
 		return;
 	}
 
 	console.groupCollapsed(...titleArguments);
 	try {
-		writeAtSeverity("%s", renderEvent.headline);
-		if (renderEvent.triggers) {
-			console.log("%c%s%c %s", detailStyle, renderEvent.triggers.label, resetStyle, renderEvent.triggers.text);
+		writeAtSeverity("%s", details.headline);
+		if (details.triggers) {
+			console.log("%c%s%c %s", detailStyle, details.triggers.label, resetStyle, details.triggers.text);
 		}
 
-		if (renderEvent.changes.length > 0) {
+		if (details.changes.length > 0) {
 			console.table(
-				renderEvent.changes.map((change) => ({
+				details.changes.map((change) => ({
 					kind: change.kind,
 					name: change.name,
 					before: change.previous,
@@ -173,16 +178,16 @@ function draw(renderEvent: BrowserRenderMessage): void {
 					note: change.note ?? "",
 				})),
 			);
-			if (renderEvent.moreChanges) {
-				console.log("%c%s", detailStyle, renderEvent.moreChanges);
+			if (details.moreChanges) {
+				console.log("%c%s", detailStyle, details.moreChanges);
 			}
 		}
 
-		if (renderEvent.tip) {
-			console.info("%c%s%c %s", detailStyle, renderEvent.tip.label, resetStyle, renderEvent.tip.text);
+		if (details.tip) {
+			console.info("%c%s%c %s", detailStyle, details.tip.label, resetStyle, details.tip.text);
 		}
 
-		console.log("%c%s", detailStyle, renderEvent.footer);
+		console.log("%c%s", detailStyle, details.footer);
 	} finally {
 		console.groupEnd();
 	}

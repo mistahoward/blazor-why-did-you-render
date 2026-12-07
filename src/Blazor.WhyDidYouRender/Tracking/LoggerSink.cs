@@ -16,8 +16,7 @@ internal sealed class LoggerSink(ILoggerFactory loggerFactory) : IRenderEventSin
 
 	public void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
 	{
-		var isWorthAttention = renderEvent.Verdict == RenderVerdict.Avoidable || renderEvent.IsFrequent;
-		var level = isWorthAttention ? LogLevel.Warning : LogLevel.Information;
+		var level = RenderEventFormatter.SeverityOf(renderEvent) == RenderSeverity.Warning ? LogLevel.Warning : LogLevel.Information;
 		var logger = Logger();
 		if (!logger.IsEnabled(level))
 			return;
@@ -33,7 +32,15 @@ internal sealed class LoggerSink(ILoggerFactory loggerFactory) : IRenderEventSin
 			return;
 
 		var view = RenderEventFormatter.FormatWarning(warning);
-		LogMessages.StateHasChangedOffRendererThread(logger, warning.ComponentName, view.Advice, session.Id);
+		switch (warning.Kind)
+		{
+			case TrackingWarningKind.StateHasChangedOffRendererThread:
+				LogMessages.StateHasChangedOffRendererThread(logger, view.Component, view.Advice, session.Id);
+				break;
+			default:
+				LogMessages.OtherWarning(logger, view.Component, view.Problem, view.Advice, session.Id);
+				break;
+		}
 	}
 
 	/// <summary>

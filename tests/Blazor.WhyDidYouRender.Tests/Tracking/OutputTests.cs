@@ -517,6 +517,26 @@ public class LoggerSinkTests
 		Assert.Equal((LogLevel.Warning, 2100, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
 		Assert.StartsWith("Ticker called StateHasChanged from a background thread. Blazor only renders", record.Message);
 		Assert.EndsWith("[session abcd1234]", record.Message);
+		Assert.Equal(
+			"{Component} called StateHasChanged from a background thread. {Advice} [session {SessionId}]",
+			record.GetStructuredStateValue("{OriginalFormat}")
+		);
+	}
+
+	[Fact]
+	public void A_kind_of_warning_with_no_log_message_of_its_own_is_not_logged_as_another_kind()
+	{
+		var (sink, logs) = CreateSink();
+		var warning = Warnings.OffRendererThread() with { Kind = (TrackingWarningKind)99 };
+
+		sink.WriteWarning(warning, _session, TestTrackingOptions.Default);
+
+		var view = RenderEventFormatter.FormatWarning(warning);
+		var record = Assert.Single(logs.GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 2199, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
+		Assert.Equal($"{view.Title}. {view.Advice} [session abcd1234]", record.Message);
+		Assert.DoesNotContain("StateHasChanged", record.Message);
+		Assert.Equal("Ticker", record.GetStructuredStateValue("Component"));
 	}
 
 	[Fact]
@@ -605,6 +625,10 @@ public class LoggerSinkTests
 		Assert.Equal("3", record.GetStructuredStateValue("RenderNumber"));
 		Assert.Equal("necessary", record.GetStructuredStateValue("Verdict"));
 		Assert.Equal("abcd1234", record.GetStructuredStateValue("SessionId"));
+		Assert.Equal(
+			"{Component} render #{RenderNumber}: {Verdict}{Details} [session {SessionId}]",
+			record.GetStructuredStateValue("{OriginalFormat}")
+		);
 	}
 
 	[Fact]
@@ -677,6 +701,49 @@ public class RenderTrackingSessionTests
 			renderLogs.GetSnapshot().Select(r => r.GetStructuredStateValue("Details"))
 		);
 		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Id.Id == 1101);
+	}
+
+	[Theory]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Minimal, LogLevel.Information, 0)]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Normal, LogLevel.Information, 0)]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Verbose, LogLevel.Information, 1)]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Verbose, LogLevel.Warning, 0)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Minimal, LogLevel.Information, 0)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Normal, LogLevel.Information, 1)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Verbose, LogLevel.Information, 2)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Verbose, LogLevel.Warning, 1)]
+	public async Task A_values_own_ToString_runs_once_for_each_output_that_shows_the_value(
+		TrackingOutput output,
+		TrackingVerbosity verbosity,
+		LogLevel minimumLevel,
+		int expectedCalls
+	)
+	{
+		var services = new ServiceCollection();
+		services.AddLogging(builder => builder.SetMinimumLevel(minimumLevel).AddProvider(new FakeLoggerProvider()));
+		services.AddWhyDidYouRender(config =>
+		{
+			config.Output = output;
+			config.Verbosity = verbosity;
+			config.MaxChangesListed = 1;
+		});
+		await using var provider = services.BuildServiceProvider();
+		await using var scope = provider.CreateAsyncScope();
+		var listed = new CountingFormattable();
+		var pastTheLimit = new CountingFormattable();
+
+		scope
+			.ServiceProvider.GetRequiredService<RenderTrackingSession>()
+			.Publish(Renders.Create(stateChanges: [new("_listed", null, listed), new("_pastTheLimit", null, pastTheLimit)]));
+
+		Assert.Equal((expectedCalls, 0), (listed.Calls, pastTheLimit.Calls));
+	}
+
+	private sealed class CountingFormattable : IFormattable
+	{
+		public int Calls { get; private set; }
+
+		public string ToString(string? format, IFormatProvider? formatProvider) => $"call {++Calls}";
 	}
 
 	[Fact]

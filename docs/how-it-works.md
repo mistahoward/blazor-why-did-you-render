@@ -15,8 +15,8 @@ of components and nothing to clean up. Each user's renders go to that user's ses
 request, WebAssembly app or MAUI WebView.
 
 Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name), and
-otherwise stops tracking that one component.
+type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name, a warning
+it couldn't send), and otherwise stops tracking that one component instance.
 
 ## What asked for the render
 

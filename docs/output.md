@@ -34,7 +34,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | Event id | Level | Category | What |
 | --- | --- | --- | --- |
 | 1000 | Debug | `Blazor.WhyDidYouRender` | A session started. |
-| 1100 | Warning | `Blazor.WhyDidYouRender` | Tracking failed for a component instance, and stopped for it alone. |
+| 1100 | Warning | `Blazor.WhyDidYouRender` | Something failed while tracking a component. The message says whether that instance is still tracked. Logged once per component type and kind of failure. |
 | 1101 | Warning | `Blazor.WhyDidYouRender` | An output failed, and is off for that session. |
 | 1102 | Warning | `Blazor.WhyDidYouRender` | The browser console script couldn't load. |
 | 1103 | Warning | `Blazor.WhyDidYouRender` | The browser console output failed, and is off for that session. |

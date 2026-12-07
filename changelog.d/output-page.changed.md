@@ -1,1 +1,1 @@
--   **[What it prints](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/output.md#when-nothing-shows-up) has a section for when nothing shows up,** in the log, the browser console or both, with the likeliest cause first.
+-   **[What it prints](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/output.md#when-nothing-shows-up) has a section for when nothing shows up,** in the log, the browser console or both, with the likeliest cause first. It also explains `parameters set (1)`, `(after await)` and `lambda in OnInitialized`.

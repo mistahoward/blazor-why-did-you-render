@@ -57,6 +57,17 @@ AvoidableChild render #2: avoidable — the parent re-rendered and passed the sa
 Batched render #2: necessary — _clicks changed [event: ClickThreeTimesOver, 3 StateHasChanged → 1 render] (0.1 ms) [session 1a2b3c4d]
 ```
 
+What asked for the render reads the same in the log and the browser console.
+[How it works](how-it-works.md#what-asked-for-the-render) explains the kinds. Some say more:
+
+- **`parameters set (1)`:** how many parameters the component was passed, changed or not. Cascading ones count, and a
+  `CaptureUnmatchedValues` parameter always counts as one, however many attributes it captures. There's no number when
+  there's nothing to count, or when `TrackParameterChanges` is off.
+- **`event: SaveAsync (after await)`:** Blazor renders twice for a handler that has to wait for something, once when it
+  starts waiting and once when it's done. This is the second one. The first is just `event: SaveAsync`.
+- **`event: lambda in OnInitialized`:** the handler is a lambda, which has no name, so it's named after the method it's
+  written in. One written in the markup is `event: inline lambda`.
+
 A component that calls `StateHasChanged` from a background thread gets one warning, the first time it happens (event
 id 2100):
 
@@ -85,7 +96,7 @@ verdict, colored by verdict, and how long it took. Inside, in this order:
 2. what asked for the render;
 3. a table of what changed;
 4. a tip, when there's one worth giving;
-5. the session id and the renderer that drew it.
+5. the session id and, on .NET 9 and later, the renderer that drew it, like `Server` or `WebAssembly`.
 
 The table lists real changes first, then parameters it can't compare, new instances with an equal value, and unchanged
 parameters. `Verbose` log lines use the same order, so a long list is cut from the least useful end.

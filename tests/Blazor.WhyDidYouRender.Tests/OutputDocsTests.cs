@@ -1,8 +1,12 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tests.Tracking;
 using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -75,6 +79,62 @@ public partial class OutputDocsTests
 		Assert.EndsWith(inTheLog.Trim('`'), view.Details);
 		Assert.Contains(inTheBrowser, page);
 		Assert.Contains(inTheLog, page);
+	}
+
+	[Fact]
+	public void The_output_doc_explains_what_can_follow_the_name_of_what_asked_for_a_render()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Form>(parameters => parameters.Add(form => form.Name, "a"));
+
+		cut.Find("#save").Click();
+		cut.InvokeAsync(cut.Instance.Saved.SetResult);
+		cut.WaitForState(() => tracking.EventsFor<Form>().Count == 3);
+		cut.Find("#reset").Click();
+		cut.Find("#inline").Click();
+
+		string[] expected =
+		[
+			"parameters set (1)",
+			"event: SaveAsync",
+			"event: SaveAsync (after await)",
+			"event: lambda in OnInitialized",
+			"event: inline lambda",
+		];
+		Assert.Equal(expected, tracking.EventsFor<Form>().SelectMany(RenderEventFormatter.DescribeTriggers));
+		var page = RepositoryFiles.Read("docs", "output.md");
+		Assert.All(expected, trigger => Assert.Contains($"`{trigger}`", page));
+	}
+
+	private sealed class Form : TrackedComponentBase
+	{
+		private Action _reset = () => { };
+		private int _resets;
+
+		[Parameter]
+		public string Name { get; set; } = "";
+
+		public TaskCompletionSource Saved { get; } = new();
+
+		protected override void OnInitialized() => _reset = () => _resets++;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			AddButton(builder, "save", EventCallback.Factory.Create(this, SaveAsync));
+			AddButton(builder, "reset", EventCallback.Factory.Create(this, _reset));
+			AddButton(builder, "inline", EventCallback.Factory.Create(this, () => _resets++));
+		}
+
+		private static void AddButton(RenderTreeBuilder builder, string id, EventCallback onClick)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "id", id);
+			builder.AddAttribute(2, "onclick", onClick);
+			builder.CloseElement();
+		}
+
+		private Task SaveAsync() => Saved.Task;
 	}
 
 	[Fact]

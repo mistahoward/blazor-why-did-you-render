@@ -353,8 +353,9 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		$$"""
 			{
 				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info", "timing": null,
-				"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": null, "tip": null,
-				"footer": "session", "minimal": false
+				"details": {
+					"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": null, "tip": null, "footer": "session"
+				}
 			}
 			""";
 

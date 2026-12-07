@@ -703,6 +703,49 @@ public class RenderTrackingSessionTests
 		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Id.Id == 1101);
 	}
 
+	[Theory]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Minimal, LogLevel.Information, 0)]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Normal, LogLevel.Information, 0)]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Verbose, LogLevel.Information, 1)]
+	[InlineData(TrackingOutput.Console, TrackingVerbosity.Verbose, LogLevel.Warning, 0)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Minimal, LogLevel.Information, 0)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Normal, LogLevel.Information, 1)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Verbose, LogLevel.Information, 2)]
+	[InlineData(TrackingOutput.Both, TrackingVerbosity.Verbose, LogLevel.Warning, 1)]
+	public async Task A_values_own_ToString_runs_once_for_each_output_that_shows_the_value(
+		TrackingOutput output,
+		TrackingVerbosity verbosity,
+		LogLevel minimumLevel,
+		int expectedCalls
+	)
+	{
+		var services = new ServiceCollection();
+		services.AddLogging(builder => builder.SetMinimumLevel(minimumLevel).AddProvider(new FakeLoggerProvider()));
+		services.AddWhyDidYouRender(config =>
+		{
+			config.Output = output;
+			config.Verbosity = verbosity;
+			config.MaxChangesListed = 1;
+		});
+		await using var provider = services.BuildServiceProvider();
+		await using var scope = provider.CreateAsyncScope();
+		var listed = new CountingFormattable();
+		var pastTheLimit = new CountingFormattable();
+
+		scope
+			.ServiceProvider.GetRequiredService<RenderTrackingSession>()
+			.Publish(Renders.Create(stateChanges: [new("_listed", null, listed), new("_pastTheLimit", null, pastTheLimit)]));
+
+		Assert.Equal((expectedCalls, 0), (listed.Calls, pastTheLimit.Calls));
+	}
+
+	private sealed class CountingFormattable : IFormattable
+	{
+		public int Calls { get; private set; }
+
+		public string ToString(string? format, IFormatProvider? formatProvider) => $"call {++Calls}";
+	}
+
 	[Fact]
 	public void Outputs_the_options_turn_off_are_skipped()
 	{

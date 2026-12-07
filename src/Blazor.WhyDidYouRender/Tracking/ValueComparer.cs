@@ -2,6 +2,9 @@ using System.Collections;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using Microsoft.JSInterop.Implementation;
 using ValuePair = (object Previous, object Current);
 
 namespace Blazor.WhyDidYouRender.Tracking;
@@ -20,6 +23,13 @@ internal enum ComparisonMode
 
 	/// <summary>Element by element. The elements are copied when the value is captured, so in-place changes show up.</summary>
 	Collection,
+
+	/// <summary>
+	/// Same instance or not (an element by value), for references that are set once there's a first render to refer to.
+	/// Most components don't show that one arrived, but one can, so <see cref="ComponentRenderTracker"/> calls that
+	/// unseen instead of a change.
+	/// </summary>
+	LateReference,
 }
 
 /// <summary>
@@ -83,8 +93,9 @@ internal static class ValueComparer
 	/// <summary>
 	/// Whether a value of this type can't change without being replaced, so comparing it by reference sees
 	/// every change. True for simple types, delegates, <see cref="Type"/>, <see cref="Uri"/>,
-	/// <see cref="Version"/>, the System.Collections.Immutable collections, and types whose fields are all
-	/// immutable and (for classes) readonly, such as a positional record of simple values. A record or class
+	/// <see cref="Version"/>, references to elements and asynchronous ones to JavaScript objects, the
+	/// System.Collections.Immutable collections, and types whose fields are all immutable and (for classes)
+	/// readonly, such as a positional record of simple values. A record or class
 	/// with a settable member, an array or <see cref="object"/> is mutable: it can change in place, and
 	/// nothing short of a deep copy would see it.
 	/// </summary>
@@ -131,7 +142,17 @@ internal static class ValueComparer
 		|| type == typeof(Uri)
 		|| type == typeof(Version)
 		|| type == typeof(Half)
+		|| type == typeof(ElementReference)
+		|| IsAsyncJavaScriptObject(type)
 		|| IsImmutableCollection(type);
+
+	/// <summary>
+	/// References to JavaScript objects a component can't read while it renders, since every call is asynchronous. Pass the
+	/// declared type: in WebAssembly the object behind one is always in-process, and only a member declared that way can
+	/// show what <c>Invoke</c> returns. A class of the app's can hold anything, so it isn't one either.
+	/// </summary>
+	public static bool IsAsyncJavaScriptObject(Type declaredType) =>
+		declaredType == typeof(IJSObjectReference) || declaredType == typeof(JSObjectReference);
 
 	/// <summary>Every instance field of a type and its base types, private ones included.</summary>
 	private static IEnumerable<FieldInfo> InstanceFields(Type type)
@@ -151,13 +172,16 @@ internal static class ValueComparer
 	/// Whether a copy of a collection of this type shows every change to it: <see cref="Capture"/> copies it (it's
 	/// materialized, not a lazy sequence) and its elements can't change in place. The copy holds the elements
 	/// themselves, so a mutable element changed in place looks the same, and so does an element type it can't
-	/// know, as in a non-generic collection.
+	/// know, as in a non-generic collection. A type that's no sequence at all isn't copied but compared by value, so
+	/// it only has to be immutable.
 	/// </summary>
 	public static bool CollectionCopyShowsEveryChange(Type collectionType) =>
 		_caches.CopyShowsEveryChange.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
 
 	private static bool ComputeCollectionCopyShowsEveryChange(Type type)
 	{
+		if (!IsSequence(type))
+			return IsImmutable(type);
 		if (type.IsArray)
 			return IsImmutable(type.GetElementType()!);
 
@@ -170,6 +194,9 @@ internal static class ValueComparer
 		return isMaterialized && elementTypes.Count > 0 && elementTypes.All(IsImmutable);
 	}
 
+	/// <summary>Whether <see cref="ComparisonMode.Collection"/> treats a type as a collection, or a lazy sequence. A string is a value.</summary>
+	public static bool IsSequence(Type type) => typeof(IEnumerable).IsAssignableFrom(type) && type != typeof(string);
+
 	/// <summary>
 	/// Prepares a value to be kept for the next render's comparison. Only <see cref="ComparisonMode.Collection"/>
 	/// copies anything, and only from materialized collections (<see cref="ICollection"/>,
@@ -179,7 +206,8 @@ internal static class ValueComparer
 	/// <exception cref="InvalidOperationException">The collection changed while it was being copied.</exception>
 	public static object? Capture(object? value, ComparisonMode mode)
 	{
-		var readCount = mode == ComparisonMode.Collection && value is IEnumerable and not string ? CountReaderFor(value.GetType()) : null;
+		var isCopied = mode == ComparisonMode.Collection && value is not null && IsSequence(value.GetType());
+		var readCount = isCopied ? CountReaderFor(value!.GetType()) : null;
 		if (readCount is null)
 			return value;
 
@@ -210,7 +238,7 @@ internal static class ValueComparer
 
 		// Boxed value types are never the same reference, so compare them by value whatever the mode.
 		var isValueType = previous.GetType().IsValueType;
-		if (mode == ComparisonMode.Reference && !isValueType)
+		if (mode is ComparisonMode.Reference or ComparisonMode.LateReference && !isValueType)
 			return false;
 
 		if (previous.GetType() != current.GetType() || !HasValueEquality(previous, current))

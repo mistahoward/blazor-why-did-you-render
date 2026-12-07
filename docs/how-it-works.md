@@ -54,6 +54,9 @@ event in a component that hosts its own tracker.
   draws whatever its parent's state is now.
 - Handlers and `EventCallback`s are unchanged when they call the same method on the same object. A new lambda can't
   be compared - it could capture anything.
+- The same element (`ElementReference`) or `IJSObjectReference` passed again is unchanged. The same
+  `IJSInProcessObjectReference` or `DotNetObjectReference<T>` can't be compared, since the component can read something
+  else through it.
 - An expression, like the `ValueExpression` that `@bind-Value` passes, can't be compared. Razor builds a new one on
   every parent render.
 - Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above. One that can't be
@@ -64,6 +67,11 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 
 - Simple values and structs, tuples included, by value.
 - Other objects by reference, so a new instance is a change.
+- An `@ref`, an `IJSObjectReference` or a `DotNetObjectReference<T>` gets set once there's a first render to refer to.
+  That isn't a change, but the component might show that it's there now (`disabled="@(_module is null)"`) or pass it on
+  (`<Popover Anchor="_button" />`), so the next render is "can't tell". Replacing it later is a change, like with any
+  other object, except for an `ElementReference`: Blazor sets a new one whenever it recreates the element, so that's
+  "can't tell" again. `[TrackState]` makes every one of these a change.
 - `[TrackState]` members by value, every field of an immutable type included, and
   `[TrackState(TrackCollectionContents = true)]` collections by their elements.
   [Configuration](configuration.md#attributes) has the details.
@@ -113,6 +121,10 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 
 - A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance. An error
   boundary's `CurrentException` is one, so a boundary never gets "avoidable".
+- A field the component can read something else through: a component's `@ref` (`@_child.Count`), an
+  `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`. That last one
+  doesn't count when it refers to the component itself, `T` is the class that declares the field, and the field isn't
+  `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
 - A collection marked that way whose items are mutable objects, since the copy holds the same objects.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
@@ -128,9 +140,10 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
   `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
-  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IJSInProcessRuntime`,
-  `IServiceProvider`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own
-  `IRenderTrackingSession`. `IConfiguration` does count, since its values can change when it reloads.
+  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
+  `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
+  `IConfiguration` does count, since its values can change when it reloads. So does `IJSInProcessRuntime`, since the
+  component can show what its `Invoke` returns.
 - Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
   one is "can't tell" too, not "necessary".
 - The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
@@ -163,6 +176,9 @@ avoidable when it wasn't. That covers:
 
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
+- JavaScript called through a cast while rendering: an injected `IJSRuntime` cast to `IJSInProcessRuntime`, or a field
+  or parameter declared `IJSObjectReference` cast to `IJSInProcessObjectReference`. Keep it in a field declared as the
+  in-process type and it counts;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
 - what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or

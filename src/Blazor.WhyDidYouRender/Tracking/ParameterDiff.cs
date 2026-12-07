@@ -97,7 +97,9 @@ internal static class ParameterDiff
 		ref Dictionary<string, object?>? collectionSnapshots
 	)
 	{
-		var isCollectionTracked = member.Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 };
+		var isCollectionTracked =
+			member.Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 }
+			&& (current is null || ValueComparer.IsSequence(current.GetType()));
 		if (isCollectionTracked)
 		{
 			var snapshot = ValueComparer.Capture(current, ComparisonMode.Collection);
@@ -117,6 +119,13 @@ internal static class ParameterDiff
 				);
 			return copyShowsEveryChange ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
+
+		var isSameJavaScriptObject =
+			current is not null
+			&& ReferenceEquals(previous, current)
+			&& ValueComparer.IsAsyncJavaScriptObject(member.Property.PropertyType);
+		if (isSameJavaScriptObject)
+			return ParameterChangeKind.Unchanged;
 
 		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
 		return ClassifyValue(previous, current, mode);

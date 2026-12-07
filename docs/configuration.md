@@ -111,7 +111,9 @@ record with the same values isn't a change.
 - `MaxComparisonDepth = 0` compares it by reference instead, so only a new instance is a change.
 - `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so
   items added, removed or replaced in place all count as changes. It copies up to 1,000 elements. It works on lists,
-  arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates.
+  arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On
+  something that isn't a collection, like a record or a string, it does nothing: the value is compared as if it weren't
+  set.
 - `Description` is a note for whoever reads the code. WhyDidYouRender doesn't show it.
 
 It also works on a computed property with no backing field (it reads the getter), and on a `[Parameter]`.

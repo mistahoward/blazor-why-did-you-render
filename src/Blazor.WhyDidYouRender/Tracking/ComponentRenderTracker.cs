@@ -590,7 +590,8 @@ public sealed class ComponentRenderTracker
 	/// <param name="compare">Whether to compare with the previous render's values.</param>
 	/// <param name="unseen">
 	/// Members a change could have gone unseen in this time: ones that couldn't be read now or at the last render, ones
-	/// that couldn't be compared, and collections too long to copy whole.
+	/// that couldn't be compared, references that have just been set or are to another component, and collections too
+	/// long to copy whole.
 	/// </param>
 	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string> unseen)
 	{
@@ -606,14 +607,36 @@ public sealed class ComponentRenderTracker
 
 			// An older value won't do instead: whether it matches or not says nothing about what the last render showed.
 			var isMissingAValue = ReferenceEquals(captured, _unread) || (compare && ReferenceEquals(previous, _unread));
-			if (isMissingAValue || captured is CollectionSnapshot { IsTruncated: true })
+			var isToSomethingElse = member.IsReferenceToItsOwnType && !isMissingAValue && !IsNullOrToThisComponent(captured);
+			if (isMissingAValue || isToSomethingElse || captured is CollectionSnapshot { IsTruncated: true })
 				unseen.Add(member.DisplayName);
-			if (compare && !isMissingAValue && !AreEqualOrUnseen(member.DisplayName, previous, captured, mode, unseen))
+			if (!compare || isMissingAValue || AreEqualOrUnseen(member.DisplayName, previous, captured, mode, unseen))
+				continue;
+
+			// Blazor sets an element's reference again whenever it recreates the element, and an unset one isn't null.
+			var isReferenceArriving = mode == ComparisonMode.LateReference && previous is null or ElementReference;
+			if (isReferenceArriving)
+				unseen.Add(member.DisplayName);
+			else
 				changes.Add(new(member.DisplayName, previous, captured, member.Kind == MemberKind.Parameter));
 		}
 
 		(_previousState, _currentState) = (_currentState, _previousState);
 		return changes;
+	}
+
+	/// <summary>Whether a <c>DotNetObjectReference</c> hands out nothing but this component, whose state is tracked already.</summary>
+	private bool IsNullOrToThisComponent(object? reference)
+	{
+		try
+		{
+			return reference is null || ReferenceEquals(reference.GetType().GetProperty("Value")?.GetValue(reference), _component);
+		}
+		catch (Exception)
+		{
+			// It throws once it's disposed, and then nothing says what it was to.
+			return false;
+		}
 	}
 
 	/// <summary>One member that can't be read (a throwing getter, a collection changed mid-copy) doesn't stop the rest.</summary>

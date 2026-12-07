@@ -231,7 +231,15 @@ avoidable or frequent:
   [WhyDidYouRender] A render or warning couldn't be shown in full: TypeError: ...
   ```
 
-Pausing and resuming an Interactive Server circuit starts a new session, with a new id.
+Pausing and resuming an Interactive Server circuit starts a new session, with a new id. If the circuit pauses right after
+a render, the browser console can also show this uncaught error:
+
+```text
+Error: Cannot send data if the connection is not in the 'Connected' State.
+```
+
+It comes from Blazor, and any JavaScript call from .NET that's still running at the pause can cause it. It does this
+output no harm, but if it gets in your way, take `BrowserConsole` out of `Output`.
 
 ### When the browser console script can't load
 
@@ -247,6 +255,8 @@ anywhere. With `BrowserConsole` alone, renders never go to `ILogger`.
 ## OpenTelemetry
 
 Nothing is recorded unless `Output` includes `OpenTelemetry`. `AddWhyDidYouRenderTelemetry` turns it on for you.
+In WebAssembly, metrics also need `<MetricsSupport>true</MetricsSupport>` in the project file, and the Aspire package's
+[README](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up) says when and why.
 
 Every name is a constant on `WhyDidYouRenderTelemetry`.
 

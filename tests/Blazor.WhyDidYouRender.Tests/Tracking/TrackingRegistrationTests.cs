@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -482,7 +483,8 @@ public class OptionsHolderTests
 		services.AddWhyDidYouRender(configuration);
 		using var provider = services.BuildServiceProvider();
 		using var holder = new WhyDidYouRenderOptionsHolder(
-			provider.GetRequiredService<IOptionsMonitor<WhyDidYouRenderConfig>>(),
+			provider.GetRequiredService<IOptionsFactory<WhyDidYouRenderConfig>>(),
+			provider.GetServices<IOptionsChangeTokenSource<WhyDidYouRenderConfig>>(),
 			new LoggerFactory(),
 			new HostingEnvironment { EnvironmentName = Environments.Production }
 		);
@@ -639,35 +641,28 @@ public class OptionsHolderTests
 	{
 		var logs = new FakeLogCollector();
 		var monitor = new TestOptionsMonitor(config);
-		var holder = new WhyDidYouRenderOptionsHolder(monitor, new LoggerFactory([new FakeLoggerProvider(logs)]));
+		var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], new LoggerFactory([new FakeLoggerProvider(logs)]));
 		return (holder, logs, monitor);
 	}
 }
 
-/// <summary>An options monitor tests can push new values through, as a configuration reload would.</summary>
-internal sealed class TestOptionsMonitor(WhyDidYouRenderConfig initial) : IOptionsMonitor<WhyDidYouRenderConfig>
+/// <summary>Stands in for .NET's options: settings tests can push new values through, as a configuration reload would.</summary>
+internal sealed class TestOptionsMonitor(WhyDidYouRenderConfig initial)
+	: IOptionsFactory<WhyDidYouRenderConfig>,
+		IOptionsChangeTokenSource<WhyDidYouRenderConfig>
 {
-	private readonly List<Action<WhyDidYouRenderConfig, string?>> _listeners = [];
+	private WhyDidYouRenderConfig _config = initial;
+	private CancellationTokenSource _change = new();
 
-	public WhyDidYouRenderConfig CurrentValue { get; private set; } = initial;
+	public string? Name => Options.DefaultName;
 
-	public WhyDidYouRenderConfig Get(string? name) => CurrentValue;
+	public WhyDidYouRenderConfig Create(string name) => _config;
 
-	public IDisposable OnChange(Action<WhyDidYouRenderConfig, string?> listener)
-	{
-		_listeners.Add(listener);
-		return new Subscription(() => _listeners.Remove(listener));
-	}
+	public IChangeToken GetChangeToken() => new CancellationChangeToken(_change.Token);
 
 	public void Change(WhyDidYouRenderConfig config)
 	{
-		CurrentValue = config;
-		foreach (var listener in _listeners.ToList())
-			listener(config, Options.DefaultName);
-	}
-
-	private sealed class Subscription(Action unsubscribe) : IDisposable
-	{
-		public void Dispose() => unsubscribe();
+		_config = config;
+		Interlocked.Exchange(ref _change, new()).Cancel();
 	}
 }

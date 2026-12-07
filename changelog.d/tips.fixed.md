@@ -1,2 +1,3 @@
 -   **The tip on a child that was rendered again with the same values is right about `EventCallback`s.** It said one always makes Blazor render the child again, but on .NET 10 one with the same handler doesn't.
 -   **The tip about a service says where `[IgnoreState]` goes however the component gets the service:** through `[Inject]`, a constructor or `OwningComponentBase<TService>`. It used to say `[Inject, IgnoreState]` for all of them.
+-   **`@bind-Value` on your own input gets a tip about its `ValueExpression`,** instead of one about records.

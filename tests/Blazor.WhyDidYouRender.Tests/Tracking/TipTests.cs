@@ -1,8 +1,10 @@
+using System.Linq.Expressions;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.CompilerServices;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,6 +27,9 @@ public class TipTests
 
 	private const string OwnedServiceTip =
 		"For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field.";
+
+	private const string ExpressionTip =
+		"An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.";
 
 	[Fact]
 	public void A_child_rendered_again_with_the_same_values_is_told_why_and_what_to_do() =>
@@ -81,6 +86,27 @@ public class TipTests
 	[Fact]
 	public void The_service_a_component_owns_has_no_place_for_the_attribute_so_its_tip_makes_one() =>
 		Assert.Equal($"{ServiceTip} {OwnedServiceTip}", TipAfterASecondRender<OwnsCart>());
+
+	[Fact]
+	public void A_component_bound_with_bind_Value_is_told_about_its_expression_not_about_records()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var parent = bunit.Render<BindsValue>();
+
+		parent.Render();
+
+		var render = tracking.LastFor<BoundInput>();
+		Assert.Equal((2, RenderReason.ParameterCannotBeCompared), (render.RenderNumber, render.Reason));
+		Assert.Equal(ExpressionTip, TipOf(render));
+	}
+
+	[Theory]
+	[InlineData(ParentRenderedTip)]
+	[InlineData(ServiceTip)]
+	[InlineData(ExpressionTip)]
+	public void The_output_doc_shows_the_tip_word_for_word(string tip) =>
+		Assert.Contains($"Tip: {tip}", RepositoryFiles.Read("docs", "output.md"));
 
 	private static string? TipAfterASecondRender<TComponent>(Func<TComponent>? create = null)
 		where TComponent : ComponentBase
@@ -172,6 +198,37 @@ public class TipTests
 			_tracker.OnSetParameters(parameters, Services);
 			return base.SetParametersAsync(parameters);
 		}
+	}
+
+	/// <summary>Passes what Razor writes for <c>&lt;BoundInput @bind-Value="_name" /&gt;</c>.</summary>
+	private sealed class BindsValue : ComponentBase
+	{
+		private string _name = "a";
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<BoundInput>(0);
+			builder.AddComponentParameter(1, nameof(BoundInput.Value), _name);
+			builder.AddComponentParameter(
+				2,
+				nameof(BoundInput.ValueChanged),
+				EventCallback.Factory.Create(this, RuntimeHelpers.CreateInferredEventCallback(this, value => _name = value, _name))
+			);
+			builder.AddComponentParameter(3, nameof(BoundInput.ValueExpression), (Expression<Func<string>>)(() => _name));
+			builder.CloseComponent();
+		}
+	}
+
+	private sealed class BoundInput : TrackedComponentBase
+	{
+		[Parameter]
+		public string Value { get; set; } = "";
+
+		[Parameter]
+		public EventCallback<string> ValueChanged { get; set; }
+
+		[Parameter]
+		public Expression<Func<string>>? ValueExpression { get; set; }
 	}
 
 	private sealed class Parent<TChild> : ComponentBase

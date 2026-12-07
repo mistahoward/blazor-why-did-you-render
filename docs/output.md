@@ -157,6 +157,17 @@ A click in a component with an injected service it can't see inside:
     session 1a2b3c4d · Server
 ```
 
+An input with a `ValueExpression` parameter, when the parent that uses `@bind-Value` on it renders again:
+
+```text
+▶ [WhyDidYouRender] BoundInput render #2 can't tell (0.1 ms)
+    ValueExpression can't be compared
+    Asked for by: parameters set (3)
+    ...
+    Tip: An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.
+    session 1a2b3c4d · Server
+```
+
 A text box that set its own `Value` before calling `ValueChanged`, so the parent passed the same value back:
 
 ```text

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using Blazor.WhyDidYouRender.Configuration;
 using Microsoft.AspNetCore.Components;
@@ -284,10 +285,17 @@ internal static class RenderEventFormatter
 			(RenderVerdict.Avoidable, _) =>
 				"The event handler didn't change anything this component shows. Blazor re-renders after every event a component handles; override ShouldRender if that's expensive.",
 			(RenderVerdict.Undetermined, RenderReason.UnobservedState) => UnobservedStateTip(render),
-			(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared) =>
-				"Pass immutable values (records) so WhyDidYouRender can compare them. A RenderFragment or a new lambda can't be compared.",
+			(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared) => UncomparableParameterTip(render),
 			_ => null,
 		};
+
+	private static string UncomparableParameterTip(RenderEvent render)
+	{
+		var uncomparable = render.Triggers.Parameters.Where(p => p.Kind == ParameterChangeKind.CannotCompare);
+		return uncomparable.All(p => p.Current is Expression)
+			? "An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it."
+			: "Pass immutable values (records) so WhyDidYouRender can compare them. A RenderFragment or a new lambda can't be compared.";
+	}
 
 	private static string UnobservedStateTip(RenderEvent render)
 	{

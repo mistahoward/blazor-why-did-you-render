@@ -81,8 +81,8 @@ public partial class WhyDidYouRenderConfig
 	public double FrequentRerenderThreshold { get; set; } = 5.0;
 
 	/// <summary>
-	/// Compares the component's fields between renders. With it off, renders the component asks for itself (events,
-	/// <c>StateHasChanged</c>) are never called avoidable. Default: <c>true</c>.
+	/// Compares the component's fields between renders. With it off, no render is called avoidable while the component
+	/// has a field that could have changed. Default: <c>true</c>.
 	/// </summary>
 	public bool EnableStateTracking { get; set; } = true;
 
@@ -95,7 +95,7 @@ public partial class WhyDidYouRenderConfig
 
 	/// <summary>
 	/// The most fields compared per component, <c>[TrackState]</c> members first. Fields past the limit aren't compared,
-	/// so they make the component's own renders "can't tell". Default: <c>50</c>.
+	/// so a component that has any gets "can't tell" instead of avoidable. Default: <c>50</c>.
 	/// </summary>
 	public int MaxTrackedFieldsPerComponent { get; set; } = 50;
 

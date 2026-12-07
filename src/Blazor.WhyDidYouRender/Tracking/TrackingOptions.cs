@@ -86,10 +86,7 @@ internal sealed record TrackingOptions
 		var isBrowserConsoleHeldBack = asksForBrowserConsole && isServerOutsideDevelopment && !config.AllowBrowserConsoleOutsideDevelopment;
 		var writesToBrowserConsole = asksForBrowserConsole && !isBrowserConsoleHeldBack;
 		var writesTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.AsksForOpenTelemetryTheOldWay;
-		var spans =
-			config.OpenTelemetrySpans != TelemetrySpans.None ? config.OpenTelemetrySpans
-			: config.AsksForAllSpansTheOldWay ? TelemetrySpans.All
-			: TelemetrySpans.None;
+		var spans = config.OpenTelemetrySpans;
 
 		var asksForLogger = config.Output.HasFlag(TrackingOutput.Console) || config.AsksForLoggerTheOldWay;
 		// In WebAssembly, ILogger output lands in the browser console too, so with both on every render would

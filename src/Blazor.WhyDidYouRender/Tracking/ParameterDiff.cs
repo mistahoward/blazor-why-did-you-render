@@ -120,6 +120,13 @@ internal static class ParameterDiff
 			return copyShowsEveryChange ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
 
+		var isSameJavaScriptObject =
+			current is not null
+			&& ReferenceEquals(previous, current)
+			&& ValueComparer.IsAsyncJavaScriptObject(member.Property.PropertyType);
+		if (isSameJavaScriptObject)
+			return ParameterChangeKind.Unchanged;
+
 		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
 		return ClassifyValue(previous, current, mode);
 	}

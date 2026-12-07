@@ -2,6 +2,9 @@ using System.Collections;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using Microsoft.JSInterop.Implementation;
 using ValuePair = (object Previous, object Current);
 
 namespace Blazor.WhyDidYouRender.Tracking;
@@ -20,6 +23,13 @@ internal enum ComparisonMode
 
 	/// <summary>Element by element. The elements are copied when the value is captured, so in-place changes show up.</summary>
 	Collection,
+
+	/// <summary>
+	/// Same instance or not (an element by value), for references that are set once there's a first render to refer to.
+	/// Most components don't show that one arrived, but one can, so <see cref="ComponentRenderTracker"/> calls that
+	/// unseen instead of a change.
+	/// </summary>
+	LateReference,
 }
 
 /// <summary>
@@ -83,8 +93,9 @@ internal static class ValueComparer
 	/// <summary>
 	/// Whether a value of this type can't change without being replaced, so comparing it by reference sees
 	/// every change. True for simple types, delegates, <see cref="Type"/>, <see cref="Uri"/>,
-	/// <see cref="Version"/>, the System.Collections.Immutable collections, and types whose fields are all
-	/// immutable and (for classes) readonly, such as a positional record of simple values. A record or class
+	/// <see cref="Version"/>, references to elements and asynchronous ones to JavaScript objects, the
+	/// System.Collections.Immutable collections, and types whose fields are all immutable and (for classes)
+	/// readonly, such as a positional record of simple values. A record or class
 	/// with a settable member, an array or <see cref="object"/> is mutable: it can change in place, and
 	/// nothing short of a deep copy would see it.
 	/// </summary>
@@ -131,7 +142,17 @@ internal static class ValueComparer
 		|| type == typeof(Uri)
 		|| type == typeof(Version)
 		|| type == typeof(Half)
+		|| type == typeof(ElementReference)
+		|| IsAsyncJavaScriptObject(type)
 		|| IsImmutableCollection(type);
+
+	/// <summary>
+	/// References to JavaScript objects a component can't read while it renders, since every call is asynchronous. Pass the
+	/// declared type: in WebAssembly the object behind one is always in-process, and only a member declared that way can
+	/// show what <c>Invoke</c> returns. A class of the app's can hold anything, so it isn't one either.
+	/// </summary>
+	public static bool IsAsyncJavaScriptObject(Type declaredType) =>
+		declaredType == typeof(IJSObjectReference) || declaredType == typeof(JSObjectReference);
 
 	/// <summary>Every instance field of a type and its base types, private ones included.</summary>
 	private static IEnumerable<FieldInfo> InstanceFields(Type type)
@@ -217,7 +238,7 @@ internal static class ValueComparer
 
 		// Boxed value types are never the same reference, so compare them by value whatever the mode.
 		var isValueType = previous.GetType().IsValueType;
-		if (mode == ComparisonMode.Reference && !isValueType)
+		if (mode is ComparisonMode.Reference or ComparisonMode.LateReference && !isValueType)
 			return false;
 
 		if (previous.GetType() != current.GetType() || !HasValueEquality(previous, current))

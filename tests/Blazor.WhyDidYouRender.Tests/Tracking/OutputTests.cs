@@ -513,6 +513,8 @@ public class RenderTrackingSessionTests
 /// <summary>A session that only has an id, for sinks under test.</summary>
 internal sealed record FakeSession(string Id) : IRenderTrackingSession;
 
+/// <summary>MetricCollector is a MeterListener underneath, which sees every meter in the process, so these run on their own.</summary>
+[Collection(SharedGlobalStateCollection.Name)]
 public class TelemetryMetricsTests
 {
 	private static readonly TrackingOptions _metricsOn = TrackingOptions.From(

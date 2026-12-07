@@ -342,6 +342,27 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await AssertNoErrorsAsync();
 	}
 
+	[Fact]
+	public async Task With_no_changes_listed_their_count_is_drawn_without_a_table()
+	{
+		const string count = "2 parameters or fields not listed";
+		await OpenScenarioAsync("static", "counter");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [{ "render": {{RenderJson("Only", moreChanges: $"\"{count}\"")}}, "warning": null }],
+				"droppedNote": null,
+				"failureNote": "{{FailureNote}}"
+			}
+			"""
+		);
+		var group = await WaitForGroupAsync("Only");
+
+		Assert.Equal([("log", "why"), ("log", count), ("log", "session")], group.Body.Select(m => (m.Type, m.Text)));
+		await AssertNoErrorsAsync();
+	}
+
 	/// <summary>
 	/// Calls the script the way .NET does, for what no component can cause on cue. BrowserScriptContractTests checks that
 	/// .NET sends this shape, and BrowserConsoleSinkTests what it sends.
@@ -349,12 +370,12 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	private Task LogBatchAsync(string json) =>
 		Page.EvaluateAsync("async json => (await import('/_content/Blazor.WhyDidYouRender/whydidyourender.js')).logBatch(json)", json);
 
-	private static string RenderJson(string title, string changes = "[]") =>
+	private static string RenderJson(string title, string changes = "[]", string moreChanges = "null") =>
 		$$"""
 			{
 				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info", "timing": null,
 				"details": {
-					"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": null, "tip": null, "footer": "session"
+					"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": {{moreChanges}}, "tip": null, "footer": "session"
 				}
 			}
 			""";

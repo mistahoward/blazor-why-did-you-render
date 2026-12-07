@@ -72,7 +72,6 @@ public sealed class ComponentRenderTracker
 	private SynchronizationContext? _rendererContext;
 	private int _pendingLifecycleTasks;
 	private Dictionary<string, object?>? _previousUnmatchedValues;
-	private Dictionary<string, object?>? _previousParameterSnapshots;
 
 	/// <summary>
 	/// Each millisecond of the last second that had a render, with how many renders came before it. Renders in the same
@@ -133,12 +132,9 @@ public sealed class ComponentRenderTracker
 				parameters,
 				_previousUnmatchedValues,
 				out var unmatchedValues,
-				_previousParameterSnapshots,
-				out var parameterSnapshots,
 				out var failure
 			);
 			_previousUnmatchedValues = unmatchedValues;
-			_previousParameterSnapshots = parameterSnapshots;
 			(_pendingParameterChanges ??= []).AddRange(changes);
 
 			// The same kind as a failed comparison between renders: a [TrackState] parameter can fail both, and it's one problem.
@@ -484,6 +480,17 @@ public sealed class ComponentRenderTracker
 		_hasBaseline = true;
 
 		var triggers = TakeTriggers();
+		triggers = triggers with
+		{
+			Parameters = [.. triggers.Parameters.Select(p => SettleByItsCopies(p, plan, isFirstRender ? null : stateChanges, unseen))],
+		};
+		foreach (var ignored in plan.Members.Where(member => member.Ignore is not null))
+		{
+			// [IgnoreState] leaves out the component's own changes. The parent's are in the triggers by now.
+			stateChanges.RemoveAll(change => change.Name == ignored.DisplayName);
+			unseen.RemoveAll(name => name == ignored.DisplayName);
+		}
+
 		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers, unseen));
 		var unseenServices = new List<string>();
 		foreach (var member in plan.TrustedMembers)
@@ -554,6 +561,75 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
+	/// What became of a parameter that's compared by its items, going by the copies of this render and the last one. A
+	/// change the component made and already rendered isn't one, and a change nobody has rendered yet is, even if the
+	/// component made it to the same collection the parent then passed again. A first render compares nothing else, so it
+	/// has no <paramref name="stateChanges"/>.
+	/// </summary>
+	private ParameterChange SettleByItsCopies(
+		ParameterChange parameter,
+		FieldPlan plan,
+		List<FieldChange>? stateChanges,
+		List<string> unseen
+	)
+	{
+		var isComparedByItsItems = _catalog.TryGetParameter(parameter.Name, out var found) && found.IsComparedByItsItems(parameter.Current);
+		var index = isComparedByItsItems ? Array.FindIndex(plan.Members, m => m.Holds(found.Property)) : -1;
+		if (index < 0)
+			return parameter;
+
+		var member = plan.Members[index];
+		var hasChanged =
+			stateChanges?.Exists(change => change.Name == member.DisplayName) ?? DiffersFromAnyOlderCopy(index, member, unseen);
+		if (hasChanged)
+		{
+			var isReplacedByTheComponent = member.Ignore is null && !IsHolding(member, parameter.Current, unseen);
+			var kind = isReplacedByTheComponent ? CompareWithTheLastCopy(parameter.Current, index) : ParameterChangeKind.Changed;
+			return parameter with { Kind = kind };
+		}
+
+		// Equal copies only mean nothing changed when both are of all there is, and no element can change in place.
+		var copiesShowEveryChange =
+			!unseen.Contains(member.DisplayName)
+			&& (parameter.Current is null || ValueComparer.CollectionCopyShowsEveryChange(parameter.Current.GetType()));
+		return parameter with { Kind = copiesShowEveryChange ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare };
+	}
+
+	/// <summary>For a first render, whose copy may follow one from before the settings changed, or none at all.</summary>
+	private bool DiffersFromAnyOlderCopy(int index, TrackedMember member, List<string> unseen)
+	{
+		// CaptureState has swapped them: this render's values are the next one's previous ones.
+		var (older, current) = (_currentState[index], _previousState[index]);
+		if (ReferenceEquals(current, _unread))
+			return false;
+
+		return ReferenceEquals(older, _unread) || !AreEqualOrUnseen(member.DisplayName, older, current, ComparisonMode.Collection, unseen);
+	}
+
+	/// <summary>
+	/// Whose change it is when the component holds another collection than it was passed: its own if the parent passed the
+	/// items of the last render, and the parent's if not, whatever the component then made of them. If a component sorts or
+	/// filters its items, the last render's aren't the ones the parent passed then, so the parent gets the blame for both.
+	/// </summary>
+	private ParameterChangeKind CompareWithTheLastCopy(object? passed, int index)
+	{
+		try
+		{
+			var copy = ValueComparer.Capture(passed, ComparisonMode.Collection);
+			var isTheSame = ValueComparer.AreEqual(_currentState[index], copy, ComparisonMode.Collection);
+			return isTheSame ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
+		}
+		catch (Exception exception)
+		{
+			ReportOnce(TrackingFailure.State, exception);
+			return ParameterChangeKind.CannotCompare;
+		}
+	}
+
+	private bool IsHolding(TrackedMember member, object? value, List<string> unseen) =>
+		AreEqualOrUnseen(member.DisplayName, value, CaptureOrUnread(member, ComparisonMode.Reference), ComparisonMode.Reference, unseen);
+
+	/// <summary>
 	/// A parameter that differs from the last render because the parent passed something new is reported by the
 	/// parameter diff, so it isn't a change of the component's own. One the diff calls unchanged was assigned by the
 	/// component itself before the parent passed the same value back, as two-way binding does.
@@ -585,14 +661,22 @@ public sealed class ComponentRenderTracker
 		var plan = _catalog.GetPlan(options);
 		if (!ReferenceEquals(plan, _plan))
 		{
-			_plan = plan;
-			_previousState = new object?[plan.Members.Length];
+			// A first render compares no state, but still says whether the parent passed a collection with other items.
+			_previousState = Array.ConvertAll(plan.Members, LastCaptured);
 			_currentState = new object?[plan.Members.Length];
+			_plan = plan;
 			_hasBaseline = false;
 		}
 
 		_planOptions = options;
 		return plan;
+	}
+
+	/// <summary>What the last tracked render captured of a member, even under other settings, or unread if it didn't.</summary>
+	private object? LastCaptured(TrackedMember member)
+	{
+		var index = Array.FindIndex(_plan.Members, m => m.DeclaringType == member.DeclaringType && m.DisplayName == member.DisplayName);
+		return index < 0 ? _unread : _previousState[index];
 	}
 
 	/// <param name="plan">The members to capture.</param>

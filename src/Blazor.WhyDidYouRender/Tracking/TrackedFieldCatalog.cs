@@ -74,6 +74,11 @@ internal sealed record TrackedMember(
 	/// <summary>Whether what it holds can be of another class than it's declared as, so only the object itself says if it can change.</summary>
 	public bool CanHoldASubclass { get; } = ValueComparer.CanBeDerivedFrom(ValueType);
 
+	/// <summary>Whether this is the property itself, or the field behind it.</summary>
+	public bool Holds(PropertyInfo property) =>
+		DeclaringType == property.DeclaringType
+		&& (Property?.Name == property.Name || Field?.Name == TrackedFieldCatalog.BackingFieldName(property.Name));
+
 	public object? Read(object component) => Field is not null ? Field.GetValue(component) : Property!.GetValue(component);
 }
 
@@ -87,6 +92,12 @@ internal sealed record ParameterMember(
 )
 {
 	public object? Read(object component) => Property.GetValue(component);
+
+	/// <summary>Whether <c>[TrackState(TrackCollectionContents = true)]</c> has the tracker compare copies of this value's items.</summary>
+	public bool IsComparedByItsItems(object? value) =>
+		Track is { TrackCollectionContents: true, MaxComparisonDepth: not 0 }
+		&& !CapturesUnmatchedValues
+		&& (value is null || ValueComparer.IsSequence(value.GetType()));
 }
 
 /// <summary>The members one component type tracks under one set of options, in the order they're compared.</summary>
@@ -201,14 +212,23 @@ internal sealed class TrackedFieldCatalog
 
 	private FieldPlan BuildPlan(TrackingOptions options)
 	{
-		var candidates = Members.Where(m => m.Ignore is null && !NeverHoldsWhatItShows(m.ValueType)).ToList();
+		// Compared for what the parent passes, so it's a parameter even if it has a hand-written get and set, which makes
+		// it state otherwise, and even if it's marked [IgnoreState], which only leaves out the component's own changes.
+		var collections = options.TrackParameterChanges ? Parameters.Where(p => p.IsComparedByItsItems(null)).ToList() : [];
+		bool IsComparedByItsItems(TrackedMember member) => collections.Exists(c => member.Holds(c.Property));
+		var members = Members.Select(m => IsComparedByItsItems(m) ? m with { Kind = MemberKind.Parameter } : m).ToList();
+
+		var candidates = members.Where(m => m.Ignore is null && !NeverHoldsWhatItShows(m.ValueType)).ToList();
 		var stateMembers = candidates.Where(m => m.Kind == MemberKind.State).ToList();
 		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && CouldHoldWhatItShows(m)).ToList();
 		var services = candidates.Where(m => m.Kind == MemberKind.InjectedService).ToLookup(CanBeTrusted);
 
 		// A component can assign its own parameters, as two-way binding does, so they're compared between renders like state.
 		var watchedParameters = options.TrackParameterChanges
-			? parameters.Select(p => (Member: p, Mode: p.Track is not null ? ModeFor(p.Track) : DefaultModeFor(p.ValueType))).ToList()
+			? parameters
+				.Concat(members.Where(m => m.Ignore is not null && IsComparedByItsItems(m)))
+				.Select(p => (Member: p, Mode: p.Track is not null ? ModeFor(p.Track) : DefaultModeFor(p.ValueType)))
+				.ToList()
 			: [];
 		var kept = TrackedState(options, stateMembers).Concat(watchedParameters).ToArray();
 
@@ -557,7 +577,7 @@ internal sealed class TrackedFieldCatalog
 		property.GetCustomAttribute<ParameterAttribute>() is not null
 		|| property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
 
-	private static string BackingFieldName(string propertyName) => $"<{propertyName}>k__BackingField";
+	internal static string BackingFieldName(string propertyName) => $"<{propertyName}>k__BackingField";
 
 	/// <summary>The C# compiler names the field that holds a captured primary constructor parameter <c>&lt;name&gt;P</c>.</summary>
 	private static string? TryGetPrimaryConstructorParameterName(string fieldName)

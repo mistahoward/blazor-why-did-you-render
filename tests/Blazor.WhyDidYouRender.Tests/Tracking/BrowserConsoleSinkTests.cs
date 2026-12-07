@@ -481,6 +481,122 @@ public class BrowserConsoleSinkTests
 		);
 	}
 
+	public enum BrowserFailure
+	{
+		ScriptWillNotLoad,
+		CallFails,
+		NoBrowserConnection,
+		NoJSRuntime,
+	}
+
+	[Theory]
+	[InlineData(BrowserFailure.ScriptWillNotLoad)]
+	[InlineData(BrowserFailure.CallFails)]
+	[InlineData(BrowserFailure.NoBrowserConnection)]
+	[InlineData(BrowserFailure.NoJSRuntime)]
+	public async Task In_WebAssembly_with_both_outputs_whatever_turns_the_browser_console_off_sends_the_rest_to_the_logger(
+		BrowserFailure failure
+	)
+	{
+		var outputs = new Outputs(TrackingOutput.Both, isBrowser: true, hasJSRuntime: failure != BrowserFailure.NoJSRuntime);
+		if (failure == BrowserFailure.CallFails)
+			outputs.Js.Module.FailNextCall(new JSException("logBatch is not a function"));
+		else if (failure == BrowserFailure.NoBrowserConnection)
+			outputs.Js.ImportFailure = new InvalidOperationException("JavaScript interop calls cannot be issued at this time.");
+		else
+			outputs.Js.ImportFailure = new JSException("Failed to fetch dynamically imported module");
+		outputs.Write(Render(1));
+		await LoopEndedAsync(outputs.BrowserConsole);
+
+		outputs.Write(Render(2));
+		outputs.WriteWarning(Warnings.OffRendererThread());
+		outputs.Write(Render(3));
+
+		Assert.Equal([(2000, "2"), (2100, null), (2000, "3")], outputs.Logged());
+	}
+
+	[Theory]
+	[InlineData(TrackingOutput.BrowserConsole, true, 0)]
+	[InlineData(TrackingOutput.BrowserConsole, false, 0)]
+	[InlineData(TrackingOutput.Both, false, 1)]
+	public async Task Without_both_outputs_in_WebAssembly_a_script_that_will_not_load_changes_nothing_in_the_log(
+		TrackingOutput output,
+		bool isBrowser,
+		int expectedEntriesPerRender
+	)
+	{
+		var outputs = new Outputs(output, isBrowser);
+		outputs.Js.ImportFailure = new JSException("Failed to fetch dynamically imported module");
+		outputs.Write(Render(1));
+		await LoopEndedAsync(outputs.BrowserConsole);
+
+		outputs.Write(Render(2));
+
+		Assert.Equal(expectedEntriesPerRender, outputs.Logged().Count(entry => entry.RenderNumber == "2"));
+	}
+
+	[Fact]
+	public async Task In_WebAssembly_with_both_outputs_nothing_is_logged_while_the_script_works_or_is_paused()
+	{
+		var outputs = new Outputs(TrackingOutput.Both, isBrowser: true);
+		outputs.Write(Render(1));
+		await outputs.Js.Module.WaitForBatchesAsync(1);
+		outputs.Js.Module.FailNextCall(new OperationCanceledException("timed out"));
+		outputs.Write(Render(2));
+		await WaitUntilAsync(() => outputs.Logs.GetSnapshot().Any(r => r.Id.Id == 1104));
+
+		outputs.Write(Render(3));
+
+		var batches = await outputs.Js.Module.WaitForBatchesAsync(2);
+		Assert.Equal(["Counter render #1", "Counter render #3"], batches.SelectMany(RendersIn).Select(e => e.Title));
+		Assert.Empty(outputs.Logged());
+	}
+
+	/// <summary>The logger and browser console outputs side by side, each written to when it's on, as a session does it.</summary>
+	private sealed class Outputs
+	{
+		private readonly IRenderEventSink[] _sinks;
+		private readonly TrackingOptions _options;
+
+		public Outputs(TrackingOutput output, bool isBrowser, bool hasJSRuntime = true)
+		{
+			var (loggerFactory, logs) = CollectedLogs.Create();
+			var services = new ServiceCollection();
+			if (hasJSRuntime)
+				services.AddSingleton<IJSRuntime>(Js);
+			Logs = logs;
+			BrowserConsole = new(services.BuildServiceProvider(), loggerFactory);
+			_sinks = [new LoggerSink(loggerFactory), BrowserConsole];
+			_options = TrackingOptions.From(new WhyDidYouRenderConfig { Output = output }, isBrowser);
+		}
+
+		public FakeJSRuntime Js { get; } = new();
+
+		public FakeLogCollector Logs { get; }
+
+		public BrowserConsoleSink BrowserConsole { get; }
+
+		public void Write(RenderEvent render)
+		{
+			foreach (var sink in _sinks.Where(s => s.IsEnabled(_options)))
+				sink.Write(render, _session, _options);
+		}
+
+		public void WriteWarning(TrackingWarning warning)
+		{
+			foreach (var sink in _sinks.Where(s => s.IsEnabled(_options)))
+				sink.WriteWarning(warning, _session, _options);
+		}
+
+		/// <summary>The renders and warnings in the log, without the library's own messages.</summary>
+		public List<(int EventId, string? RenderNumber)> Logged() =>
+			[
+				.. Logs.GetSnapshot()
+					.Where(r => r.Category == LogCategories.Renders)
+					.Select(r => (r.Id.Id, r.GetStructuredStateValue("RenderNumber"))),
+			];
+	}
+
 	private static IEnumerable<BrowserRenderMessage> RendersIn(BrowserBatch batch) =>
 		batch.Entries.Select(e => e.Render).OfType<BrowserRenderMessage>();
 

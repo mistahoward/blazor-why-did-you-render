@@ -390,6 +390,28 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	}
 
 	[Fact]
+	public async Task In_WebAssembly_renders_go_to_the_logger_once_the_script_has_failed_to_load()
+	{
+		const string script = "_content/Blazor.WhyDidYouRender/whydidyourender";
+		await Page.RouteAsync(url => url.Contains(script), route => route.FulfillAsync(new() { Status = 404 }));
+		var frame = await OpenScenarioAsync("wasm", "counter");
+		await WaitUntilAsync(() => ConsoleMessages.Any(IsScriptWarning), "the warning that the script couldn't load");
+
+		await frame.GetByTestId("increment").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("1");
+
+		await WaitUntilAsync(() => ConsoleMessages.Any(IsSecondRender), "the render in WebAssembly's console log");
+		var render = Assert.Single(ConsoleMessages, IsSecondRender);
+		Assert.StartsWith($"info: {WhyDidYouRenderRenderCategory}[2000]", render.Text);
+		Assert.Equal(0, await CountGroupsAsync(ConsoleMessages, "Counter render #2"));
+		await AssertNoErrorsAsync(isExpected: m => IsScriptWarning(m) || m.Location.Contains(script));
+
+		static bool IsScriptWarning(ConsoleEntry message) =>
+			message.Text.StartsWith($"warn: {WhyDidYouRenderLogCategoryPrefix}[1102]", StringComparison.Ordinal);
+		static bool IsSecondRender(ConsoleEntry message) => message.Text.Contains("Counter render #2: necessary");
+	}
+
+	[Fact]
 	public async Task A_static_render_is_logged_on_the_server_and_puts_nothing_in_the_console()
 	{
 		await OpenScenarioAsync("static", "counter");

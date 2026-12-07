@@ -555,14 +555,75 @@ public class RenderTrackingSessionTests
 		Assert.Contains(session.Id, started.Message);
 	}
 
+	[Fact]
+	public void Creating_a_session_survives_a_logger_that_throws()
+	{
+		var session = CreateSession(LoggerFactoryThrowingFrom(LogLevel.Debug));
+
+		Assert.NotEmpty(session.Id);
+	}
+
+	[Fact]
+	public void When_the_logger_throws_the_other_outputs_still_get_every_event()
+	{
+		var loggerFactory = LoggerFactoryThrowingFrom(LogLevel.Warning);
+		var working = new RecordingSink("working");
+		var session = CreateSession(loggerFactory, new LoggerSink(loggerFactory), working);
+
+		session.Publish(Renders.Create(isFrequent: true));
+		session.PublishWarning(Warnings.OffRendererThread());
+
+		Assert.Equal(2, working.Calls);
+	}
+
+	[Fact]
+	public void Reporting_a_tracking_failure_survives_a_logger_that_throws()
+	{
+		var session = CreateSession(LoggerFactoryThrowingFrom(LogLevel.Warning));
+
+		var thrown = Record.Exception(() =>
+			session.ReportFailure(TrackingFailure.State, typeof(List<int>), new InvalidOperationException("boom"))
+		);
+
+		Assert.Null(thrown);
+	}
+
+	private static ILoggerFactory LoggerFactoryThrowingFrom(LogLevel level) =>
+		LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new ThrowingLoggerProvider(level)));
+
+	private sealed class ThrowingLoggerProvider(LogLevel level) : ILoggerProvider, ILogger
+	{
+		public ILogger CreateLogger(string categoryName) => this;
+
+		public IDisposable? BeginScope<TState>(TState state)
+			where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => logLevel >= level;
+
+		public void Log<TState>(
+			LogLevel logLevel,
+			EventId eventId,
+			TState state,
+			Exception? exception,
+			Func<TState, Exception?, string> formatter
+		) => throw new IOException("log file locked");
+
+		public void Dispose() { }
+	}
+
 	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params IRenderEventSink[] sinks)
 	{
 		var (loggerFactory, logs) = CollectedLogs.Create();
+		return (CreateSession(loggerFactory, sinks), logs);
+	}
+
+	private static RenderTrackingSession CreateSession(ILoggerFactory loggerFactory, params IRenderEventSink[] sinks)
+	{
 		var services = new ServiceCollection();
 		foreach (var sink in sinks)
 			services.AddSingleton<IRenderEventSink>(sink);
 		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), loggerFactory);
-		return (new RenderTrackingSession(holder, services.BuildServiceProvider(), loggerFactory), logs);
+		return new RenderTrackingSession(holder, services.BuildServiceProvider(), loggerFactory);
 	}
 
 	private sealed class RecordingSink(string name) : IRenderEventSink

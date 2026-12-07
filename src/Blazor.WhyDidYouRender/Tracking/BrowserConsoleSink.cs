@@ -18,13 +18,17 @@ internal sealed record BrowserRenderMessage(
 	string VerdictText,
 	RenderSeverity Severity,
 	string? Timing,
+	BrowserRenderDetails? Details
+);
+
+/// <summary>What's inside a render's group. At Minimal verbosity there's none, and the render is a single line.</summary>
+internal sealed record BrowserRenderDetails(
 	string Headline,
 	BrowserLabeledText? Triggers,
 	BrowserChange[] Changes,
 	string? MoreChanges,
 	BrowserLabeledText? Tip,
-	string Footer,
-	bool Minimal
+	string Footer
 );
 
 /// <summary>A line whose label is drawn in a quieter color than its text.</summary>
@@ -65,6 +69,11 @@ internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
 /// a path base, a content security policy) turns browser output off for the session with one warning.
 /// Static and prerendered renders can't reach JavaScript, so they're skipped.
 /// </para>
+/// <para>
+/// Once it's off in WebAssembly, where the logger output was only off because this one was on, events go to
+/// <c>ILogger</c> instead (<see cref="TrackingOptions.FallsBackToLogger"/>). The ones queued before that are lost:
+/// logging them later would mean wording every event for the log as well, in case the script doesn't load.
+/// </para>
 /// </remarks>
 internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, IDisposable
 {
@@ -72,7 +81,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	/// The start of the SHA-256 of whydidyourender.ts. Change the script and <c>BrowserScriptContractTests</c> fails with
 	/// the new value to put here. A constant, so trimming can't break it the way it could reading the assembly's version.
 	/// </summary>
-	public const string ScriptVersion = "566957d4595a";
+	public const string ScriptVersion = "da2e394a2061";
 
 	/// <summary>
 	/// Where the Razor SDK serves the script from this package. The version makes the address new whenever the script
@@ -82,18 +91,26 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	private readonly IServiceProvider _services;
 	private readonly ILogger _logger;
+	private readonly LoggerSink _fallback;
 	private readonly Channel<BrowserEntry> _queue;
 	private readonly int _maxBatch;
 	private readonly TimeSpan _callTimeout;
 	private readonly CancellationTokenSource _stop = new();
 
 	private IJSObjectReference? _module;
+
+	/// <summary>For the loop's own log messages: only a write is handed the session. One sink per scope, so it's always the same id.</summary>
 	private string _sessionId = "";
 	private int _isLoopStarted;
 	private int _isOff;
 	private int _isPaused;
 	private int _dropped;
 
+	/// <remarks>
+	/// The limits are round numbers, not measured ones. 500 waiting messages bound what a session with a slow browser keeps
+	/// in memory. 100 in a call bound what the browser draws in one go, and what a failed call loses. 5 seconds is ample for
+	/// a slow connection, and far less than the minute Blazor Server waits by default, while the queue would overflow.
+	/// </remarks>
 	public BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory)
 		: this(services, loggerFactory, capacity: 500, maxBatch: 100, callTimeout: TimeSpan.FromSeconds(5)) { }
 
@@ -101,6 +118,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	{
 		_services = services;
 		_logger = NonThrowingLogger.Create(loggerFactory);
+		_fallback = new LoggerSink(loggerFactory);
 		_maxBatch = maxBatch;
 		_callTimeout = callTimeout;
 		_queue = Channel.CreateBounded<BrowserEntry>(
@@ -119,12 +137,21 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	/// <summary>The loop that drains the queue, so tests can wait for it to end. Nothing else waits on it.</summary>
 	internal Task Loop { get; private set; } = Task.CompletedTask;
 
-	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && Volatile.Read(ref _isOff) == 0;
+	private bool IsOff => Volatile.Read(ref _isOff) != 0;
+
+	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && (!IsOff || options.FallsBackToLogger);
 
 	public void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
 	{
+		if (IsOff)
+		{
+			if (options.FallsBackToLogger)
+				_fallback.Write(renderEvent, session, options);
+			return;
+		}
+
 		var isStaticRender = renderEvent.IsInteractive == false;
-		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
+		if (isStaticRender)
 			return;
 
 		Enqueue(new(ToMessage(renderEvent, session, options), null), session);
@@ -132,8 +159,15 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
 	{
+		if (IsOff)
+		{
+			if (options.FallsBackToLogger)
+				_fallback.WriteWarning(warning, session, options);
+			return;
+		}
+
 		var isStaticRender = warning.IsInteractive == false;
-		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
+		if (isStaticRender)
 			return;
 
 		var view = RenderEventFormatter.FormatWarning(warning);
@@ -194,15 +228,21 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			view.Verdict,
 			view.Severity,
 			RenderEventFormatter.FormatTiming(view),
+			options.Verbosity == TrackingVerbosity.Minimal
+				? null
+				: ToDetails(view, RenderEventFormatter.FormatSession(session.Id, renderEvent.RendererName))
+		);
+	}
+
+	private static BrowserRenderDetails ToDetails(RenderEventView view, string footer) =>
+		new(
 			view.Headline,
 			view.Triggers.Count == 0 ? null : new(RenderEventFormatter.TriggersLabel, string.Join(", ", view.Triggers)),
 			[.. view.Changes.Select(c => new BrowserChange(c.Kind, c.Name, c.Previous, c.Current, c.Note))],
-			view.ChangesNotListed == 0 ? null : RenderEventFormatter.FormatMoreChanges(view.ChangesNotListed),
-			view.Tip is null ? null : new(RenderEventFormatter.TipLabel, view.Tip),
-			RenderEventFormatter.FormatSession(session.Id, renderEvent.RendererName),
-			options.Verbosity == TrackingVerbosity.Minimal
+			RenderEventFormatter.FormatMoreChanges(view),
+			view.Tip is { } tip ? new(RenderEventFormatter.TipLabel, tip) : null,
+			footer
 		);
-	}
 
 	private async Task DrainAsync()
 	{
@@ -243,6 +283,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			if (module is null)
 				return false;
 
+			// Sent as a string because JS interop would serialize the records by reflection, which trimming can break.
 			var json = JsonSerializer.Serialize(
 				new BrowserBatch(
 					[.. batch],
@@ -280,6 +321,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		IJSRuntime? jsRuntime;
 		try
 		{
+			// Not a constructor parameter: the outputs are created together, so a scope without one would lose them all.
 			jsRuntime = _services.GetService<IJSRuntime>();
 		}
 		catch (ObjectDisposedException) when (!_stop.IsCancellationRequested)

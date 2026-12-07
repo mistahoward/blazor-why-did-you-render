@@ -32,7 +32,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `Enabled` | `true` | Turns tracking on and off. When it's turned back on, each component's next render is reported as a first render: a fresh baseline. |
-| `Output` | `Both` | Where renders go: `Console` (`ILogger`, so wherever your app's logging goes, not only a console), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once. |
+| `Output` | `Both` | Where renders go: `Console` (`ILogger`, so wherever your app's logging goes, not only a console), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once: through the browser console script, or through `ILogger` if [the script can't load](output.md#when-the-browser-console-script-cant-load). |
 | `AllowBrowserConsoleOutsideDevelopment` | `false` | Lets a server outside the Development environment write to the browser console. With it off there, `Output`'s `BrowserConsole` part is ignored. `ILogger`, OpenTelemetry, WebAssembly and MAUI Hybrid aren't affected. See [Privacy](#privacy). |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
 | `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
@@ -49,7 +49,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `DetectAvoidableRenders` | `true` | Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell", with the reason "avoidable-render detection is off". |
 | `FrequentRerenderThreshold` | `5` | Renders per second, per component, above which a render gets flagged as frequent: it logs as a warning and says how many renders there were in the last second. `0` turns the flag off. |
 | `TrackPerformance` | `true` | Times each render's `BuildRenderTree`. With it off, renders have no time, and there's no render-time metric. |
-| `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". |
+| `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". `0` lists none and only counts them: "3 parameters or fields not listed". |
 | `OpenTelemetrySpans` | `None` | Which renders get a span when `Output` includes `OpenTelemetry`: `None`, `Avoidable` or `All`. Each span is its own trace, linked to whatever was running when the render happened. |
 | `EnableOtelMetrics` | `true` | Records the render metrics when `Output` includes `OpenTelemetry`. Turn it off if you only want spans. |
 
@@ -115,7 +115,12 @@ record with the same values isn't a change.
 - `MaxComparisonDepth = 0` compares it by reference instead, so only a new instance is a change.
 - `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so
   items added, removed or replaced in place all count as changes. It copies up to 1,000 elements. It works on lists,
-  arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates.
+  arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On
+  something that isn't a collection, like a record or a string, it does nothing: the value is compared as if it weren't
+  set. Only the items get copied, so a collection that can hold more than those, like a page with a total count, is
+  "can't tell" when its items didn't change. Use a plain collection, like `List<T>`, `HashSet<T>` or
+  `Dictionary<TKey, TValue>`, and keep the total in a field of the component. The items have to be immutable too. A record
+  in a list or set doesn't have to be `sealed` for that, but one that's a dictionary's key or value does.
 - `Description` is a note for whoever reads the code. WhyDidYouRender doesn't show it.
 
 It also works on a computed property with no backing field (it reads the getter), and on a `[Parameter]`.

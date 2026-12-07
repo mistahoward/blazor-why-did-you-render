@@ -15,8 +15,8 @@ of components and nothing to clean up. Each user's renders go to that user's ses
 request, WebAssembly app or MAUI WebView.
 
 Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name), and
-otherwise stops tracking that one component.
+type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name, a warning
+it couldn't send), and otherwise stops tracking that one component instance.
 
 ## What asked for the render
 
@@ -43,17 +43,26 @@ event in a component that hosts its own tracker.
   `DateTimeOffset` at the same moment with another offset, or a `Uri` written another way.
 - Records and other types with value equality, by value. A new instance with the same values is "new instance, equal
   value", not a change, as long as its type can't change: every member is a simple value or another immutable type,
-  set only when it's created. The tracker doesn't take the type's own `Equals` at its word, since a hand-written one
-  may compare only an `Id`. It compares every field as well, private ones and nested objects included, and a
-  difference in any of them is a change.
+  set only when it's created. A record or class in there has to be `sealed` too, since a member declared as one that
+  isn't can hold an object of a mutable class that derives from it. The tracker doesn't take the type's own `Equals` at
+  its word, since a hand-written one may compare only an `Id`. It compares every field as well, private ones and nested
+  objects included, and a difference in any of them is a change.
 - A mutable object can't be compared when it's the same instance again, since the parent may have changed it in
   place, or when a new one is equal to the old. Equal says nothing about what it holds: a record or tuple holding a
   `List<T>` compares the list by reference, and an entity's `Equals` may compare only its `Id`. That holds with
   `[TrackState(MaxComparisonDepth = 0)]` too.
+- A collection marked `[TrackState(TrackCollectionContents = true)]` by its items, against a copy from the last render
+  instead of what the component has now, since either side can change a list in place. Items the component added and
+  already showed aren't a change when the parent passes the list again. Ones that haven't been shown yet are. If the
+  component replaces the list it's passed, by sorting it in `OnParametersSet` for example, it's still the parent's change
+  when the items passed aren't the ones last shown.
 - A `RenderFragment` is unchanged only when it's the exact same instance. A new one can't be compared, because it
   draws whatever its parent's state is now.
 - Handlers and `EventCallback`s are unchanged when they call the same method on the same object. A new lambda can't
   be compared - it could capture anything.
+- The same element (`ElementReference`) or `IJSObjectReference` passed again is unchanged. The same
+  `IJSInProcessObjectReference` or `DotNetObjectReference<T>` can't be compared, since the component can read something
+  else through it.
 - An expression, like the `ValueExpression` that `@bind-Value` passes, can't be compared. Razor builds a new one on
   every parent render.
 - Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above. One that can't be
@@ -64,6 +73,11 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 
 - Simple values and structs, tuples included, by value.
 - Other objects by reference, so a new instance is a change.
+- An `@ref`, an `IJSObjectReference` or a `DotNetObjectReference<T>` gets set once there's a first render to refer to.
+  That isn't a change, but the component might show that it's there now (`disabled="@(_module is null)"`) or pass it on
+  (`<Popover Anchor="_button" />`), so the next render is "can't tell". Replacing it later is a change, like with any
+  other object, except for an `ElementReference`: Blazor sets a new one whenever it recreates the element, so that's
+  "can't tell" again. `[TrackState]` makes every one of these a change.
 - `[TrackState]` members by value, every field of an immutable type included, and
   `[TrackState(TrackCollectionContents = true)]` collections by their elements.
   [Configuration](configuration.md#attributes) has the details.
@@ -113,8 +127,24 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 
 - A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance. An error
   boundary's `CurrentException` is one, so a boundary never gets "avoidable".
+- A field, parameter or service declared as a record or class that can't change, when the object in it is of one that
+  derives from it and can. A plain `record Shape(string Name)` that isn't `sealed` is fine until it's a `MutableShape`.
+- Something that holds a record or class that isn't `sealed`, even an immutable one: a record inside another record or
+  a tuple, the items of an `ImmutableList<Shape>`, or a dictionary's keys or values, marked or not. The tracker doesn't
+  look at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked
+  `[TrackState(TrackCollectionContents = true)]` don't have to be `sealed`, since it copies those and looks at each one.
+- A field the component can read something else through: a component's `@ref` (`@_child.Count`), an
+  `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`. That last one
+  doesn't count when it refers to the component itself, `T` is the class that declares the field, and the field isn't
+  `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
 - A collection marked that way whose items are mutable objects, since the copy holds the same objects.
+- A collection marked that way that can hold more than its items, like a `PagedList<T>` with a `TotalCount`. Only the
+  items get copied, so a new total would go unseen. The collections in `System.Collections` and the namespaces under it
+  don't count, except `BlockingCollection<T>`, which also has `IsAddingCompleted`. Neither does a class that only adds
+  methods to one of them, unless it wraps one that holds more, like a class derived from `Collection<T>` around a `PagedList<T>`.
+  Any other class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET Core's `StringValues`
+  included. It goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>` counts too.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
   so a change past them would go unseen.
 - A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was
@@ -128,12 +158,14 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
   `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
-  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IJSInProcessRuntime`,
-  `IServiceProvider`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own
-  `IRenderTrackingSession`. `IConfiguration` does count, since its values can change when it reloads.
+  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
+  `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
+  `IConfiguration` does count, since its values can change when it reloads. So does `IJSInProcessRuntime`, since the
+  component can show what its `Invoke` returns.
 - Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
   one is "can't tell" too, not "necessary".
-- The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
+- The service an `OwningComponentBase<TService>` owns, by the same rules, except that its class has to be `sealed` not to
+  count. Looking at the service would create it. You can't put an attribute on it. If it
   doesn't change what the component shows, inherit `OwningComponentBase` and keep the service in a field of your own
   marked `[IgnoreState]`.
 
@@ -145,8 +177,12 @@ be compared either.
 
 To get a real verdict instead:
 
-- Use immutable records for what you show, and replace them instead of changing them.
-- Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable.
+- Use immutable records for what you show, and replace them instead of changing them. Make them `sealed`, so the
+  tracker knows nothing mutable derives from them: `public sealed record Address(string Street, string City);`. A record
+  inside another record, a tuple, an immutable collection or a dictionary has to be.
+- Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use a
+  plain collection there, like `List<T>`, `HashSet<T>` or `Dictionary<TKey, TValue>`, and keep anything else, like a
+  page's total count, in a field or parameter of its own.
 - If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
   that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
   the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.
@@ -163,6 +199,9 @@ avoidable when it wasn't. That covers:
 
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
+- JavaScript called through a cast while rendering: an injected `IJSRuntime` cast to `IJSInProcessRuntime`, or a field
+  or parameter declared `IJSObjectReference` cast to `IJSInProcessObjectReference`. Keep it in a field declared as the
+  in-process type and it counts;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
 - what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or

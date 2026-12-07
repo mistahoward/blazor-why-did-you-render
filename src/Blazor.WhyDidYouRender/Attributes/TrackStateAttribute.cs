@@ -32,7 +32,10 @@ public sealed partial class TrackStateAttribute : Attribute
 	/// </summary>
 	/// <remarks>
 	/// The copy holds the elements themselves, so a change inside a mutable element looks the same. Keep the elements
-	/// immutable, such as records, for the tracker to see every change. The copy costs time at every render.
+	/// immutable, such as records, for the tracker to see every change. It holds nothing else either, so renders where the
+	/// items didn't change are "can't tell" for a collection that can hold more than those, such as a page with a total
+	/// count. The copy costs time at every render.
+	/// On a value that isn't a collection, it does nothing: the value is compared as if this weren't set.
 	/// </remarks>
 	public bool TrackCollectionContents { get; set; } = false;
 

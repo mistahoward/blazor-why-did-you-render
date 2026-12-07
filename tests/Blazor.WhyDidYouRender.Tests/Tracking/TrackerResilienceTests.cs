@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.ObjectModel;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
@@ -18,7 +19,7 @@ public class TrackerResilienceTests
 		using var _ = bunit;
 		var cut = bunit.Render<ItemList>();
 
-		cut.Instance.Items.AddDuringNextCopy = 3;
+		cut.Instance.Source.AddDuringNextCopy = 3;
 		cut.InvokeAsync(cut.Instance.Refresh);
 
 		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
@@ -30,11 +31,11 @@ public class TrackerResilienceTests
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<ItemList>();
-		cut.Instance.Items.AddDuringNextCopy = 3;
+		cut.Instance.Source.AddDuringNextCopy = 3;
 		cut.InvokeAsync(cut.Instance.Refresh);
 
 		// Back to what the first render had. The second one showed the 3, so this render is needed.
-		cut.Instance.Items.Remove(3);
+		cut.Instance.Source.Remove(3);
 		cut.InvokeAsync(cut.Instance.Refresh);
 		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
 
@@ -49,7 +50,7 @@ public class TrackerResilienceTests
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<ItemList>();
-		cut.Instance.Items.AddDuringNextCopy = 3;
+		cut.Instance.Source.AddDuringNextCopy = 3;
 		cut.InvokeAsync(cut.Instance.Refresh);
 
 		cut.InvokeAsync(cut.Instance.Refresh);
@@ -219,10 +220,11 @@ public class TrackerResilienceTests
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
-		var items = new ItemsChangedMidCopy();
+		ItemsChangedMidCopy source = [1, 2];
+		var items = source.AsReadOnly();
 		var cut = bunit.Render<ItemLabel>(p => p.Add(c => c.Items, items));
 
-		items.AddDuringNextCopy = 3;
+		source.AddDuringNextCopy = 3;
 		for (var i = 0; i < 2; i++)
 		{
 			cut.Render(p => p.Add(c => c.Items, items));
@@ -343,7 +345,7 @@ public class TrackerResilienceTests
 	private sealed class ItemLabel : TrackedComponentBase
 	{
 		[Parameter, TrackState(TrackCollectionContents = true)]
-		public ItemsChangedMidCopy? Items { get; set; }
+		public ReadOnlyCollection<int>? Items { get; set; }
 	}
 
 	private class Label : TrackedComponentBase
@@ -376,38 +378,40 @@ public class TrackerResilienceTests
 
 	private sealed class ItemList : TrackedComponentBase
 	{
+		public ItemList() => Items = Source.AsReadOnly();
+
+		[IgnoreState]
+		public ItemsChangedMidCopy Source { get; } = [1, 2];
+
 		[TrackState(TrackCollectionContents = true)]
-		public ItemsChangedMidCopy Items { get; } = new();
+		public ReadOnlyCollection<int> Items { get; }
 
 		public void Refresh() => StateHasChanged();
 	}
 
-	/// <summary>Adds an item while it's being copied, as another thread would.</summary>
-	private sealed class ItemsChangedMidCopy : IReadOnlyCollection<int>
+	/// <summary>
+	/// Adds an item while it's being copied, as another thread would. The components only hold a read-only view of it: a
+	/// copy never shows everything about a collection with a member of its own.
+	/// </summary>
+	private sealed class ItemsChangedMidCopy : List<int>, IEnumerable<int>
 	{
-		private readonly List<int> _items = [1, 2];
-
 		public int? AddDuringNextCopy { get; set; }
 
-		public int Count => _items.Count;
-
-		public void Remove(int item) => _items.Remove(item);
-
-		public IEnumerator<int> GetEnumerator()
+		IEnumerator<int> IEnumerable<int>.GetEnumerator()
 		{
-			foreach (var item in _items)
+			foreach (var item in this)
 			{
 				if (AddDuringNextCopy is { } added)
 				{
 					AddDuringNextCopy = null;
-					_items.Add(added);
+					Add(added);
 				}
 
 				yield return item;
 			}
 		}
 
-		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+		IEnumerator IEnumerable.GetEnumerator() => ((IEnumerable<int>)this).GetEnumerator();
 	}
 
 	private sealed class TwoBrokenGetters : TrackedComponentBase

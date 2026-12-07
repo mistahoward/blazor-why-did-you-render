@@ -6,15 +6,22 @@
 <h1>WhyDidYouRender samples</h1>
 
 <p>
-	Every page here inherits <code>TrackedComponentBase</code>, so each of its renders is reported: in the browser
-	console as a collapsed group, and through <code>ILogger</code>. Each report says whether the render was needed, why,
-	and what asked for it.
+	Every page here inherits <code>TrackedComponentBase</code>, so each of its renders is reported, with whether it was
+	needed, why, and what asked for it. Look for a collapsed group per render in the browser console.
+</p>
+<p>
+	On Interactive Server and in MAUI Hybrid, each render is logged through <code>ILogger</code> too. In WebAssembly
+	<code>ILogger</code> writes to the same browser console, so you only get the group. When you load a
+	page of the Blazor Web App sample, the server renders it once first, and that render is only in the server's log.
 </p>
 
 <h2>How to read a report</h2>
 <ul>
 	<li><strong>first render</strong>: the baseline later renders are compared with.</li>
-	<li><strong>necessary</strong>: a parameter or a field the component shows changed.</li>
+	<li>
+		<strong>necessary</strong>: a parameter or a field the component shows changed, or the component asked for the
+		render with <code>StateHasChangedIntentionally()</code>.
+	</li>
 	<li><strong>avoidable</strong>: nothing it tracks changed, and it could see everything that could have.</li>
 	<li><strong>can't tell</strong>: it can't see inside something that might have changed, so it won't guess.</li>
 </ul>

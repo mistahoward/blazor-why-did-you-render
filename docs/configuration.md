@@ -90,6 +90,10 @@ startup too, even with `Enabled` set to `false`. So does an exception from your 
 and MAUI, tracking switches off and logs an error (event id 1200) that names the setting when it can. It leaves out the
 value, in case it's a secret.
 
+If a reload brings in a value that can't be read, the previous settings stay and one warning (event id 1201) names the
+setting, again without the value. If your app uses `IOptionsMonitor<WhyDidYouRenderConfig>` itself, .NET also throws:
+from your own call to `IConfigurationRoot.Reload()`, and from `CurrentValue` until the value is fixed.
+
 Settings that are allowed but probably not what you meant get a warning: tracking on with nothing written anywhere
 (`Output` set to `None`, say), `OpenTelemetry` output with `EnableOtelMetrics` off and `OpenTelemetrySpans` set to
 `None`, and `EnableStateTracking` off. Each one is logged once at startup (in WebAssembly and MAUI, when the first

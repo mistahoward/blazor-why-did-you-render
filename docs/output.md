@@ -42,7 +42,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | 1105 | Debug | `Blazor.WhyDidYouRender` | A session has no browser console output, and why. |
 | 1106 | Information | `Blazor.WhyDidYouRender` | A server outside Development is keeping the browser console off. Logged once. |
 | 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid or can't be read, so tracking is off. |
-| 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid, so the previous ones stay. |
+| 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid or can't be read, so the previous ones stay. |
 | 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, or is a 3.x setting. |
 | 2000 | Information or Warning | `Blazor.WhyDidYouRender.Renders` | A render. |
 | 2100 | Warning | `Blazor.WhyDidYouRender.Renders` | `StateHasChanged` was called from a background thread. |

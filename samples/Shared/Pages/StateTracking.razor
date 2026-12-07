@@ -28,8 +28,9 @@
 <div class="explain">
 	<ul>
 		<li>
-			<strong>Adding to the plain list:</strong> <em>can't tell</em>, naming <code>_untracked</code>. A plain
-			<code>List&lt;string&gt;</code> field is compared by reference, and adding an item doesn't change the reference.
+			<strong>Adding to the plain list:</strong> <em>can't tell</em>, naming <code>_untracked</code>. The field is
+			<code>readonly</code>, so it always holds the same list and there's nothing to compare. The items can still
+			change, and the tracker doesn't look at those unless you mark the list.
 		</li>
 		<li>
 			<strong>Adding to the marked list:</strong> <em>necessary</em>, with <code>[2 items] → [3 items]</code>, because

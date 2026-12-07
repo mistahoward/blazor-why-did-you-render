@@ -22,12 +22,17 @@ look at the console.
   re-renders when its parent does, even though the parameter never changes.
 - **What the tracker can see:** a plain list, a list marked `[TrackState(TrackCollectionContents = true)]`, and a record.
 - **State changed after a render ([#8](https://github.com/mistahoward/blazor-why-did-you-render/issues/8)).**
-- **A timer ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)):** renders from a background
-  thread through `InvokeAsync`.
+- **A timer ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)):** renders a timer
+  asks for through `InvokeAsync`.
 - **Intentional renders ([#2](https://github.com/mistahoward/blazor-why-did-you-render/issues/2)):**
   `StateHasChangedIntentionally()`.
 - **StateHasChanged from another thread ([#6](https://github.com/mistahoward/blazor-why-did-you-render/issues/6)):** the
   warning, and the fix.
+- **Several StateHasChanged calls, one render:** how Blazor folds the calls in one event handler into one render.
+- **Frequent renders:** a stopwatch that renders often enough to be flagged.
+- **Two-way binding:** a text box that sets its own parameter before it tells its parent.
+- **An injected service:** why it makes a render "can't tell", and when `[Inject, IgnoreState]` is the way out.
+- **A component with its own base class:** one that can't inherit `TrackedComponentBase` and hosts its own tracker.
 
 ## The MAUI sample
 

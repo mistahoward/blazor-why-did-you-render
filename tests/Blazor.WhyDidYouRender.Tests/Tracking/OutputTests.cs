@@ -55,6 +55,17 @@ internal static class Warnings
 		);
 }
 
+/// <summary>A logger factory for the code under test, and the collector that gets everything logged through it.</summary>
+internal static class CollectedLogs
+{
+	public static (ILoggerFactory Factory, FakeLogCollector Logs) Create(LogLevel minimumLevel = LogLevel.Trace)
+	{
+		var logs = new FakeLogCollector();
+		var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(minimumLevel).AddProvider(new FakeLoggerProvider(logs)));
+		return (factory, logs);
+	}
+}
+
 public class RenderEventFormatterTests
 {
 	private static readonly TrackingOptions _normal = TestTrackingOptions.Default;
@@ -383,9 +394,8 @@ public class LoggerSinkTests
 
 	private static (LoggerSink Sink, FakeLogCollector Logs) CreateSink(LogLevel minimumLevel = LogLevel.Trace)
 	{
-		var logs = new FakeLogCollector();
-		var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(minimumLevel).AddProvider(new FakeLoggerProvider(logs)));
-		return (new LoggerSink(factory), logs);
+		var (loggerFactory, logs) = CollectedLogs.Create(minimumLevel);
+		return (new LoggerSink(loggerFactory), logs);
 	}
 }
 
@@ -471,10 +481,7 @@ public class RenderTrackingSessionTests
 
 	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params RecordingSink[] sinks)
 	{
-		var logs = new FakeLogCollector();
-		var loggerFactory = LoggerFactory.Create(builder =>
-			builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new FakeLoggerProvider(logs))
-		);
+		var (loggerFactory, logs) = CollectedLogs.Create();
 		var services = new ServiceCollection();
 		foreach (var sink in sinks)
 			services.AddSingleton<IRenderEventSink>(sink);
@@ -527,11 +534,7 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var renders = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.RendersInstrument
-		);
+		using var renders = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.RendersInstrument);
 		var sink = new TelemetrySink(meterFactory);
 
 		sink.Write(
@@ -552,11 +555,7 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var renders = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.RendersInstrument
-		);
+		using var renders = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.RendersInstrument);
 		var triggers = new RenderTriggers(false, [], ["Click"], 1, false) { IsIntentional = true };
 
 		new TelemetrySink(meterFactory).Write(Renders.Create(triggers: triggers), new FakeSession("s"), _metricsOn);
@@ -569,11 +568,7 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var warnings = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.WarningsInstrument
-		);
+		using var warnings = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.WarningsInstrument);
 
 		new TelemetrySink(meterFactory).WriteWarning(Warnings.OffRendererThread(), new FakeSession("s"), _metricsOn);
 
@@ -587,16 +582,8 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var renders = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.RendersInstrument
-		);
-		using var warnings = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.WarningsInstrument
-		);
+		using var renders = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.RendersInstrument);
+		using var warnings = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.WarningsInstrument);
 		var sink = new TelemetrySink(meterFactory);
 
 		sink.Write(Renders.Create(), new FakeSession("s"), _metricsOn);
@@ -625,11 +612,7 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var renders = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.RendersInstrument
-		);
+		using var renders = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.RendersInstrument);
 		var triggers = new RenderTriggers(parametersSet, [], [], stateHasChangedCalls, lifecycle);
 
 		new TelemetrySink(meterFactory).Write(
@@ -659,11 +642,7 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var renders = new MetricCollector<long>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.RendersInstrument
-		);
+		using var renders = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.RendersInstrument);
 		var triggers = new RenderTriggers(parametersSet, [], hasEvent ? ["Click"] : [], stateHasChangedCalls, lifecycle)
 		{
 			IsIntentional = intentional,
@@ -683,11 +662,7 @@ public class TelemetryMetricsTests
 	{
 		using var provider = CreateMeterFactory();
 		var meterFactory = provider.MeterFactory();
-		using var durations = new MetricCollector<double>(
-			meterFactory,
-			WhyDidYouRenderTelemetry.MeterName,
-			WhyDidYouRenderTelemetry.RenderDurationInstrument
-		);
+		using var durations = meterFactory.Collect<double>(WhyDidYouRenderTelemetry.RenderDurationInstrument);
 
 		new TelemetrySink(meterFactory).Write(Renders.Create(duration: TimeSpan.FromMilliseconds(250)), new FakeSession("s"), _metricsOn);
 
@@ -727,6 +702,10 @@ internal static class MeterFactoryProviderExtensions
 {
 	public static System.Diagnostics.Metrics.IMeterFactory MeterFactory(this ServiceProvider provider) =>
 		provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>();
+
+	/// <summary>Collects what one of the library's instruments records on meters from this factory.</summary>
+	public static MetricCollector<T> Collect<T>(this System.Diagnostics.Metrics.IMeterFactory meterFactory, string instrument)
+		where T : struct => new(meterFactory, WhyDidYouRenderTelemetry.MeterName, instrument);
 }
 
 /// <summary>Span tests listen to every ActivitySource in the process, so they run on their own.</summary>

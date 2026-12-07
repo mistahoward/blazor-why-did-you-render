@@ -267,11 +267,8 @@ public class BrowserConsoleSinkTests
 	)
 	{
 		var js = new FakeJSRuntime();
-		var logs = new FakeLogCollector();
+		var (loggerFactory, logs) = CollectedLogs.Create();
 		var services = new ServiceCollection().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
-		var loggerFactory = LoggerFactory.Create(builder =>
-			builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new FakeLoggerProvider(logs))
-		);
 		var sink = new BrowserConsoleSink(services, loggerFactory, capacity, maxBatch, callTimeout ?? TimeSpan.FromSeconds(5));
 		return (sink, js, logs);
 	}

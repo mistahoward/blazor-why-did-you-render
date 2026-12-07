@@ -433,6 +433,21 @@ public class OptionsHolderTests
 		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
 	}
 
+	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	public async Task Startup_validation_stops_a_hosted_app_with_a_setting_that_cannot_be_read(string enabled)
+	{
+		var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Enabled", enabled), new("Output", "Browser")]).Build();
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRender(configuration);
+		using var provider = services.BuildServiceProvider();
+
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartupValidationOf(provider).StartAsync(default));
+
+		Assert.Contains("'Output'", exception.Message);
+	}
+
 	[Fact]
 	public async Task Startup_validation_passes_valid_settings()
 	{

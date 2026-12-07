@@ -1,0 +1,1 @@
+-   **Event handlers are named more accurately.** Only real bindings show as `@bind`: a Blazor method used as a handler, like `@onclick="OnSave.InvokeAsync"`, shows its own name (`InvokeAsync`). A local function shows its name (`Save`) instead of `lambda in OnInitialized`.

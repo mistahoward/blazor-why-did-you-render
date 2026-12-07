@@ -65,7 +65,8 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 	{
 		try
 		{
-			LogMessages.TrackingFailed(_logger, TrackedFieldCatalog.For(componentType).FriendlyName, failure, exception);
+			var component = TrackedFieldCatalog.For(componentType).FriendlyName;
+			LogMessages.TrackingFailed(_logger, component, failure, LogMessages.OutcomeOf(failure), exception);
 		}
 		catch (Exception)
 		{

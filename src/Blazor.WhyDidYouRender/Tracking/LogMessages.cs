@@ -82,9 +82,29 @@ internal static partial class LogMessages
 	[LoggerMessage(
 		EventId = 1100,
 		Level = LogLevel.Warning,
-		Message = "WhyDidYouRender stopped tracking an instance of {Component} after a {Failure} failure. Other components are still tracked."
+		Message = "WhyDidYouRender hit a failure ({Failure}) while tracking an instance of {Component}. {Outcome}"
 	)]
-	public static partial void TrackingFailed(ILogger logger, string component, TrackingFailure failure, Exception exception);
+	public static partial void TrackingFailed(
+		ILogger logger,
+		string component,
+		TrackingFailure failure,
+		string outcome,
+		Exception exception
+	);
+
+	/// <summary>What a failure meant for the instance it happened in. It has to match what <see cref="ComponentRenderTracker"/> does.</summary>
+	public static string OutcomeOf(TrackingFailure failure) =>
+		failure switch
+		{
+			TrackingFailure.State or TrackingFailure.EventHandlerName or TrackingFailure.PublishWarning =>
+				"That instance is still tracked.",
+			TrackingFailure.Setup
+			or TrackingFailure.Parameters
+			or TrackingFailure.Render
+			or TrackingFailure.Event
+			or TrackingFailure.Publish => "That instance is no longer tracked.",
+			_ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Decide what the log says about this kind."),
+		};
 
 	[LoggerMessage(
 		EventId = 1101,

@@ -98,6 +98,33 @@ public class ValueComparerTests
 		Assert.False(ValueComparer.AreEqual(previous, current, ComparisonMode.Value));
 	}
 
+	public static TheoryData<object, object> NewInstancesHoldingTheSame() =>
+		new()
+		{
+			{ new IdOnlyClass(1, "Ada"), new IdOnlyClass(1, string.Concat("A", "da")) },
+			{ new IdOnlyStruct(1, null), new IdOnlyStruct(1, null) },
+			{ new NoFields(), new NoFields() },
+			{ new Uri("https://example.com/a"), new Uri("https://example.com/a") },
+			{ new Version(4, 0, 1), new Version(4, 0, 1) },
+			{ _noon, new DateTimeOffset(_noon.DateTime, _noon.Offset) },
+			{ _noon.DateTime, new DateTime(_noon.Ticks) },
+			{ double.NaN, -double.NaN },
+			{ float.NaN, -float.NaN },
+			{ Half.NaN, -Half.NaN },
+			{ new Reading(1.5m, double.NaN, default), new Reading(1.5m, -double.NaN, default) },
+			{ System.Drawing.Color.FromArgb(1, 2, 3), System.Drawing.Color.FromArgb(1, 2, 3) },
+			{ new ArrayHolder(_numbers, typeof(int)), new ArrayHolder(_numbers, typeof(int)) },
+		};
+
+	[Theory]
+	[MemberData(nameof(NewInstancesHoldingTheSame))]
+	public void Value_mode_finds_new_instances_that_hold_the_same_equal(object previous, object current) =>
+		Assert.True(ValueComparer.AreEqual(previous, current, ComparisonMode.Value));
+
+	[Fact]
+	public void Value_mode_keeps_values_unequal_when_their_own_Equals_says_so() =>
+		Assert.False(ValueComparer.AreEqual(new NeverEqual(1), new NeverEqual(1), ComparisonMode.Value));
+
 	[Fact]
 	public void Value_mode_gets_through_a_long_chain_that_ends_in_a_cycle()
 	{
@@ -389,6 +416,8 @@ public class ValueComparerTests
 
 	private static readonly DateTimeOffset _noon = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
 
+	private static readonly System.Collections.Immutable.ImmutableArray<int> _numbers = [1, 2];
+
 	private static readonly IdOnlyClass _ada = new(1, "Ada");
 
 	private sealed record Reading(decimal? Amount, double Change, DateTime At);
@@ -418,7 +447,18 @@ public class ValueComparerTests
 		public override int GetHashCode() => Id;
 	}
 
+	private sealed record NoFields;
+
 	private sealed record UriHolder(Uri Address);
+
+	private sealed record ArrayHolder(System.Collections.Immutable.ImmutableArray<int> Items, Type ItemType);
+
+	private sealed record NeverEqual(int Id)
+	{
+		public bool Equals(NeverEqual? other) => false;
+
+		public override int GetHashCode() => Id;
+	}
 
 	/// <summary>The last link refers to itself, and its Equals compares nothing.</summary>
 	private sealed record Link

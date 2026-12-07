@@ -34,6 +34,15 @@ public class HandWrittenEqualityTests
 		Assert.Equal(ParameterChangeKind.Changed, Assert.Single(render.Triggers.Parameters).Kind);
 	}
 
+	[Fact]
+	public void A_parameter_holding_the_same_in_every_field_is_still_avoidable()
+	{
+		var render = PassTwice(new Order(7, new Entity(1, "Ada")), new Order(7, new Entity(1, "Ada")));
+
+		Assert.Equal(RenderVerdict.Avoidable, render.Verdict);
+		Assert.Equal(ParameterChangeKind.EqualValue, Assert.Single(render.Triggers.Parameters).Kind);
+	}
+
 	[Theory]
 	[InlineData("#entity", "_entity")]
 	[InlineData("#pair", "_pair")]
@@ -52,6 +61,18 @@ public class HandWrittenEqualityTests
 		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
 		Assert.Equal(field, Assert.Single(render.StateChanges).Name);
 		Assert.Empty(tracking.Failures);
+	}
+
+	[Fact]
+	public void State_replaced_by_one_holding_the_same_is_still_avoidable()
+	{
+		var (bunit, tracking) = CreateContext();
+		using var _ = bunit;
+		var cut = bunit.Render<EntityHolder>();
+
+		cut.Find("#same").Click();
+
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<EntityHolder>().Verdict);
 	}
 
 	private static RenderEvent PassTwice<T>(T before, T after)
@@ -106,6 +127,7 @@ public class HandWrittenEqualityTests
 			AddButton(builder, "entity", () => _entity = new(1, "Grace"));
 			AddButton(builder, "pair", () => _pair = (1, new(1, "Grace")));
 			AddButton(builder, "map", () => _map = new() { [1] = new(1, "Grace") });
+			AddButton(builder, "same", () => (_entity, _pair) = (new(1, "Ada"), (1, new(1, "Ada"))));
 			builder.AddContent(10, $"{_entity.Name} {_pair.Item2.Name} {_map[1].Name} {_price} {_discount}");
 		}
 

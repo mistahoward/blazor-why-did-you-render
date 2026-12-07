@@ -10,24 +10,6 @@ using Microsoft.JSInterop;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
-/// <summary>Kinds of tracking failure, each reported at most once per component type.</summary>
-[Flags]
-internal enum TrackingFailure
-{
-	Setup = 1,
-	Parameters = 2,
-	State = 4,
-	Render = 8,
-	Event = 16,
-	Publish = 32,
-
-	/// <summary>An event's handler couldn't be read. The event is still counted, under a fallback name, and tracking goes on.</summary>
-	EventHandlerName = 64,
-
-	/// <summary>A warning about the component couldn't be sent. Tracking goes on.</summary>
-	PublishWarning = 128,
-}
-
 /// <summary>What a member of a component is to Blazor, which decides how the tracker watches it.</summary>
 internal enum MemberKind
 {
@@ -116,8 +98,9 @@ internal sealed class FieldPlan(
 	public ComparisonMode[] Modes { get; } = modes;
 
 	/// <summary>
-	/// Fields and parameters that could change without the tracker seeing it: mutable objects compared only by
-	/// reference, and members the options leave out. While there are any, a render can't be called avoidable.
+	/// Fields, properties and parameters that could change without the tracker seeing it: mutable objects it has no full
+	/// copy of, and members the options leave out. While there are any, a render can't be called avoidable.
+	/// <see cref="RenderEvent.UnobservedFields"/> adds the ones only that render's values give away.
 	/// </summary>
 	public string[] UnobservedFields { get; } = unobservedFields;
 
@@ -232,7 +215,7 @@ internal sealed class TrackedFieldCatalog
 
 		var candidates = members.Where(m => m.Ignore is null && !NeverHoldsWhatItShows(m.ValueType)).ToList();
 		var stateMembers = candidates.Where(m => m.Kind == MemberKind.State).ToList();
-		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && CouldHoldWhatItShows(m)).ToList();
+		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && !IsLeftToTheParameterDiff(m)).ToList();
 		var services = candidates.Where(m => m.Kind == MemberKind.InjectedService).ToLookup(CanBeTrusted);
 
 		// A component can assign its own parameters, as two-way binding does, so they're compared between renders like state.
@@ -303,18 +286,18 @@ internal sealed class TrackedFieldCatalog
 		ValueComparer.IsSimpleType(type) ? ComparisonMode.Value : ComparisonMode.Reference;
 
 	/// <summary>
-	/// Handlers and render fragments are left to the parameter diff: Blazor hands a component a new instance of
-	/// them whenever its parent renders. So is the expression a bound input gets, which names its field and shows
-	/// nothing unless the component compiles and runs it. So are unmatched attributes, which Blazor builds afresh on
-	/// every call.
+	/// Whether only <see cref="ParameterDiff"/> compares a parameter, so it isn't watched between renders. Handlers and
+	/// render fragments are left to it, because Blazor hands a component a new instance of them whenever its parent
+	/// renders. So is the expression a bound input gets, which names its field and shows nothing unless the component
+	/// compiles and runs it. So are unmatched attributes, which Blazor builds afresh on every call.
 	/// </summary>
-	private bool CouldHoldWhatItShows(TrackedMember parameter)
+	private bool IsLeftToTheParameterDiff(TrackedMember parameter)
 	{
 		var type = parameter.ValueType;
 		var isCodeToRun =
 			typeof(Delegate).IsAssignableFrom(type) || typeof(Expression).IsAssignableFrom(type) || ParameterDiff.IsEventCallback(type);
 		var isUnmatchedValues = string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
-		return !isCodeToRun && !isUnmatchedValues;
+		return isCodeToRun || isUnmatchedValues;
 	}
 
 	/// <summary>

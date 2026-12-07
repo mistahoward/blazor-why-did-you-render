@@ -1,8 +1,0 @@
-<Project>
-  <!-- The samples. Never packed, and never where the E2E scenarios go: those live in tests/Blazor.WhyDidYouRender.E2E.App. -->
-  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
-
-  <PropertyGroup>
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
-</Project>

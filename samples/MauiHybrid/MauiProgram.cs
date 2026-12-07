@@ -1,4 +1,3 @@
-using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 using Microsoft.Extensions.Logging;
 
@@ -17,8 +16,9 @@ public static class MauiProgram
 		// ILogger goes to the debugger's Output window, which is where #13 wanted to read renders.
 		builder.Logging.AddDebug();
 
-		// Both outputs: unlike WebAssembly in a browser, ILogger here doesn't reach the browser console, so nothing doubles up.
-		builder.Services.AddWhyDidYouRender(config => config.Output = TrackingOutput.Both);
+		// The default settings write to both: unlike WebAssembly in a browser, ILogger here doesn't reach the browser
+		// console, so nothing doubles up.
+		builder.Services.AddWhyDidYouRender();
 
 		return builder.Build();
 	}

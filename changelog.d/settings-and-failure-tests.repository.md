@@ -1,1 +1,2 @@
 -   Every setting now has a test that it changes its own options and no others, and a new setting fails that test until it's added. Tests also cover a `FrequentRerenderThreshold` of 0 and the values of `[StateTrackingOptions]`.
+-   The tests for tracking failures check that only the instance that failed stops being tracked, and they pass in any order.

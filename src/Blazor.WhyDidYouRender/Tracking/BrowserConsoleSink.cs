@@ -69,6 +69,11 @@ internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
 /// a path base, a content security policy) turns browser output off for the session with one warning.
 /// Static and prerendered renders can't reach JavaScript, so they're skipped.
 /// </para>
+/// <para>
+/// Once it's off in WebAssembly, where the logger output was only off because this one was on, events go to
+/// <c>ILogger</c> instead (<see cref="TrackingOptions.FallsBackToLogger"/>). The ones queued before that are lost:
+/// logging them later would mean wording every event for the log as well, in case the script doesn't load.
+/// </para>
 /// </remarks>
 internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, IDisposable
 {
@@ -86,6 +91,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	private readonly IServiceProvider _services;
 	private readonly ILogger _logger;
+	private readonly LoggerSink _fallback;
 	private readonly Channel<BrowserEntry> _queue;
 	private readonly int _maxBatch;
 	private readonly TimeSpan _callTimeout;
@@ -112,6 +118,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	{
 		_services = services;
 		_logger = NonThrowingLogger.Create(loggerFactory);
+		_fallback = new LoggerSink(loggerFactory);
 		_maxBatch = maxBatch;
 		_callTimeout = callTimeout;
 		_queue = Channel.CreateBounded<BrowserEntry>(
@@ -130,12 +137,21 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	/// <summary>The loop that drains the queue, so tests can wait for it to end. Nothing else waits on it.</summary>
 	internal Task Loop { get; private set; } = Task.CompletedTask;
 
-	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && Volatile.Read(ref _isOff) == 0;
+	private bool IsOff => Volatile.Read(ref _isOff) != 0;
+
+	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && (!IsOff || options.FallsBackToLogger);
 
 	public void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
 	{
+		if (IsOff)
+		{
+			if (options.FallsBackToLogger)
+				_fallback.Write(renderEvent, session, options);
+			return;
+		}
+
 		var isStaticRender = renderEvent.IsInteractive == false;
-		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
+		if (isStaticRender)
 			return;
 
 		Enqueue(new(ToMessage(renderEvent, session, options), null), session);
@@ -143,8 +159,15 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
 	{
+		if (IsOff)
+		{
+			if (options.FallsBackToLogger)
+				_fallback.WriteWarning(warning, session, options);
+			return;
+		}
+
 		var isStaticRender = warning.IsInteractive == false;
-		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
+		if (isStaticRender)
 			return;
 
 		var view = RenderEventFormatter.FormatWarning(warning);

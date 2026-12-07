@@ -1,0 +1,17 @@
+@inherits TrackedComponentBase
+
+<label>Name <input @bind:get="Value" @bind:set="SetValue" @bind:event="oninput" /></label>
+
+@code {
+	[Parameter]
+	public string Value { get; set; } = "";
+
+	[Parameter]
+	public EventCallback<string> ValueChanged { get; set; }
+
+	private Task SetValue(string? value)
+	{
+		Value = value ?? "";
+		return ValueChanged.InvokeAsync(Value);
+	}
+}

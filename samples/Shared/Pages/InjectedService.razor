@@ -1,0 +1,31 @@
+@page "/injected-service"
+@inherits TrackedComponentBase
+
+<PageTitle>An injected service</PageTitle>
+
+<h1>An injected service</h1>
+
+<div class="children">
+	<ArticleCard />
+	<ClearArticleCard />
+</div>
+
+<div class="explain">
+	<p>
+		Both cards inject <code>NavigationManager</code>, to open another page. Click <strong>Mark as read</strong> twice
+		on each. The first click changes <code>_isRead</code>, so it's <em>necessary</em>. The second changes nothing:
+	</p>
+	<ul>
+		<li>
+			<strong>ArticleCard</strong>: <em>can't tell</em>, <em>it can't see inside Navigation</em>. A service can hold
+			something the component shows, and the tracker can't look.
+		</li>
+		<li>
+			<strong>ClearArticleCard</strong> declares it with <code>[Inject, IgnoreState]</code>: <em>avoidable</em>.
+		</li>
+	</ul>
+	<p>
+		Only do that for a service that doesn't change what the component shows. If it does, like a cart with a count,
+		<em>can't tell</em> is the right answer.
+	</p>
+</div>

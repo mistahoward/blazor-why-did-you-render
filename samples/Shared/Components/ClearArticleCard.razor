@@ -1,0 +1,20 @@
+@inherits TrackedComponentBase
+
+<div class="child">
+	<h3>ClearArticleCard</h3>
+	<p>@(_isRead ? "Read" : "Unread")</p>
+	<button @onclick="MarkAsRead">Mark as read</button>
+	<button @onclick="Open">Open the counter</button>
+</div>
+
+@code {
+	private bool _isRead;
+
+	// The card only navigates with it and shows nothing from it, so the tracker can leave it out.
+	[Inject, IgnoreState]
+	private NavigationManager Navigation { get; set; } = default!;
+
+	private void MarkAsRead() => _isRead = true;
+
+	private void Open() => Navigation.NavigateTo("counter");
+}

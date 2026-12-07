@@ -104,13 +104,13 @@ public class TrackedFieldCatalogTests
 	}
 
 	[Fact]
-	public void Prefixes_a_generic_base_types_field_with_the_types_arguments()
+	public async Task Prefixes_a_generic_base_types_field_with_the_types_arguments()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<People>();
 
-		cut.InvokeAsync(() => cut.Instance.Select(new Person("Ann")));
+		await cut.InvokeAsync(() => cut.Instance.Select(new Person("Ann")));
 
 		Assert.Equal("ListBase<Person>._selected", Assert.Single(tracking.LastFor<People>().StateChanges).Name);
 	}
@@ -121,6 +121,19 @@ public class TrackedFieldCatalogTests
 		var names = TrackedFieldCatalog.For(typeof(Card)).Members.Select(m => m.DisplayName);
 
 		Assert.Equal(["_open", "CardBase._open", "CardBase._open (2)"], names);
+	}
+
+	[Fact]
+	public async Task Ignoring_one_of_two_members_with_the_same_type_and_name_still_reports_the_other()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Shelf>();
+
+		await cut.InvokeAsync(() => cut.Instance.Restock("books"));
+
+		var change = Assert.Single(tracking.LastFor<Shelf>().StateChanges);
+		Assert.Equal(("ShelfBase.Items", "books"), (change.Name, change.Current));
 	}
 
 	[Fact]
@@ -557,7 +570,27 @@ public class TrackedFieldCatalogTests
 
 			public bool IsLibraryOpen => _open;
 		}
+
+		public abstract class ShelfBase : TrackedComponentBase
+		{
+			[Parameter, IgnoreState, TrackState(TrackCollectionContents = true)]
+			public List<string>? Items { get; set; }
+		}
 	}
+
+	private abstract class ShelfBase : Library.ShelfBase
+	{
+		private new string Items = "";
+
+		public void Restock(string items)
+		{
+			Items = items;
+			base.Items = [Items];
+			StateHasChanged();
+		}
+	}
+
+	private sealed class Shelf : ShelfBase;
 
 	private abstract class CardBase : Library.CardBase
 	{

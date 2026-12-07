@@ -168,7 +168,7 @@ public class IntentionalRenderTests
 
 		public void RefreshIntentionally()
 		{
-			_tracker.OnStateHasChangedIntentionally();
+			_tracker.BeforeStateHasChangedIntentionally();
 			StateHasChanged();
 		}
 

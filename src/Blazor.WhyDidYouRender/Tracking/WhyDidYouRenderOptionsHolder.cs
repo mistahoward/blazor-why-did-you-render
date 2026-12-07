@@ -10,8 +10,8 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// <summary>
 /// Holds the current <see cref="TrackingOptions"/> for the whole app: one subscription to configuration
 /// changes, however many circuits or sessions there are. A reload with invalid settings keeps the last good
-/// snapshot instead of breaking every render; invalid settings at startup switch tracking off. With tracking switched
-/// off in the settings, invalid ones are only a warning.
+/// snapshot instead of breaking every render; invalid or unreadable settings at startup switch tracking off until a
+/// reload fixes them. With tracking switched off in the settings, invalid ones are only a warning.
 /// </summary>
 internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 {
@@ -23,8 +23,8 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private readonly ILogger _logger;
 	private readonly IHostEnvironment? _serverEnvironment;
 	private readonly IDisposable? _subscription;
-	private TrackingOptions _current;
-	private object?[] _lastInputs;
+	private TrackingOptions _current = TrackingOptions.Disabled;
+	private object?[] _lastInputs = [];
 	private IReadOnlyList<string> _lastWarnings = [];
 	private int _hasLoggedBrowserConsoleHeldBack;
 
@@ -46,14 +46,37 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	{
 		_logger = loggerFactory.CreateLogger(LogCategories.Library);
 		_serverEnvironment = serverEnvironment;
-		_lastInputs = InputsOf(monitor.CurrentValue);
-		_current = Build(monitor.CurrentValue, isStartup: true) ?? TrackingOptions.Disabled;
+		try
+		{
+			var config = monitor.CurrentValue;
+			_lastInputs = InputsOf(config);
+			_current = Build(config, isStartup: true) ?? TrackingOptions.Disabled;
+		}
+		catch (Exception exception)
+		{
+			LogMessages.ConfigurationInvalidAtStartup(_logger, DescribeUnreadable(exception));
+		}
+
 		_subscription = monitor.OnChange(Reload);
 	}
 
 	public TrackingOptions Current => Volatile.Read(ref _current);
 
 	public void Dispose() => _subscription?.Dispose();
+
+	/// <summary>
+	/// Names the settings a configuration binder exception is about, and the exception's type. Its message and inner
+	/// exceptions stay out of the log: they quote the value, or hold whatever the app's own code put there, and either
+	/// could be a secret.
+	/// </summary>
+	private static string DescribeUnreadable(Exception exception)
+	{
+		// The binder quotes the path of the setting it couldn't convert: 'WhyDidYouRender:Output'.
+		var messageParts = exception.Message.Split('\'', ':');
+		var settingNames = _settings.Select(setting => setting.Name).Intersect(messageParts, StringComparer.OrdinalIgnoreCase).ToList();
+		var what = settingNames.Count == 0 ? "the settings" : string.Join(", ", settingNames);
+		return $"{what} couldn't be read ({exception.GetType()}). The exception's message isn't logged, because it can contain a setting's value.";
+	}
 
 	/// <summary>
 	/// A bound section reloads when any key in the file changes, even one that isn't ours. Equal settings keep the same

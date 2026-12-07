@@ -69,6 +69,31 @@ listed either way. To keep a parameter's value out, put every component that get
 ones it's passed on to. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own
 browser or device.
 
+### Fewer log lines
+
+Renders log under the `Blazor.WhyDidYouRender.Renders` category, and the library's own messages under
+`Blazor.WhyDidYouRender`. .NET matches a log level to every category that starts with its name, so a level for
+`Blazor.WhyDidYouRender` covers the renders too, unless they have their own. On a server, this in `appsettings.json`
+keeps the renders and silences the rest:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Blazor.WhyDidYouRender": "None",
+      "Blazor.WhyDidYouRender.Renders": "Information"
+    }
+  }
+}
+```
+
+To silence the renders and keep the rest, set only `"Blazor.WhyDidYouRender.Renders": "None"`. With `"Warning"` there,
+you only get the avoidable and frequent renders, and the warnings about `StateHasChanged` on a background thread.
+
+WebAssembly doesn't apply the `Logging` section by itself. There, and in MAUI, set a level in code:
+`builder.Logging.AddFilter("Blazor.WhyDidYouRender.Renders", LogLevel.None);`. Log levels only filter `ILogger`. For the
+browser console script, WebAssembly's default, and OpenTelemetry, change `Output`.
+
 ### Name patterns
 
 The include and exclude lists take names with `*` for any run of characters, matched against the whole name and

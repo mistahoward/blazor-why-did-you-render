@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
 
@@ -18,7 +19,13 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 {
 	private readonly ComponentRenderTracker _tracker;
 
+	// Blazor sets the [Inject] property by reflection, and the router finds pages that way too, so the trimmer sees no use
+	// of its setter. Every tracked component runs this constructor, so the properties stay wherever one can be created.
 	/// <summary>Attaches this component's tracker.</summary>
+	[DynamicDependency(
+		DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties,
+		typeof(TrackedComponentBase)
+	)]
 	protected TrackedComponentBase() => _tracker = ComponentRenderTracker.Attach(this);
 
 	[Inject]

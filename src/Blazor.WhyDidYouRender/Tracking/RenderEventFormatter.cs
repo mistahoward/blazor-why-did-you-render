@@ -233,7 +233,7 @@ internal static class RenderEventFormatter
 		}
 		catch (Exception)
 		{
-			return $"({value.GetType().Name})";
+			return $"({TypeNames.Of(value.GetType())})";
 		}
 	}
 

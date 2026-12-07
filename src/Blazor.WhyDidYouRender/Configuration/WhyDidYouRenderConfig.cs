@@ -141,6 +141,27 @@ public partial class WhyDidYouRenderConfig
 	public List<string>? IncludeInStateTracking { get; set; }
 
 	/// <summary>
+	/// Still works in 4.0, through <see cref="OpenTelemetrySpans"/>: <c>true</c> turns on <see cref="TelemetrySpans.All"/>
+	/// unless some spans are on already, and <c>false</c> turns spans off. It reads as whether any are on. In code the last
+	/// assignment wins. When configuration has both, <see cref="OpenTelemetrySpans"/> wins. Defaults to <c>false</c>, because
+	/// spans are opt-in in 4.0.
+	/// </summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public bool EnableOtelTraces
+	{
+		get => OpenTelemetrySpans != TelemetrySpans.None;
+		set
+		{
+			// The binder writes this back when it has no key, and that mustn't turn Avoidable into All.
+			var changesNothing = value == EnableOtelTraces;
+			if (changesNothing)
+				return;
+			var spans = value ? TelemetrySpans.All : TelemetrySpans.None;
+			OpenTelemetrySpans = SetByOldName(spans, OpenTelemetrySpans, nameof(OpenTelemetrySpans));
+		}
+	}
+
+	/// <summary>
 	/// Which renders get an OpenTelemetry span when OpenTelemetry output is on. Each span is its own trace,
 	/// linked to whatever was running when the render happened, so a long-lived circuit doesn't collect
 	/// thousands of child spans. Default: <see cref="TelemetrySpans.None"/>.

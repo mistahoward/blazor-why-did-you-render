@@ -216,6 +216,8 @@ Pausing and resuming an Interactive Server circuit starts a new session, with a 
 
 ## OpenTelemetry
 
+Nothing is recorded unless `Output` includes `OpenTelemetry`. `AddWhyDidYouRenderTelemetry` turns it on for you.
+
 Every name is a constant on `WhyDidYouRenderTelemetry`.
 
 - **Meter `Blazor.WhyDidYouRender`:**

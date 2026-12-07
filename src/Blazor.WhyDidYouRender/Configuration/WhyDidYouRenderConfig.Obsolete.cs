@@ -15,14 +15,6 @@ public partial class WhyDidYouRenderConfig
 	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public bool EnableOpenTelemetry { get; set; }
 
-	/// <summary>
-	/// Still works in 4.0: <c>true</c> records a span for every render, as
-	/// <see cref="OpenTelemetrySpans"/> = <see cref="TelemetrySpans.All"/> does. <see cref="OpenTelemetrySpans"/> wins
-	/// when both are set. Defaults to <c>false</c>, because spans are opt-in in 4.0.
-	/// </summary>
-	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
-	public bool EnableOtelTraces { get; set; }
-
 	/// <summary>Does nothing in 4.0: render logs always go through <c>ILogger</c> when <see cref="Output"/> includes it.</summary>
 	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -213,8 +205,6 @@ public partial class WhyDidYouRenderConfig
 		var inUse = new List<string>();
 		if (EnableOpenTelemetry)
 			inUse.Add(nameof(EnableOpenTelemetry));
-		if (EnableOtelTraces)
-			inUse.Add(nameof(EnableOtelTraces));
 		if (AsksForLoggerTheOldWay)
 			inUse.Add($"{nameof(Output)} = {nameof(TrackingOutput.Logger)}");
 		inUse.AddRange(_oldNamesInUse);

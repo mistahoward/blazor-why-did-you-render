@@ -42,12 +42,24 @@ The meter and the activity source are both called `Blazor.WhyDidYouRender`.
 
 ## Your own OpenTelemetry setup
 
-If the app builds its tracer or meter provider itself, add WhyDidYouRender to it:
+If the app builds its tracer or meter provider itself, it needs the OpenTelemetry SDK and an exporter, which this package
+doesn't bring. For OTLP:
+
+```bash
+dotnet add package OpenTelemetry
+dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
+```
+
+Turn on WhyDidYouRender's OpenTelemetry output, and add WhyDidYouRender to the provider:
 
 ```csharp
 using Blazor.WhyDidYouRender.Aspire;
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
+
+builder.Services.AddWhyDidYouRender(config => config.Output |= TrackingOutput.OpenTelemetry);
 
 using var meterProvider = Sdk.CreateMeterProviderBuilder()
     .AddWhyDidYouRenderInstrumentation()
@@ -55,7 +67,8 @@ using var meterProvider = Sdk.CreateMeterProviderBuilder()
     .Build();
 ```
 
-`AddWhyDidYouRenderInstrumentation()` works on a `TracerProviderBuilder` the same way.
+Nothing is recorded unless `Output` includes `OpenTelemetry`. `AddWhyDidYouRenderInstrumentation()` works on a
+`TracerProviderBuilder` the same way, and spans also need `OpenTelemetrySpans` set to `Avoidable` or `All`.
 
 ## More
 

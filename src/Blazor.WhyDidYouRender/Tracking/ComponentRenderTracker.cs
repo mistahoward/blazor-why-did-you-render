@@ -39,6 +39,9 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// </remarks>
 public sealed class ComponentRenderTracker
 {
+	/// <summary>Stands in for a member's value when it couldn't be read, so the next render knows it has nothing to compare with.</summary>
+	private static readonly object _unread = new();
+
 	private readonly TimeProvider _clock;
 	private readonly ComponentBase _component;
 	private readonly Type _componentType;
@@ -389,9 +392,10 @@ public sealed class ComponentRenderTracker
 		{
 			return services.GetService(typeof(IRenderTrackingContext)) as IRenderTrackingContext;
 		}
-		catch (InvalidOperationException)
+		catch (Exception)
 		{
-			// Rendering from the root provider (HtmlRenderer, for one) can't resolve a scoped service.
+			// Rendering from the root provider (HtmlRenderer, for one) can't resolve a scoped service, and a component
+			// created with new has no provider at all. Unreadable settings don't end up here: the options holder logs them.
 			return null;
 		}
 	}
@@ -454,15 +458,15 @@ public sealed class ComponentRenderTracker
 
 		var plan = PlanFor(options);
 		var isFirstRender = !_hasBaseline;
-		var stateChanges = CaptureState(plan, compare: !isFirstRender, out var cutShort);
-		var unobservedFields = cutShort is null ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(cutShort)];
+		var stateChanges = CaptureState(plan, compare: !isFirstRender, out var unseen);
+		var unobservedFields = unseen is null ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(unseen)];
 		_hasBaseline = true;
 
 		var triggers = TakeTriggers();
 		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers));
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
-			: Judge(options, plan.HasUnobservedMembers || cutShort is not null, triggers, stateChanges);
+			: Judge(options, plan.HasUnobservedMembers || unseen is not null, triggers, stateChanges);
 		var rendersInLastSecond = CountRendersInLastSecond();
 
 		return new PendingRender(
@@ -562,36 +566,46 @@ public sealed class ComponentRenderTracker
 
 	/// <param name="plan">The members to capture.</param>
 	/// <param name="compare">Whether to compare with the previous render's values.</param>
-	/// <param name="cutShort">Collections too long to copy whole, so a change past the copied elements goes unseen.</param>
-	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string>? cutShort)
+	/// <param name="unseen">
+	/// Members a change could have gone unseen in this time: ones that couldn't be read now or at the last render, and
+	/// collections too long to copy whole.
+	/// </param>
+	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string>? unseen)
 	{
 		var changes = new List<FieldChange>();
-		cutShort = null;
+		unseen = null;
 		for (var i = 0; i < plan.Members.Length; i++)
 		{
 			var member = plan.Members[i];
 			var mode = plan.Modes[i];
-			object? captured;
-			try
-			{
-				captured = ValueComparer.Capture(member.Read(_component), mode);
-			}
-			catch (Exception exception)
-			{
-				// One field that can't be read (a throwing getter, a collection changed mid-copy) doesn't stop the rest.
-				ReportOnce(TrackingFailure.State, exception);
-				captured = _previousState[i];
-			}
-
+			var previous = _previousState[i];
+			var captured = CaptureOrUnread(member, mode);
 			_currentState[i] = captured;
-			if (captured is CollectionSnapshot { IsTruncated: true })
-				(cutShort ??= []).Add(member.DisplayName);
-			if (compare && !ValueComparer.AreEqual(_previousState[i], captured, mode))
-				changes.Add(new(member.DisplayName, _previousState[i], captured, member.Kind == MemberKind.Parameter));
+
+			// An older value won't do instead: whether it matches or not says nothing about what the last render showed.
+			var isMissingAValue = ReferenceEquals(captured, _unread) || (compare && ReferenceEquals(previous, _unread));
+			if (isMissingAValue || captured is CollectionSnapshot { IsTruncated: true })
+				(unseen ??= []).Add(member.DisplayName);
+			if (compare && !isMissingAValue && !ValueComparer.AreEqual(previous, captured, mode))
+				changes.Add(new(member.DisplayName, previous, captured, member.Kind == MemberKind.Parameter));
 		}
 
 		(_previousState, _currentState) = (_currentState, _previousState);
 		return changes;
+	}
+
+	/// <summary>One member that can't be read (a throwing getter, a collection changed mid-copy) doesn't stop the rest.</summary>
+	private object? CaptureOrUnread(TrackedMember member, ComparisonMode mode)
+	{
+		try
+		{
+			return ValueComparer.Capture(member.Read(_component), mode);
+		}
+		catch (Exception exception)
+		{
+			ReportOnce(TrackingFailure.State, exception);
+			return _unread;
+		}
 	}
 
 	private RenderTriggers TakeTriggers()

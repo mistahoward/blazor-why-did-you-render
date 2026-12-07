@@ -1,0 +1,1 @@
+-   **`@bind-Value` on your own input no longer makes every render "necessary".** Razor builds a new `ValueExpression` on each parent render, which was reported as a change. It now says "can't compare", so the verdict is "can't tell" unless something else changed.

@@ -161,7 +161,7 @@ something other than its default, the app logs one warning at startup that names
 | `LogOnlyWhenParametersChange` | Nothing. Every render is reported once, with its verdict. |
 | `HighlightUnnecessaryRerenders` | Nothing. The browser console always colors each render by its verdict. |
 | `LogStateChanges`, `LogDetailedStateChanges` | Use `Verbosity`. |
-| `MaxStateComparisonDepth` | Nothing. Values are compared one level deep. |
+| `MaxStateComparisonDepth` | Nothing. [What it compares](how-it-works.md#what-it-compares) says how each kind of field is compared. |
 | `EnableCollectionContentTracking` | Put `[TrackState(TrackCollectionContents = true)]` on each collection field. |
 | `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents` | Nothing. Each component keeps its own state, which goes away when the component does. |
 | `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. |
@@ -218,11 +218,11 @@ These attribute properties still compile, but 4.0 doesn't read them. They're rem
 
 | Property | What happens in 4.0 |
 | --- | --- |
-| `[TrackState(UseCustomComparer = ...)]` | A value with `[TrackState]` is compared with its own `Equals`. |
+| `[TrackState(UseCustomComparer = ...)]` | A value with `[TrackState]` is compared with its own `Equals` and, if its type is immutable, field by field as well. |
 | `[IgnoreState(LogExclusion = ...)]`, `[IgnoreStateTracking(LogExclusion = ...)]` | Ignored fields and components are never logged. |
 | `[IgnoreState(ApplyToInheritedClasses = ...)]`, `[IgnoreStateTracking(ApplyToInheritedClasses = ...)]` | The attribute applies in every derived class. |
 | `[StateTrackingOptions(LogStateChanges = ...)]` | Use the `Verbosity` setting. |
-| `[StateTrackingOptions(MaxComparisonDepth = ...)]` | Values are compared one level deep. |
+| `[StateTrackingOptions(MaxComparisonDepth = ...)]` | [What it compares](how-it-works.md#what-it-compares) says how each kind of field is compared. |
 
 ## AddWhyDidYouRenderAspire
 

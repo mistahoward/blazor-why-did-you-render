@@ -20,7 +20,7 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 	{
 		_options = options;
 		_services = services;
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
 		LogMessages.SessionStarted(_logger, Id);
 	}
@@ -61,8 +61,17 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 		}
 	}
 
-	public void ReportFailure(TrackingFailure failure, Type componentType, Exception exception) =>
-		LogMessages.TrackingFailed(_logger, TrackedFieldCatalog.For(componentType).FriendlyName, failure, exception);
+	public void ReportFailure(TrackingFailure failure, Type componentType, Exception exception)
+	{
+		try
+		{
+			LogMessages.TrackingFailed(_logger, TrackedFieldCatalog.For(componentType).FriendlyName, failure, exception);
+		}
+		catch (Exception)
+		{
+			// Reading the component's type can throw too, and reporting a failure must never become a second one.
+		}
+	}
 
 	public void Dispose() => Interlocked.Exchange(ref _isDisposed, 1);
 

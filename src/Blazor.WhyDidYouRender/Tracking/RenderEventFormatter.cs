@@ -34,8 +34,11 @@ internal sealed record RenderEventView(
 	string Details
 );
 
-/// <summary>A warning as people read it: what happened, and what to do about it.</summary>
-internal sealed record TrackingWarningView(string Title, string Advice);
+/// <summary>A warning as people read it: which component did what, and what to do about it.</summary>
+internal sealed record TrackingWarningView(string Component, string Problem, string Advice)
+{
+	public string Title => $"{Component} {Problem}";
+}
 
 /// <summary>Turns a <see cref="RenderEvent"/> into a <see cref="RenderEventView"/>, and a warning into a <see cref="TrackingWarningView"/>.</summary>
 internal static class RenderEventFormatter
@@ -49,7 +52,17 @@ internal static class RenderEventFormatter
 	/// <summary>In the browser console, what comes before the error when the script couldn't draw something.</summary>
 	public const string FailureNote = "A render or warning couldn't be shown in full:";
 
+	/// <summary>What comes between the component's name and the render's number, here and in the log's message template.</summary>
+	public const string RenderNumberLabel = "render #";
+
+	/// <summary>A constant because the log's message template has it too: a template can't take it as a field without changing.</summary>
+	public const string OffRendererThreadProblem = "called StateHasChanged from a background thread";
+
 	private const int MaxValueLength = 80;
+
+	/// <summary>On its own, so an output can tell whether anyone will see a render before it formats it.</summary>
+	public static RenderSeverity SeverityOf(RenderEvent render) =>
+		render.Verdict == RenderVerdict.Avoidable || render.IsFrequent ? RenderSeverity.Warning : RenderSeverity.Info;
 
 	public static RenderEventView Format(RenderEvent render, TrackingOptions options)
 	{
@@ -64,15 +77,14 @@ internal static class RenderEventFormatter
 		var triggers = DescribeTriggers(render);
 		var allChanges = DescribeChanges(render);
 		var changes = allChanges.Take(options.MaxChangesListed).ToList();
-		var severity = render.Verdict == RenderVerdict.Avoidable || render.IsFrequent ? RenderSeverity.Warning : RenderSeverity.Info;
 		var duration = render.Duration is { } elapsed
 			? string.Create(CultureInfo.InvariantCulture, $"{elapsed.TotalMilliseconds:0.##} ms")
 			: null;
 		var frequency = render.IsFrequent ? $"frequent: {render.RendersInLastSecond} renders in the last second" : null;
 
 		var view = new RenderEventView(
-			$"{render.ComponentName} render #{render.RenderNumber}",
-			severity,
+			$"{render.ComponentName} {RenderNumberLabel}{render.RenderNumber}",
+			SeverityOf(render),
 			verdict,
 			headline,
 			triggers,
@@ -90,11 +102,12 @@ internal static class RenderEventFormatter
 		warning.Kind switch
 		{
 			TrackingWarningKind.StateHasChangedOffRendererThread => new(
-				$"{warning.ComponentName} called StateHasChanged from a background thread",
+				warning.ComponentName,
+				OffRendererThreadProblem,
 				"Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: "
 					+ "called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued."
 			),
-			_ => new($"{warning.ComponentName}: {warning.Kind}", ""),
+			_ => new(warning.ComponentName, "got a warning", $"Its kind is {warning.Kind}."),
 		};
 
 	/// <summary>What the browser console shows after the verdict: how long the render took, and whether it's frequent.</summary>

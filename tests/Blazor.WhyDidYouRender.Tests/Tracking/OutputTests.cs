@@ -517,6 +517,26 @@ public class LoggerSinkTests
 		Assert.Equal((LogLevel.Warning, 2100, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
 		Assert.StartsWith("Ticker called StateHasChanged from a background thread. Blazor only renders", record.Message);
 		Assert.EndsWith("[session abcd1234]", record.Message);
+		Assert.Equal(
+			"{Component} called StateHasChanged from a background thread. {Advice} [session {SessionId}]",
+			record.GetStructuredStateValue("{OriginalFormat}")
+		);
+	}
+
+	[Fact]
+	public void A_kind_of_warning_with_no_log_message_of_its_own_is_not_logged_as_another_kind()
+	{
+		var (sink, logs) = CreateSink();
+		var warning = Warnings.OffRendererThread() with { Kind = (TrackingWarningKind)99 };
+
+		sink.WriteWarning(warning, _session, TestTrackingOptions.Default);
+
+		var view = RenderEventFormatter.FormatWarning(warning);
+		var record = Assert.Single(logs.GetSnapshot());
+		Assert.Equal((LogLevel.Warning, 2199, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
+		Assert.Equal($"{view.Title}. {view.Advice} [session abcd1234]", record.Message);
+		Assert.DoesNotContain("StateHasChanged", record.Message);
+		Assert.Equal("Ticker", record.GetStructuredStateValue("Component"));
 	}
 
 	[Fact]
@@ -605,6 +625,10 @@ public class LoggerSinkTests
 		Assert.Equal("3", record.GetStructuredStateValue("RenderNumber"));
 		Assert.Equal("necessary", record.GetStructuredStateValue("Verdict"));
 		Assert.Equal("abcd1234", record.GetStructuredStateValue("SessionId"));
+		Assert.Equal(
+			"{Component} render #{RenderNumber}: {Verdict}{Details} [session {SessionId}]",
+			record.GetStructuredStateValue("{OriginalFormat}")
+		);
 	}
 
 	[Fact]

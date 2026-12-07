@@ -12,7 +12,8 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// Holds the current <see cref="TrackingOptions"/> for the whole app: one subscription to configuration
 /// changes, however many circuits or sessions there are. A reload with invalid or unreadable settings keeps the last good
 /// snapshot instead of breaking every render; invalid or unreadable settings at startup switch tracking off until a
-/// reload fixes them. With tracking switched off in the settings, invalid ones are only a warning.
+/// reload fixes them. With tracking switched off in the settings, invalid ones are only a warning. Under Native AOT,
+/// tracking stays off whatever the settings say: see <see cref="FieldVisibility"/>.
 /// </summary>
 /// <remarks>
 /// It reads the settings through the options factory and not <c>IOptionsMonitor</c>: once a monitor exists, a reload it
@@ -26,6 +27,7 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 
 	private readonly ILogger _logger;
 	private readonly IHostEnvironment? _serverEnvironment;
+	private readonly bool _areFieldsHidden;
 	private readonly IOptionsFactory<WhyDidYouRenderConfig> _factory;
 	private readonly IDisposable[] _subscriptions;
 	private TrackingOptions _current = TrackingOptions.Disabled;
@@ -33,6 +35,7 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 	private IReadOnlyList<string> _lastWarnings = [];
 	private string? _lastUnreadableProblem;
 	private int _hasLoggedBrowserConsoleHeldBack;
+	private int _hasLoggedFieldsHidden;
 
 	/// <summary>0 when nobody is reading, otherwise how many reads were asked for since the thread that's reading began. It starts at 1 for the first read.</summary>
 	private int _pendingReads = 1;
@@ -43,21 +46,30 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 		ILoggerFactory loggerFactory,
 		IServiceProvider services
 	)
-		: this(factory, changeSources, loggerFactory, FindServerEnvironment(services, WebHostEnvironmentType())) { }
+		: this(
+			factory,
+			changeSources,
+			loggerFactory,
+			FindServerEnvironment(services, WebHostEnvironmentType()),
+			FieldVisibility.AreFieldsHidden
+		) { }
 
 	/// <param name="factory">Reads the settings.</param>
 	/// <param name="changeSources">Say when to read them again.</param>
 	/// <param name="loggerFactory">Where the library's own messages go.</param>
 	/// <param name="serverEnvironment">The ASP.NET Core host's environment, or null when the app isn't served by ASP.NET Core.</param>
+	/// <param name="areFieldsHidden">Whether reflection can't see fields, so tracking has to stay off.</param>
 	internal WhyDidYouRenderOptionsHolder(
 		IOptionsFactory<WhyDidYouRenderConfig> factory,
 		IEnumerable<IOptionsChangeTokenSource<WhyDidYouRenderConfig>> changeSources,
 		ILoggerFactory loggerFactory,
-		IHostEnvironment? serverEnvironment = null
+		IHostEnvironment? serverEnvironment = null,
+		bool areFieldsHidden = false
 	)
 	{
 		_logger = NonThrowingLogger.Create(loggerFactory);
 		_serverEnvironment = serverEnvironment;
+		_areFieldsHidden = areFieldsHidden;
 		_factory = factory;
 		// Subscribed before the first read, so a reload during it isn't missed.
 		_subscriptions = [.. changeSources.Where(IsForOurSettings).Select(source => ChangeToken.OnChange(source.GetChangeToken, Reload))];
@@ -240,6 +252,14 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 				]
 				: validation.Warnings
 		);
+
+		var isAskedForInVain = validation.IsValid && config.Enabled && _areFieldsHidden;
+		if (isAskedForInVain)
+		{
+			if (Interlocked.Exchange(ref _hasLoggedFieldsHidden, 1) == 0)
+				LogMessages.FieldsHidden(_logger);
+			return TrackingOptions.Disabled;
+		}
 
 		if (validation.IsValid)
 		{

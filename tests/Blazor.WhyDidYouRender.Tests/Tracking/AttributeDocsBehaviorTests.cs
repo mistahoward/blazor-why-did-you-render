@@ -3,6 +3,8 @@ using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -25,6 +27,53 @@ public class AttributeDocsBehaviorTests
 
 		Assert.Empty(render.StateChanges);
 		AssertCannotSeeInside(render, "Count");
+	}
+
+	[Fact]
+	public async Task An_ignored_parameter_the_component_sets_itself_does_not_count_as_a_change()
+	{
+		var (render, markup) = await RenderAgain<IgnoresItsParameters>(new(), component => component.Token = "new");
+
+		Assert.Equal("new", markup);
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+	}
+
+	[Fact]
+	public void What_the_parent_passes_to_an_ignored_parameter_is_still_compared_and_printed()
+	{
+		List<string> items = ["a"];
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<IgnoresItsParameters>(p => p.Add(c => c.Token, "old"));
+
+		cut.Render(p => p.Add(c => c.Token, "new"));
+		AssertRow(RenderVerdict.Necessary, "Token", "\"old\"", "\"new\"", null);
+
+		cut.Render(p => p.Add(c => c.Token, "new"));
+		AssertRow(RenderVerdict.Avoidable, "Token", "\"new\"", "\"new\"", "unchanged");
+
+		cut.Render(p => p.Add(c => c.Items, items));
+		cut.Render(p => p.Add(c => c.Items, items));
+		AssertRow(RenderVerdict.Undetermined, "Items", "(List<String>)", "(List<String>)", "can't compare");
+
+		void AssertRow(RenderVerdict verdict, string name, string previous, string current, string? note)
+		{
+			var render = tracking.LastFor<IgnoresItsParameters>();
+			Assert.Equal(verdict, render.Verdict);
+			var rows = RenderEventFormatter.Format(render, tracking.Options).Changes;
+			Assert.Contains(new ChangeView("parameter", name, previous, current, note), rows);
+		}
+	}
+
+	[Fact]
+	public async Task A_list_changed_in_place_is_cannot_tell_unless_its_parameter_is_ignored()
+	{
+		var (ignored, markup) = await RenderAgain<IgnoresItsParameters>(new(), component => component.Items.Add("b"));
+		var (unmarked, _) = await RenderAgain<HasAMutableParameter>(new(), component => component.Items.Add("b"));
+
+		Assert.Equal("b", markup);
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (ignored.Verdict, ignored.Reason));
+		AssertCannotSeeInside(unmarked, "Items");
 	}
 
 	/// <summary>Renders a component, changes it, has it ask for another render, and returns that one and what it shows.</summary>
@@ -64,5 +113,22 @@ public class AttributeDocsBehaviorTests
 	private sealed class AsksForStateTracking : Refreshable
 	{
 		public int Count { get; set; }
+	}
+
+	private sealed class IgnoresItsParameters : Refreshable
+	{
+		[Parameter, IgnoreState]
+		public string? Token { get; set; }
+
+		[Parameter, IgnoreState]
+		public List<string> Items { get; set; } = [];
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Token + string.Concat(Items));
+	}
+
+	private sealed class HasAMutableParameter : Refreshable
+	{
+		[Parameter]
+		public List<string> Items { get; set; } = [];
 	}
 }

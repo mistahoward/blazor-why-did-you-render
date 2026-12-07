@@ -65,8 +65,9 @@ still get every render, and they stay on the server.
 To turn it on anyway, for a staging server only your team uses say, set `AllowBrowserConsoleOutsideDevelopment` to
 `true`. Before you do, mark any field you wouldn't show a user, like a token or someone else's data, with
 [`[IgnoreState]`](#ignorestate): an ignored field is never compared, so its value is never printed. Parameters are
-listed either way. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own browser
-or device.
+listed either way. To keep a parameter's value out, put every component that gets it in `ExcludeComponents`, also the
+ones it's passed on to. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own
+browser or device.
 
 ### Name patterns
 
@@ -129,9 +130,15 @@ It also works on a computed property with no backing field (it reads the getter)
 
 ### `[IgnoreState]`
 
-On a field, property or parameter: leave it out. The tracker doesn't compare it, and doesn't count it as something
-it can't see. Use it for members that don't change what the component shows, like a cache or a cancellation token
-source.
+On a field or property: leave it out. The tracker doesn't compare it, and doesn't count it as something it can't see.
+Use it for members that don't change what the component shows, like a cache or a cancellation token source.
+
+On a component's `[Parameter]`, what the parent passes is still compared and listed as usual, values included: a new value
+makes the render "necessary", and one that can't be compared makes it "can't tell". The mark only stops the tracker from
+watching the parameter between renders, for a value the component sets itself or an object that's changed in place. So
+only mark a parameter that doesn't change what the component shows. If it shows a list and something adds to that list,
+the render that shows the new item can be called avoidable. For a parameter it shows, use immutable values, or mark a
+collection `[TrackState(TrackCollectionContents = true)]` instead.
 
 On an `[Inject]` property, it says the service doesn't change what the component shows, so it won't turn the
 component's renders into "can't tell". An `@inject` directive can't take an attribute, so declare the service in

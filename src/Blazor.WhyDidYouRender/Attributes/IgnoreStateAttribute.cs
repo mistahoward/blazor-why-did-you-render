@@ -1,8 +1,9 @@
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Leaves a field, property or parameter out: the tracker doesn't compare it, and doesn't count it as something it
-/// can't see into. Use it for members that don't change what the component shows.
+/// Leaves a field or property out: the tracker doesn't compare it, and doesn't count it as something it can't see into.
+/// Use it for members that don't change what the component shows. On a <c>[Parameter]</c>, what the parent passes is still
+/// compared, and its values still printed.
 /// </summary>
 /// <remarks>
 /// <code>
@@ -22,7 +23,10 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// <code>
 /// public class OrderList([IgnoreState] NavigationManager navigation) : TrackedComponentBase
 /// </code>
-/// On a <c>[Parameter]</c>, it leaves the parameter out of what the tracker watches between renders.
+/// On a <c>[Parameter]</c>, it only stops the tracker from watching the parameter between renders, for a value the component
+/// sets itself or an object that's changed in place. Only mark one that doesn't change what the component shows, or a
+/// render that shows such a change can be called avoidable. For one it shows, use immutable values, or mark a collection
+/// <c>[TrackState(TrackCollectionContents = true)]</c> instead.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed partial class IgnoreStateAttribute : Attribute

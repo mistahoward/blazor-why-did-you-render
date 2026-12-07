@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components;
@@ -110,6 +111,11 @@ internal static class ParameterDiff
 			return Equals(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		if (IsEventCallback(current))
 			return AreSameEventCallback(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+
+		// Razor builds a new `ValueExpression` for `@bind-Value` on every parent render, and like a lambda it could
+		// capture anything. Even the same one can read a new value, so it's never called unchanged.
+		if (current is Expression)
+			return ParameterChangeKind.CannotCompare;
 
 		var isSameInstance = ReferenceEquals(previous, current);
 		if (isSameInstance)

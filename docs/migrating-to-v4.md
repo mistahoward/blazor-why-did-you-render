@@ -58,6 +58,38 @@ Code that used `RenderTrackerService` won't compile anymore. If a component can'
 `ComponentRenderTracker` itself.
 [Getting started](getting-started.md#components-that-already-have-a-base-class) shows how.
 
+## `WhyDidYouRenderConfig` is no longer a service
+
+3.x registered the settings object itself, so a component could inject it. 4.0 uses .NET's options instead. Injecting
+`WhyDidYouRenderConfig` still compiles, but it throws when the component renders, and
+`GetService<WhyDidYouRenderConfig>()` returns null. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read
+`CurrentValue`.
+
+Before:
+
+```razor
+@using Blazor.WhyDidYouRender.Configuration
+@inject WhyDidYouRenderConfig Config
+
+<p>Tracking is turned @(Config.Enabled ? "on" : "off") in the settings.</p>
+```
+
+After:
+
+```razor
+@using Blazor.WhyDidYouRender.Configuration
+@using Microsoft.Extensions.Options
+@inject IOptionsMonitor<WhyDidYouRenderConfig> Options
+
+<p>Tracking is turned @(Options.CurrentValue.Enabled ? "on" : "off") in the settings.</p>
+```
+
+- **The settings can change while the app runs.** On Server they follow the configuration when it reloads, so read
+  `CurrentValue` each time instead of keeping the object.
+- **Only read it.** Changing the object doesn't change what the tracker does. In 3.x it mostly didn't either: the
+  tracker had its own copy, so `Config.Enabled = false` left tracking on. To change a setting, change the
+  configuration or the `AddWhyDidYouRender` call.
+
 ## `IHttpContextAccessor` is no longer registered for you
 
 v3's `AddWhyDidYouRender` called `AddHttpContextAccessor()`. 4.0 doesn't use `HttpContext` at all. If your app was
@@ -129,7 +161,7 @@ something other than its default, the app logs one warning at startup that names
 | `LogOnlyWhenParametersChange` | Nothing. Every render is reported once, with its verdict. |
 | `HighlightUnnecessaryRerenders` | Nothing. The browser console always colors each render by its verdict. |
 | `LogStateChanges`, `LogDetailedStateChanges` | Use `Verbosity`. |
-| `MaxStateComparisonDepth` | Nothing. Values are compared one level deep. |
+| `MaxStateComparisonDepth` | Nothing. [What it compares](how-it-works.md#what-it-compares) says how each kind of field is compared. |
 | `EnableCollectionContentTracking` | Put `[TrackState(TrackCollectionContents = true)]` on each collection field. |
 | `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents` | Nothing. Each component keeps its own state, which goes away when the component does. |
 | `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. |
@@ -154,9 +186,19 @@ startup that names them. They're removed in 5.0.
 | `EnableOpenTelemetry = true` | `Output \|= TrackingOutput.OpenTelemetry`, or `"Output": "Console, OpenTelemetry"` in configuration. |
 | `EnableOtelTraces = true` | `OpenTelemetrySpans = TelemetrySpans.All`, or `Avoidable` for fewer spans. |
 | `Output = TrackingOutput.Logger` | `TrackingOutput.Console`, which writes through `ILogger`. |
+| `AutoTrackSimpleTypes` | `AutoTrackFields`. It compares every field that isn't `readonly`, not only simple types. |
+| `DetectUnnecessaryRerenders` | `DetectAvoidableRenders`. |
+| `MaxParameterChangesToLog` | `MaxChangesListed`. It counts field changes too. |
 
 Spans are opt-in in 4.0, so `EnableOtelTraces` defaults to `false` now. When both are set, `OpenTelemetrySpans`
 wins.
+
+The last three only changed names, in code and in configuration files. If configuration has both the old and the new
+name, the new one wins, whatever order they're in. An old name set to the value the setting already has, like its
+default, changes nothing, so the startup warning doesn't name it. Remove it before 5.0 anyway.
+
+`[StateTrackingOptions(AutoTrackSimpleTypes = ...)]`, which overrides that setting for one component, is `AutoTrackFields`
+now too. The old name works until 5.0. The compiler warns about it, but the app doesn't at startup.
 
 ## Validate and AdaptForEnvironment
 
@@ -176,11 +218,11 @@ These attribute properties still compile, but 4.0 doesn't read them. They're rem
 
 | Property | What happens in 4.0 |
 | --- | --- |
-| `[TrackState(UseCustomComparer = ...)]` | A value with `[TrackState]` is compared with its own `Equals`. |
+| `[TrackState(UseCustomComparer = ...)]` | A value with `[TrackState]` is compared with its own `Equals` and, if its type is immutable, field by field as well. |
 | `[IgnoreState(LogExclusion = ...)]`, `[IgnoreStateTracking(LogExclusion = ...)]` | Ignored fields and components are never logged. |
 | `[IgnoreState(ApplyToInheritedClasses = ...)]`, `[IgnoreStateTracking(ApplyToInheritedClasses = ...)]` | The attribute applies in every derived class. |
 | `[StateTrackingOptions(LogStateChanges = ...)]` | Use the `Verbosity` setting. |
-| `[StateTrackingOptions(MaxComparisonDepth = ...)]` | Values are compared one level deep. |
+| `[StateTrackingOptions(MaxComparisonDepth = ...)]` | [What it compares](how-it-works.md#what-it-compares) says how each kind of field is compared. |
 
 ## AddWhyDidYouRenderAspire
 
@@ -200,9 +242,38 @@ to before or after the call. It also adds its source and meter to the tracing an
 For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumentation()` adds WhyDidYouRender to a
 `TracerProviderBuilder` or a `MeterProviderBuilder`.
 
+## Namespaces that are gone
+
+Nothing public is left in these 3.x namespaces, so a `using` line for one stops the build with `CS0234`, even in a file
+that uses nothing from it. Delete those lines, and the `@using` ones in `.razor` files. Check `_Imports.razor` too.
+
+- `Blazor.WhyDidYouRender.Abstractions`
+- `Blazor.WhyDidYouRender.Core.StateTracking`
+- `Blazor.WhyDidYouRender.Helpers`
+- `Blazor.WhyDidYouRender.Records`
+- `Blazor.WhyDidYouRender.Records.StateTracking`
+- `Blazor.WhyDidYouRender.Services`
+
+`Blazor.WhyDidYouRender.Core` and `Blazor.WhyDidYouRender.Logging` still compile, but only because each holds one
+obsolete type: `RenderTrackerService` and `LogLevel`. Both namespaces are gone in 5.0, so once a file no longer uses
+that type, delete its `using` line too.
+
 ## Removed types
 
 These public types were internal plumbing, so 4.0 removes them without an obsolete step first.
+
+3.x also registered some of them as services. If you injected one, this is what to use now:
+
+| 3.x service | 4.0 |
+| --- | --- |
+| `ISessionContextService` | `IRenderTrackingSession`, in the `Blazor.WhyDidYouRender` namespace. Its `Id` replaces `GetSessionId()`, but only for display: it's eight random hex characters, so it isn't unique enough to use as a key, and there's a new one for each circuit, static request or app. It's scoped, so a singleton can't inject it. |
+| `IErrorTracker` | `ILogger<T>` for your own errors. The library's own problems are logged under the `Blazor.WhyDidYouRender` category, and 4.0 keeps no list of them to read back. |
+| `IWhyDidYouRenderLogger` | `ILogger<T>` for your own messages. 4.0 logs the renders itself. |
+| `IBrowserConsoleLogger`, `BrowserConsoleLogger` | `IJSRuntime` for your own messages, like `JS.InvokeVoidAsync("console.log", message)`. 4.0 writes the renders itself. |
+| `IHostingEnvironmentDetector` | `OperatingSystem.IsBrowser()`, which is true in WebAssembly. |
+| `ParameterChangeDetector`, `PerformanceTracker` | Nothing. 4.0 reports what changed and how long each render took. |
+
+The full list:
 
 **Replaced by the 4.0 tracker:**
 `AspireWhyDidYouRenderLogger`, `BrowserConsoleLogger`, `CacheConfiguration`, `CacheEntry`, `CacheInfo`,

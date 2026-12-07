@@ -1,0 +1,13 @@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="cart-badge">
+	<p>Items: <output data-testid="items">@Cart.Items</output></p>
+	<button data-testid="add" @onclick="AddToCart">Add to cart</button>
+</ScenarioFrame>
+
+@code {
+	[Inject]
+	private Cart Cart { get; set; } = default!;
+
+	private void AddToCart() => Cart.Add();
+}

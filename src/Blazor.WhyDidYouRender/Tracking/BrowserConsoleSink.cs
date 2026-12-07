@@ -8,34 +8,43 @@ using Microsoft.JSInterop;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
-/// <summary>A render event as the browser console script draws it: already worded, nothing but strings.</summary>
+/// <summary>
+/// A render event as the browser console script draws it, already worded. <paramref name="Verdict"/> only picks the
+/// color; <paramref name="VerdictText"/> is what people read.
+/// </summary>
 internal sealed record BrowserRenderMessage(
 	string Title,
-	string Verdict,
+	RenderVerdict Verdict,
+	string VerdictText,
+	RenderSeverity Severity,
+	string? Timing,
 	string Headline,
-	string[] Triggers,
+	BrowserLabeledText? Triggers,
 	BrowserChange[] Changes,
-	int ChangesNotListed,
-	string? Tip,
-	string? Duration,
-	string? Frequency,
-	string Session,
-	string? Renderer,
+	string? MoreChanges,
+	BrowserLabeledText? Tip,
+	string Footer,
 	bool Minimal
 );
+
+/// <summary>A line whose label is drawn in a quieter color than its text.</summary>
+internal sealed record BrowserLabeledText(string Label, string Text);
 
 internal sealed record BrowserChange(string Kind, string Name, string Previous, string Current, string? Note);
 
 /// <summary>A warning about a component, as the script draws it.</summary>
-internal sealed record BrowserWarning(string Title, string Advice, string Session, string? Renderer);
+internal sealed record BrowserWarning(string Title, string Advice, string Footer);
+
+/// <summary>One thing to draw: a render or a warning, never both.</summary>
+internal sealed record BrowserEntry(BrowserRenderMessage? Render, BrowserWarning? Warning);
 
 /// <summary>
-/// What one <c>logBatch</c> call sends: the render events, the warnings, and how many entries were dropped since the
-/// last batch got through.
+/// What one <c>logBatch</c> call sends: the renders and warnings in the order they happened, a note if any were dropped
+/// since the last batch got through, and the note the script shows for one it can't draw.
 /// </summary>
-internal sealed record BrowserBatch(BrowserRenderMessage[] Events, BrowserWarning[] Warnings, int Dropped);
+internal sealed record BrowserBatch(BrowserEntry[] Entries, string? DroppedNote, string FailureNote);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(BrowserBatch))]
 internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
 
@@ -59,12 +68,21 @@ internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
 /// </remarks>
 internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, IDisposable
 {
-	/// <summary>Where the Razor SDK serves the script from this package.</summary>
-	public const string ModulePath = "./_content/Blazor.WhyDidYouRender/whydidyourender.js";
+	/// <summary>
+	/// The start of the SHA-256 of whydidyourender.ts. Change the script and <c>BrowserScriptContractTests</c> fails with
+	/// the new value to put here. A constant, so trimming can't break it the way it could reading the assembly's version.
+	/// </summary>
+	public const string ScriptVersion = "566957d4595a";
+
+	/// <summary>
+	/// Where the Razor SDK serves the script from this package. The version makes the address new whenever the script
+	/// changes, so a browser never runs one it cached before an upgrade, which wouldn't understand what this sends.
+	/// </summary>
+	public const string ModulePath = $"./_content/Blazor.WhyDidYouRender/whydidyourender.js?v={ScriptVersion}";
 
 	private readonly IServiceProvider _services;
 	private readonly ILogger _logger;
-	private readonly Channel<object> _queue;
+	private readonly Channel<BrowserEntry> _queue;
 	private readonly int _maxBatch;
 	private readonly TimeSpan _callTimeout;
 	private readonly CancellationTokenSource _stop = new();
@@ -82,10 +100,10 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	internal BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory, int capacity, int maxBatch, TimeSpan callTimeout)
 	{
 		_services = services;
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		_maxBatch = maxBatch;
 		_callTimeout = callTimeout;
-		_queue = Channel.CreateBounded<object>(
+		_queue = Channel.CreateBounded<BrowserEntry>(
 			new BoundedChannelOptions(capacity)
 			{
 				FullMode = BoundedChannelFullMode.DropOldest,
@@ -98,6 +116,9 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	public string Name => "browser console";
 
+	/// <summary>The loop that drains the queue, so tests can wait for it to end. Nothing else waits on it.</summary>
+	internal Task Loop { get; private set; } = Task.CompletedTask;
+
 	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && Volatile.Read(ref _isOff) == 0;
 
 	public void Write(RenderEvent renderEvent, IRenderTrackingSession session, TrackingOptions options)
@@ -106,7 +127,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		if (isStaticRender || Volatile.Read(ref _isOff) != 0)
 			return;
 
-		Enqueue(ToMessage(renderEvent, session, options), session);
+		Enqueue(new(ToMessage(renderEvent, session, options), null), session);
 	}
 
 	public void WriteWarning(TrackingWarning warning, IRenderTrackingSession session, TrackingOptions options)
@@ -116,17 +137,16 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			return;
 
 		var view = RenderEventFormatter.FormatWarning(warning);
-		Enqueue(new BrowserWarning(view.Title, view.Advice, session.Id, warning.RendererName), session);
+		Enqueue(new(null, new(view.Title, view.Advice, RenderEventFormatter.FormatSession(session.Id, warning.RendererName))), session);
 	}
 
-	/// <summary>Queues a <see cref="BrowserRenderMessage"/> or a <see cref="BrowserWarning"/>, in the order they happened.</summary>
-	private void Enqueue(object entry, IRenderTrackingSession session)
+	private void Enqueue(BrowserEntry entry, IRenderTrackingSession session)
 	{
 		_sessionId = session.Id;
 		_queue.Writer.TryWrite(entry);
 
 		if (Interlocked.Exchange(ref _isLoopStarted, 1) == 0)
-			_ = DrainAsync();
+			Loop = DrainAsync();
 	}
 
 	public async ValueTask DisposeAsync()
@@ -170,16 +190,16 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		var view = RenderEventFormatter.Format(renderEvent, options);
 		return new(
 			view.Title,
+			renderEvent.Verdict,
 			view.Verdict,
+			view.Severity,
+			RenderEventFormatter.FormatTiming(view),
 			view.Headline,
-			[.. view.Triggers],
+			view.Triggers.Count == 0 ? null : new(RenderEventFormatter.TriggersLabel, string.Join(", ", view.Triggers)),
 			[.. view.Changes.Select(c => new BrowserChange(c.Kind, c.Name, c.Previous, c.Current, c.Note))],
-			view.ChangesNotListed,
-			view.Tip,
-			view.Duration,
-			view.Frequency,
-			session.Id,
-			renderEvent.RendererName,
+			view.ChangesNotListed == 0 ? null : RenderEventFormatter.FormatMoreChanges(view.ChangesNotListed),
+			view.Tip is null ? null : new(RenderEventFormatter.TipLabel, view.Tip),
+			RenderEventFormatter.FormatSession(session.Id, renderEvent.RendererName),
 			options.Verbosity == TrackingVerbosity.Minimal
 		);
 	}
@@ -190,13 +210,13 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		await Task.Yield();
 
 		var reader = _queue.Reader;
-		var batch = new List<object>(_maxBatch);
+		var batch = new List<BrowserEntry>(_maxBatch);
 		try
 		{
 			while (await reader.WaitToReadAsync(_stop.Token))
 			{
-				while (batch.Count < _maxBatch && reader.TryRead(out var message))
-					batch.Add(message);
+				while (batch.Count < _maxBatch && reader.TryRead(out var entry))
+					batch.Add(entry);
 
 				var isStillOn = await SendAsync(batch);
 				batch.Clear();
@@ -210,8 +230,8 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		}
 	}
 
-	/// <returns>False once browser output has turned itself off for good.</returns>
-	private async Task<bool> SendAsync(List<object> batch)
+	/// <returns>False once the session has ended, or browser output has turned itself off for good.</returns>
+	private async Task<bool> SendAsync(List<BrowserEntry> batch)
 	{
 		var droppedBefore = Interlocked.Exchange(ref _dropped, 0);
 		try
@@ -219,19 +239,28 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
 			timeout.CancelAfter(_callTimeout);
 
-			var module = _module ??= await ImportAsync(timeout.Token);
+			var module = Volatile.Read(ref _module) ?? await ImportAsync(timeout.Token);
 			if (module is null)
 				return false;
 
 			var json = JsonSerializer.Serialize(
-				new BrowserBatch([.. batch.OfType<BrowserRenderMessage>()], [.. batch.OfType<BrowserWarning>()], droppedBefore),
+				new BrowserBatch(
+					[.. batch],
+					droppedBefore == 0 ? null : RenderEventFormatter.FormatDropped(droppedBefore),
+					RenderEventFormatter.FailureNote
+				),
 				BrowserConsoleJsonContext.Default.BrowserBatch
 			);
 			await module.InvokeVoidAsync("logBatch", timeout.Token, json);
 			Interlocked.Exchange(ref _isPaused, 0);
 			return true;
 		}
-		catch (Exception exception) when (IsBrowserUnreachable(exception))
+		catch (Exception) when (_stop.IsCancellationRequested)
+		{
+			// The session ended mid-call (a closed tab, a paused circuit), so however the call failed, nothing is wrong.
+			return false;
+		}
+		catch (Exception exception) when (exception is JSDisconnectedException or OperationCanceledException)
 		{
 			Interlocked.Add(ref _dropped, droppedBefore + batch.Count);
 			if (Interlocked.Exchange(ref _isPaused, 1) == 0)
@@ -248,7 +277,19 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	private async Task<IJSObjectReference?> ImportAsync(CancellationToken cancellationToken)
 	{
-		var jsRuntime = _services.GetService<IJSRuntime>();
+		IJSRuntime? jsRuntime;
+		try
+		{
+			jsRuntime = _services.GetService<IJSRuntime>();
+		}
+		catch (ObjectDisposedException) when (!_stop.IsCancellationRequested)
+		{
+			// The scope is ending: it stops handing out services before it disposes the ones it made, this sink included.
+			TurnOff();
+			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "its scope has ended");
+			return null;
+		}
+
 		if (jsRuntime is null)
 		{
 			TurnOff();
@@ -258,7 +299,8 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 		try
 		{
-			return await jsRuntime.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
+			var module = await jsRuntime.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
+			return await KeepUnlessStoppedAsync(module);
 		}
 		catch (InvalidOperationException) when (!_stop.IsCancellationRequested)
 		{
@@ -267,7 +309,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "this scope renders statically");
 			return null;
 		}
-		catch (JSException exception)
+		catch (JSException exception) when (!_stop.IsCancellationRequested)
 		{
 			TurnOff();
 			LogMessages.BrowserScriptFailed(_logger, ModulePath, _sessionId, exception);
@@ -275,8 +317,20 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		}
 	}
 
-	private bool IsBrowserUnreachable(Exception exception) =>
-		exception is JSDisconnectedException || (exception is OperationCanceledException && !_stop.IsCancellationRequested);
+	/// <summary>
+	/// Keeps the module for later batches, unless the session ended while it was loading. Disposing cancels
+	/// <see cref="_stop"/> and then takes the module; this stores the module and then checks <see cref="_stop"/>. So
+	/// whichever runs last sees the other, and <see cref="ReleaseModuleAsync"/> hands the module to only one of them.
+	/// </summary>
+	private async Task<IJSObjectReference?> KeepUnlessStoppedAsync(IJSObjectReference module)
+	{
+		Interlocked.Exchange(ref _module, module);
+		if (!_stop.IsCancellationRequested)
+			return module;
+
+		await ReleaseModuleAsync();
+		return null;
+	}
 
 	private void TurnOff()
 	{

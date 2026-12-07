@@ -14,6 +14,24 @@ namespace Blazor.WhyDidYouRender.Tests;
 /// </summary>
 public partial class MigrationGuideTests
 {
+	/// <summary>Every namespace with a public type in the 3.3.1 packages, read from their assemblies.</summary>
+	private static readonly string[] _v3Namespaces =
+	[
+		"Blazor.WhyDidYouRender.Abstractions",
+		"Blazor.WhyDidYouRender.Aspire",
+		"Blazor.WhyDidYouRender.Attributes",
+		"Blazor.WhyDidYouRender.Components",
+		"Blazor.WhyDidYouRender.Configuration",
+		"Blazor.WhyDidYouRender.Core",
+		"Blazor.WhyDidYouRender.Core.StateTracking",
+		"Blazor.WhyDidYouRender.Extensions",
+		"Blazor.WhyDidYouRender.Helpers",
+		"Blazor.WhyDidYouRender.Logging",
+		"Blazor.WhyDidYouRender.Records",
+		"Blazor.WhyDidYouRender.Records.StateTracking",
+		"Blazor.WhyDidYouRender.Services",
+	];
+
 	[Fact]
 	public void Every_obsolete_member_links_to_a_section_of_the_migration_guide()
 	{
@@ -150,6 +168,49 @@ public partial class MigrationGuideTests
 		);
 	}
 
+	/// <summary>
+	/// A using line for a namespace that's gone doesn't compile, so the guide's bullets list exactly those. The ones
+	/// that only hold obsolete types still compile, and go in 5.0 with them.
+	/// </summary>
+	[Fact]
+	public void The_migration_guide_lists_the_3x_namespaces_that_are_gone_and_the_ones_that_go_in_5()
+	{
+		var typesByNamespace = new[] { typeof(TrackedComponentBase).Assembly, typeof(WhyDidYouRenderTelemetryExtensions).Assembly }
+			.SelectMany(package => package.GetExportedTypes())
+			.ToLookup(type => type.Namespace!);
+		var gone = _v3Namespaces.Where(name => !typesByNamespace.Contains(name));
+		var goneIn5 = _v3Namespaces.Where(name =>
+			typesByNamespace.Contains(name) && typesByNamespace[name].All(type => type.IsDefined(typeof(ObsoleteAttribute), inherit: false))
+		);
+
+		var section = Regex.Match(
+			RepositoryFiles.Read("docs", "migrating-to-v4.md"),
+			@"^## Namespaces that are gone\r?\n(?<body>.*?)^## ",
+			RegexOptions.Multiline | RegexOptions.Singleline
+		);
+		Assert.True(section.Success, "docs/migrating-to-v4.md has no \"Namespaces that are gone\" section.");
+		var named = NamespaceInGuide()
+			.Matches(section.Groups["body"].Value)
+			.ToLookup(m => m.Groups["bullet"].Success, m => m.Groups["name"].Value);
+
+		Assert.Equal(gone, named[true]);
+		Assert.Equal(goneIn5, named[false]);
+	}
+
+	[Theory]
+	[InlineData("Blazor.WhyDidYouRender.Abstractions")]
+	[InlineData("Blazor.WhyDidYouRender.Core.StateTracking")]
+	[InlineData("Blazor.WhyDidYouRender.Helpers")]
+	[InlineData("Blazor.WhyDidYouRender.Records")]
+	[InlineData("Blazor.WhyDidYouRender.Records.StateTracking")]
+	[InlineData("Blazor.WhyDidYouRender.Services")]
+	public void A_using_line_for_a_namespace_that_is_gone_is_CS0234(string name)
+	{
+		var diagnostics = ObsoleteShimCompileTests.Compile($"using {name};", suppressWdyr001: false).GetDiagnostics();
+
+		Assert.Contains("CS0234", diagnostics.Select(diagnostic => diagnostic.Id));
+	}
+
 	[Fact]
 	public void The_v3_entry_point_is_a_compile_error_not_a_warning()
 	{
@@ -209,6 +270,9 @@ public partial class MigrationGuideTests
 
 	[GeneratedRegex(@"docs/migrating-to-v4\.md#(?<anchor>[a-z0-9_-]+)")]
 	private static partial Regex GuideLink();
+
+	[GeneratedRegex(@"(?<bullet>^- )?`(?<name>Blazor\.WhyDidYouRender\.[A-Za-z.]+)`", RegexOptions.Multiline)]
+	private static partial Regex NamespaceInGuide();
 
 	[GeneratedRegex(@"[^a-z0-9 _-]")]
 	private static partial Regex NotAnchorCharacter();

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Blazor.WhyDidYouRender.E2E;
@@ -10,6 +11,12 @@ namespace Blazor.WhyDidYouRender.E2E;
 public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app)
 {
 	private const string DurationSuffix = @" \(\d+(\.\d+)? ms\)$";
+
+	// What .NET really sends, word for word; BrowserConsoleSinkTests pins the same text there.
+	private const string FailureNote = "A render or warning couldn't be shown in full:";
+	private const string DroppedNote = "12 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.";
+
+	private const string OneChange = """[{ "kind": "state", "name": "_a", "previous": "0", "current": "1", "note": null }]""";
 
 	public static TheoryData<string> ServerAndWebAssemblyModes => ["server", "wasm"];
 
@@ -51,7 +58,7 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		var child = await WaitForGroupAsync("AvoidableChild render #2");
 		Assert.Equal(1, await CountGroupsAsync(ConsoleMessages, "AvoidableChild render #2"));
 		Assert.Matches(@"^\[WhyDidYouRender\] AvoidableChild render #2 avoidable" + DurationSuffix, child.Title);
-		Assert.Equal(["log", "log", "table", "info", "log"], child.Types);
+		Assert.Equal(["warning", "log", "table", "info", "log"], child.Types);
 		Assert.Equal("the parent re-rendered and passed the same values", child.Body[0].Text);
 		Assert.Equal("Asked for by: parameters set (1)", child.Body[1].Text);
 		Assert.Equal([("parameter", "Settings", "(ChildSettings)", "(ChildSettings)", "unchanged")], await child.TableRowsAsync());
@@ -59,6 +66,103 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			"Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.",
 			child.Body[3].Text
 		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_frequent_render_says_how_frequent_and_is_a_warning_even_when_it_is_necessary(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "frequent");
+
+		await frame.GetByTestId("count-to-seven").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("7");
+		var first = await WaitForGroupAsync("FrequentRenders render #2");
+		var seventh = await WaitForGroupAsync("FrequentRenders render #8");
+
+		Assert.Equal("log", first.Types.First());
+		Assert.Matches(
+			@"^\[WhyDidYouRender\] FrequentRenders render #8 necessary \(\d+(\.\d+)? ms, frequent: [78] renders in the last second\)$",
+			seventh.Title
+		);
+		Assert.Equal(("warning", "_count changed"), (seventh.Body[0].Type, seventh.Body[0].Text));
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_render_it_cannot_judge_has_its_own_color_and_says_what_it_cannot_see(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "cart-badge");
+		var session = await frame.GetAttributeAsync("data-session-id");
+		var renderer = await frame.GetAttributeAsync("data-renderer");
+
+		await frame.GetByTestId("add").ClickAsync();
+		var group = await WaitForGroupAsync("CartBadge render #2");
+
+		Assert.Matches(@"^\[WhyDidYouRender\] CartBadge render #2 can't tell" + DurationSuffix, group.Title);
+		Assert.Contains("color: #2563eb; font-weight: bold", (await group.Start.Entry.ArgumentsAsync()).Select(a => a.GetString()));
+		Assert.Equal(
+			[
+				("log", "it can't see inside Cart"),
+				("log", "Asked for by: event: AddToCart"),
+				("info", "Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState]."),
+				("log", $"session {session} · {renderer}"),
+			],
+			group.Body.Select(m => (m.Type, m.Text))
+		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task Changes_past_the_limit_are_counted_under_the_table(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "many-changes");
+
+		await frame.GetByTestId("change-all").ClickAsync();
+		var group = await WaitForGroupAsync("ManyChanges render #2");
+
+		Assert.Equal(10, (await group.TableRowsAsync()).Count);
+		Assert.Equal(["log", "log", "table", "log", "log"], group.Types);
+		Assert.Equal("…and 2 more", group.Body[3].Text);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_parameter_the_component_set_itself_is_marked_in_the_table(string mode)
+	{
+		await OpenScenarioAsync(mode, "text-box");
+
+		await Page.GetByTestId("text").FillAsync("ab");
+		var group = await WaitForGroupAsync("TextBox render #2");
+
+		Assert.Matches(@"^\[WhyDidYouRender\] TextBox render #2 necessary" + DurationSuffix, group.Title);
+		Assert.Equal("Value changed", group.Body[0].Text);
+		Assert.Equal("Asked for by: parameters set (2), event: OnInput", group.Body[1].Text);
+		Assert.Equal(
+			[
+				("parameter", "Value", "\"a\"", "\"ab\"", "set by the component"),
+				("parameter", "ValueChanged", "(EventCallback<String>)", "(EventCallback<String>)", "unchanged"),
+			],
+			await group.TableRowsAsync()
+		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Fact]
+	public async Task At_Minimal_verbosity_each_render_is_one_line_and_an_avoidable_one_is_a_warning()
+	{
+		var frame = await OpenScenarioAsync("wasm", "avoidable", "?verbosity=Minimal");
+
+		await frame.GetByTestId("rerender-parent").ClickAsync();
+		await WaitUntilAsync(() => ConsoleMessages.Any(m => m.Text.Contains("AvoidableChild render #2")), "the child's render");
+
+		var shown = (await ShowAsync(ConsoleMessages)).Where(m => m.Text.StartsWith(ConsolePrefix, StringComparison.Ordinal)).ToList();
+		Assert.Equal(["log", "log", "log", "warning"], shown.Select(m => m.Type));
+		Assert.Matches(@"^\[WhyDidYouRender\] AvoidableParent render #2 necessary" + DurationSuffix, shown[2].Text);
+		Assert.Matches(@"^\[WhyDidYouRender\] AvoidableChild render #2 avoidable" + DurationSuffix, shown[3].Text);
 		await AssertNoErrorsAsync();
 	}
 
@@ -155,6 +259,104 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			);
 		await AssertNoErrorsAsync();
 	}
+
+	[Fact]
+	public async Task Renders_and_warnings_sent_together_show_in_the_order_they_happened()
+	{
+		await OpenScenarioAsync("static", "counter");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [
+					{ "render": {{RenderJson("First")}}, "warning": null },
+					{ "render": null, "warning": { "title": "Warning", "advice": "advice", "footer": "session" } },
+					{ "render": {{RenderJson("Last")}}, "warning": null }
+				],
+				"droppedNote": null,
+				"failureNote": "{{FailureNote}}"
+			}
+			"""
+		);
+		await WaitForGroupAsync("Last");
+
+		var titles = (await ShowAsync(ConsoleMessages))
+			.Where(m => m.Type == "startGroupCollapsed" || IsLibraryConsoleWarning(m))
+			.Select(m => m.Text.Split(' ', '\n')[1]);
+		Assert.Equal(["First", "Warning", "Last"], titles);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_script_cached_before_an_upgrade_is_not_used(string mode)
+	{
+		// What a browser or a proxy would still serve for the address without a version.
+		await Page.RouteAsync(
+			new Regex(@"whydidyourender[^?]*\.js$"),
+			route => route.FulfillAsync(new() { ContentType = "text/javascript", Body = "export function anOlderName() {}" })
+		);
+		var frame = await OpenScenarioAsync(mode, "counter");
+
+		await frame.GetByTestId("increment").ClickAsync();
+
+		await WaitForGroupAsync("Counter render #2");
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[InlineData("throw new TypeError('no table')", "TypeError: no table")]
+	[InlineData("throw Object.create(null)", "[object]")]
+	[InlineData("throw { toString() { throw new Error('no text'); } }", "[object]")]
+	public async Task An_entry_that_cannot_be_drawn_says_so_and_the_rest_still_show(string whatTheTableDoes, string shownError)
+	{
+		await OpenScenarioAsync("static", "counter");
+		await Page.EvaluateAsync($"() => {{ console.table = () => {{ {whatTheTableDoes}; }}; }}");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [
+					{ "render": {{RenderJson("First")}}, "warning": null },
+					{ "render": {{RenderJson("Broken", OneChange)}}, "warning": null },
+					{ "render": {{RenderJson("Last")}}, "warning": null }
+				],
+				"droppedNote": "{{DroppedNote}}",
+				"failureNote": "{{FailureNote}}"
+			}
+			"""
+		);
+		await WaitUntilAsync(() => ConsoleMessages.Any(m => m.Text.Contains(DroppedNote)), "the dropped note");
+
+		var shown = await ShowAsync(ConsoleMessages);
+		Assert.Equal(
+			[
+				.. (string[])["startGroupCollapsed", "log", "log", "endGroup"],
+				.. (string[])["startGroupCollapsed", "log", "endGroup", "warning"],
+				.. (string[])["startGroupCollapsed", "log", "log", "endGroup", "warning"],
+			],
+			shown.Select(m => m.Type)
+		);
+		Assert.Equal($"[WhyDidYouRender] {FailureNote} {shownError}", shown[7].Text);
+		Assert.Equal($"[WhyDidYouRender] {DroppedNote}", shown[12].Text);
+		await AssertNoErrorsAsync();
+	}
+
+	/// <summary>
+	/// Calls the script the way .NET does, for what no component can cause on cue. BrowserScriptContractTests checks that
+	/// .NET sends this shape, and BrowserConsoleSinkTests what it sends.
+	/// </summary>
+	private Task LogBatchAsync(string json) =>
+		Page.EvaluateAsync("async json => (await import('/_content/Blazor.WhyDidYouRender/whydidyourender.js')).logBatch(json)", json);
+
+	private static string RenderJson(string title, string changes = "[]") =>
+		$$"""
+			{
+				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info", "timing": null,
+				"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": null, "tip": null,
+				"footer": "session", "minimal": false
+			}
+			""";
 
 	[Fact]
 	public async Task In_WebAssembly_there_is_one_thread_so_the_call_works_and_nothing_is_reported()

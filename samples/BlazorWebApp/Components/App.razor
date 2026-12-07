@@ -25,5 +25,9 @@
 
 	// ?mode=wasm runs every page in WebAssembly; without it they run on the server.
 	private IComponentRenderMode _renderMode =>
-		HttpContext.Request.Query["mode"] == "wasm" ? InteractiveWebAssembly : InteractiveServer;
+		QueryHelpers.ParseQuery(AddressQuery).GetValueOrDefault("mode") == "wasm" ? InteractiveWebAssembly : InteractiveServer;
+
+	// Showing the Not Found page for a mistyped address runs the request again without its query.
+	private string? AddressQuery =>
+		HttpContext.Features.Get<IStatusCodeReExecuteFeature>()?.OriginalQueryString ?? HttpContext.Request.QueryString.Value;
 }

@@ -1,0 +1,24 @@
+@*
+	Seven renders, each one necessary, as fast as they'll go: more than FrequentRerenderThreshold's 5 a second. Not many
+	more, because Interactive Server holds renders back while the browser has 10 still to confirm.
+*@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="frequent">
+	<p>Count: <output data-testid="count">@_count</output></p>
+	<button data-testid="count-to-seven" @onclick="CountToSevenAsync">Count to seven</button>
+</ScenarioFrame>
+
+@code {
+	private int _count;
+
+	private async Task CountToSevenAsync()
+	{
+		while (_count < 7)
+		{
+			_count++;
+			StateHasChanged();
+			await Task.Yield();
+		}
+	}
+}

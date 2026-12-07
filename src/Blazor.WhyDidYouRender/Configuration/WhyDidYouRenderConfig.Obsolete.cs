@@ -1,12 +1,16 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Blazor.WhyDidYouRender.Tracking;
 
 namespace Blazor.WhyDidYouRender.Configuration;
 
 // 3.x settings, kept so 3.x code and configuration files still load. Removed in 5.0.
 // Settings that do nothing are listed in a startup warning when they're set (WhyDidYouRenderConfigValidator).
+// The renamed settings aren't here: each old name is in WhyDidYouRenderConfig.cs, above its new one.
 public partial class WhyDidYouRenderConfig
 {
+	private readonly HashSet<string> _oldNamesInUse = [];
+
 	/// <summary>Still works in 4.0: <c>true</c> adds <see cref="TrackingOutput.OpenTelemetry"/> to <see cref="Output"/>.</summary>
 	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	public bool EnableOpenTelemetry { get; set; }
@@ -49,7 +53,7 @@ public partial class WhyDidYouRenderConfig
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogDetailedStateChanges { get; set; }
 
-	/// <summary>Does nothing in 4.0: values are compared one level deep.</summary>
+	/// <summary>Does nothing in 4.0: how a field is compared depends on its type and on <c>[TrackState]</c>, not on a depth.</summary>
 	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxStateComparisonDepth { get; set; } = 3;
@@ -213,7 +217,20 @@ public partial class WhyDidYouRenderConfig
 			inUse.Add(nameof(EnableOtelTraces));
 		if (AsksForLoggerTheOldWay)
 			inUse.Add($"{nameof(Output)} = {nameof(TrackingOutput.Logger)}");
+		inUse.AddRange(_oldNamesInUse);
 		return inUse;
+	}
+
+	/// <summary>
+	/// Records that a renamed setting was set by its old name, for <see cref="MovedSettingsInUse"/>, unless it changes
+	/// nothing: the configuration binder also sets every setting that has no key, to the value it already has.
+	/// </summary>
+	/// <returns><paramref name="value"/>, to set the new name to.</returns>
+	private T SetByOldName<T>(T value, T current, string newName, [CallerMemberName] string oldName = "")
+	{
+		if (!EqualityComparer<T>.Default.Equals(value, current))
+			_oldNamesInUse.Add($"{oldName} (now {newName})");
+		return value;
 	}
 
 	/// <summary>The 3.x settings that do nothing in 4.0 and are set to something other than their default.</summary>

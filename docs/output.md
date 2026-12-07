@@ -41,7 +41,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | 1104 | Debug | `Blazor.WhyDidYouRender` | The browser couldn't be reached, so browser output paused. |
 | 1105 | Debug | `Blazor.WhyDidYouRender` | A session has no browser console output, and why. |
 | 1106 | Information | `Blazor.WhyDidYouRender` | A server outside Development is keeping the browser console off. Logged once. |
-| 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid, so tracking is off. |
+| 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid or can't be read, so tracking is off. |
 | 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid, so the previous ones stay. |
 | 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, or is a 3.x setting. |
 | 2000 | Information or Warning | `Blazor.WhyDidYouRender.Renders` | A render. |
@@ -67,6 +67,10 @@ Ticker called StateHasChanged from a background thread. Blazor only renders a co
 - **`Normal`** (the default): like the lines above.
 - **`Verbose`:** the changes come after the time: `Counter render #2: necessary — _currentCount changed [event: IncrementCount] (0.1 ms); _currentCount: 0 → 1 [session 1a2b3c4d]`.
 
+In a value, line breaks, other control characters and characters that change the text direction print as C#-style
+escapes (`\n`, `\u001b`), a backslash as `\\`, and a quote inside a quoted string as `\"`. So text a visitor typed can't
+start a log line of its own, or end its own quotes. The browser console shows values the same way.
+
 ## Browser console
 
 Each render is one collapsed group, in the browser console of the user whose render it was. Other users' renders never
@@ -79,6 +83,13 @@ verdict, colored by verdict, and how long it took. Inside, in this order:
 3. a table of what changed;
 4. a tip, when there's one worth giving;
 5. the session id and the renderer that drew it.
+
+The table lists real changes first, then parameters it can't compare, new instances with an equal value, and unchanged
+parameters. `Verbose` log lines use the same order, so a long list is cut from the least useful end.
+
+Avoidable and frequent renders are warnings: the first line inside their group is a `console.warn`. A group has no level
+of its own, but browsers with Chromium's dev tools show it when something inside it matches the level filter. So set the
+console to show only warnings to hide every other render. Other warnings, your app's included, still show.
 
 Clicking a counter, in Interactive Server:
 
@@ -107,6 +118,14 @@ A child whose parent rendered it again with the same object parameter:
     └─────────┴───────────┴──────────┴─────────────────┴─────────────────┴───────────┘
     Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.
     session 1a2b3c4d · Server
+```
+
+A render that's one of many in a second says so after the time:
+
+```text
+▶ [WhyDidYouRender] SearchBox render #8 necessary (0.1 ms, frequent: 7 renders in the last second)
+    _text changed
+    ...
 ```
 
 Three `StateHasChanged` calls in one click handler, which Blazor renders just once:
@@ -146,18 +165,18 @@ A text box that set its own `Value` before calling `ValueChanged`, so the parent
     ┌─────────┬───────────┬──────────────┬─────────────────────────┬─────────────────────────┬──────────────────────┐
     │ (index) │ kind      │ name         │ before                  │ after                   │ note                 │
     ├─────────┼───────────┼──────────────┼─────────────────────────┼─────────────────────────┼──────────────────────┤
-    │ 0       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
-    │ 1       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    │ 0       │ parameter │ Value        │ "a"                     │ "ab"                    │ set by the component │
+    │ 1       │ parameter │ ValueChanged │ (EventCallback<String>) │ (EventCallback<String>) │ unchanged            │
     └─────────┴───────────┴──────────────┴─────────────────────────┴─────────────────────────┴──────────────────────┘
     session 1a2b3c4d · Server
 ```
 
-A render asked for with `StateHasChangedIntentionally()`:
+A click whose handler calls `StateHasChangedIntentionally()`:
 
 ```text
 ▶ [WhyDidYouRender] TaskBoard render #3 necessary (0.1 ms)
     asked for with StateHasChangedIntentionally, so it isn't judged
-    Asked for by: StateHasChanged, marked intentional
+    Asked for by: event: RefreshBoard, StateHasChanged, marked intentional
     session 1a2b3c4d · Server
 ```
 
@@ -169,7 +188,8 @@ The background-thread warning is its own `console.warn`, not a group:
   session 1a2b3c4d · Server
 ```
 
-At `Minimal` verbosity, each render is one line instead of a group:
+At `Minimal` verbosity, each render is one line instead of a group, and the line itself is the warning when the render is
+avoidable or frequent:
 
 ```text
 [WhyDidYouRender] Counter render #2 necessary (0.1 ms)
@@ -180,10 +200,16 @@ At `Minimal` verbosity, each render is one line instead of a group:
 - **Prerendered and static renders.** They happen on the server before there's a browser connection, so they only
   show up in the server log. The browser's first group is the first interactive render.
 - **Renders while the browser can't be reached.** Output pauses, and once the browser is back it tells you how many
-  it missed:
+  it missed, warnings included:
 
   ```text
-  [WhyDidYouRender] 12 render event(s) weren't shown: the browser couldn't be reached, or too many arrived at once.
+  [WhyDidYouRender] 12 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.
+  ```
+
+- **One the browser couldn't draw.** The rest still show, and a note in its place has the error:
+
+  ```text
+  [WhyDidYouRender] A render or warning couldn't be shown in full: TypeError: ...
   ```
 
 Pausing and resuming an Interactive Server circuit starts a new session, with a new id.

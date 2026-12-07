@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Blazor.WhyDidYouRender.Configuration;
 
 namespace Blazor.WhyDidYouRender.Tracking;
@@ -39,6 +40,15 @@ internal sealed record TrackingWarningView(string Title, string Advice);
 /// <summary>Turns a <see cref="RenderEvent"/> into a <see cref="RenderEventView"/>, and a warning into a <see cref="TrackingWarningView"/>.</summary>
 internal static class RenderEventFormatter
 {
+	/// <summary>In the browser console, what comes before the list of what asked for a render.</summary>
+	public const string TriggersLabel = "Asked for by:";
+
+	/// <summary>In the browser console, what comes before a tip.</summary>
+	public const string TipLabel = "Tip:";
+
+	/// <summary>In the browser console, what comes before the error when the script couldn't draw something.</summary>
+	public const string FailureNote = "A render or warning couldn't be shown in full:";
+
 	private const int MaxValueLength = 80;
 
 	public static RenderEventView Format(RenderEvent render, TrackingOptions options)
@@ -87,23 +97,138 @@ internal static class RenderEventFormatter
 			_ => new($"{warning.ComponentName}: {warning.Kind}", ""),
 		};
 
-	/// <summary>Formats a captured value for output: short, never calls into user code beyond a record's own ToString.</summary>
+	/// <summary>What the browser console shows after the verdict: how long the render took, and whether it's frequent.</summary>
+	public static string? FormatTiming(RenderEventView view)
+	{
+		var parts = new[] { view.Duration, view.Frequency }.Where(part => part is not null).ToList();
+		return parts.Count == 0 ? null : $"({string.Join(", ", parts)})";
+	}
+
+	public static string FormatMoreChanges(int count) => $"…and {count} more";
+
+	public static string FormatSession(string sessionId, string? rendererName) =>
+		string.IsNullOrEmpty(rendererName) ? $"session {sessionId}" : $"session {sessionId} · {rendererName}";
+
+	public static string FormatDropped(int count) =>
+		$"{count} message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.";
+
+	/// <summary>
+	/// Formats a captured value for output, escaped so it stays on one line, and cut short if it's long. Every value
+	/// goes through here, because any of them can hold text a visitor typed. The only user code it calls is
+	/// <c>ToString</c>: an <see cref="IFormattable"/>'s, or an immutable type's own (a record's reads its properties).
+	/// If that throws, the value prints as its type's name.
+	/// </summary>
 	public static string FormatValue(object? value)
 	{
+		var isQuoted = value is string;
 		var text = value switch
 		{
 			null => "null",
-			string s => $"\"{s}\"",
+			string s => s,
+			_ => DescribeOrTypeName(value),
+		};
+		var lengthInQuotes = text.Length + (isQuoted ? 2 : 0);
+		var isShownAsIs = lengthInQuotes <= MaxValueLength && !HasCharacterToEscape(text, isQuoted);
+		if (isShownAsIs)
+			return isQuoted ? $"\"{text}\"" : text;
+
+		return EscapeAndShorten(text, isQuoted);
+	}
+
+	private static bool HasCharacterToEscape(string text, bool isQuoted)
+	{
+		foreach (var character in text)
+		{
+			if (NeedsEscape(character, isQuoted))
+				return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// Characters that could start a new line, drive a terminal or reorder how the line reads. The backslash, so a typed
+	/// <c>\n</c> and a real line break never look the same. And a quote inside quotes, which would look like the value's end.
+	/// </summary>
+	private static bool NeedsEscape(char character, bool isQuoted) =>
+		char.IsControl(character)
+		|| char.IsSurrogate(character)
+		|| character is '\\' or '\u061c' or '\u200e' or '\u200f' or (>= '\u2028' and <= '\u202e') or (>= '\u2066' and <= '\u2069')
+		|| (isQuoted && character == '"');
+
+	/// <summary>Counts each escape at its full length, and keeps or drops it whole, like a surrogate pair.</summary>
+	private static string EscapeAndShorten(string text, bool isQuoted)
+	{
+		var shown = new StringBuilder(MaxValueLength);
+		var lengthBeforeEllipsis = 0;
+		foreach (var piece in SplitAndEscape(text, isQuoted))
+		{
+			if (shown.Length + piece.Length > MaxValueLength)
+			{
+				shown.Length = lengthBeforeEllipsis;
+				return shown.Append('…').ToString();
+			}
+
+			shown.Append(piece);
+			if (shown.Length < MaxValueLength)
+				lengthBeforeEllipsis = shown.Length;
+		}
+
+		return shown.ToString();
+	}
+
+	private static IEnumerable<string> SplitAndEscape(string text, bool isQuoted)
+	{
+		if (isQuoted)
+			yield return "\"";
+
+		for (var i = 0; i < text.Length; i++)
+		{
+			if (char.IsSurrogatePair(text, i))
+				yield return text.Substring(i++, 2);
+			else
+				yield return NeedsEscape(text[i], isQuoted) ? Escape(text[i]) : text[i].ToString();
+		}
+
+		if (isQuoted)
+			yield return "\"";
+	}
+
+	private static string Escape(char character) =>
+		character switch
+		{
+			'\r' => "\\r",
+			'\n' => "\\n",
+			'\t' => "\\t",
+			'\\' => "\\\\",
+			'"' => "\\\"",
+			_ => $"\\u{(int)character:x4}",
+		};
+
+	private static string DescribeOrTypeName(object value)
+	{
+		try
+		{
+			// A user's ToString can return null, whatever its signature says.
+			return Describe(value) ?? "";
+		}
+		catch (Exception)
+		{
+			return $"({value.GetType().Name})";
+		}
+	}
+
+	private static string? Describe(object value) =>
+		value switch
+		{
+			Type type => TrackedFieldCatalog.For(type).FriendlyName,
 			CollectionSnapshot snapshot => $"[{snapshot.Count} item{(snapshot.Count == 1 ? "" : "s")}]",
 			Delegate handler => handler.Method.Name.StartsWith('<') ? "(lambda)" : handler.Method.Name,
 			IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
 			bool b => b ? "true" : "false",
-			_ when ValueComparer.IsImmutable(value.GetType()) && HasOwnToString(value.GetType()) => SafeToString(value),
+			_ when ValueComparer.IsImmutable(value.GetType()) && HasOwnToString(value.GetType()) => value.ToString(),
 			_ => $"({TrackedFieldCatalog.For(value.GetType()).FriendlyName})",
 		};
-
-		return text.Length <= MaxValueLength ? text : string.Concat(text.AsSpan(0, MaxValueLength - 1), "…");
-	}
 
 	private static string Explain(RenderEvent render) =>
 		render.Verdict switch
@@ -182,44 +307,41 @@ internal static class RenderEventFormatter
 		return triggers;
 	}
 
+	/// <summary>The rows that explain most come first, so the limit on rows cuts the ones that explain least.</summary>
 	private static List<ChangeView> DescribeChanges(RenderEvent render)
 	{
-		var changes = new List<ChangeView>();
 		var assignedByTheComponent = render
 			.StateChanges.Where(c => c.IsParameter)
 			.Select(c => c.Name)
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
-		foreach (var parameter in render.Triggers.Parameters)
-		{
-			// The parent passed back what the component had already assigned; the row below shows the real change.
-			if (assignedByTheComponent.Contains(parameter.Name))
-				continue;
+		// Where the parent passed back what the component had already assigned, the state row shows the real change.
+		var parameters = render.Triggers.Parameters.Where(p => !assignedByTheComponent.Contains(p.Name)).ToList();
+		IEnumerable<ChangeView> RowsFor(ParameterChangeKind kind, string? note) =>
+			parameters.Where(p => p.Kind == kind).Select(p => DescribeParameter(p, note));
 
-			var note = parameter.Kind switch
-			{
-				ParameterChangeKind.Unchanged => "unchanged",
-				ParameterChangeKind.EqualValue => "new instance, equal value",
-				ParameterChangeKind.CannotCompare => "can't compare",
-				_ => null,
-			};
-			changes.Add(
-				new(
-					parameter.IsCascading ? "cascading" : "parameter",
-					parameter.Name,
-					FormatValue(parameter.Previous),
-					FormatValue(parameter.Current),
-					note
-				)
-			);
-		}
+		return
+		[
+			.. RowsFor(ParameterChangeKind.Changed, null),
+			.. render.StateChanges.Select(DescribeField),
+			.. RowsFor(ParameterChangeKind.CannotCompare, "can't compare"),
+			.. RowsFor(ParameterChangeKind.EqualValue, "new instance, equal value"),
+			.. RowsFor(ParameterChangeKind.Unchanged, "unchanged"),
+		];
+	}
 
-		foreach (var field in render.StateChanges)
-		{
-			var (kind, note) = field.IsParameter ? ("parameter", "set by the component") : ("state", null);
-			changes.Add(new(kind, field.Name, FormatValue(field.Previous), FormatValue(field.Current), note));
-		}
+	private static ChangeView DescribeParameter(ParameterChange parameter, string? note) =>
+		new(
+			parameter.IsCascading ? "cascading" : "parameter",
+			parameter.Name,
+			FormatValue(parameter.Previous),
+			FormatValue(parameter.Current),
+			note
+		);
 
-		return changes;
+	private static ChangeView DescribeField(FieldChange field)
+	{
+		var (kind, note) = field.IsParameter ? ("parameter", "set by the component") : ("state", null);
+		return new(kind, field.Name, FormatValue(field.Previous), FormatValue(field.Current), note);
 	}
 
 	private static string BuildDetails(RenderEventView view, TrackingVerbosity verbosity)
@@ -270,19 +392,7 @@ internal static class RenderEventFormatter
 	/// <summary>Records and types that override <c>ToString</c> say something useful; the default just repeats the full type name.</summary>
 	private static bool HasOwnToString(Type type)
 	{
-		var toString = type.GetMethod(nameof(ToString), Type.EmptyTypes);
+		var toString = type.GetMethod(nameof(ToString), genericParameterCount: 0, Type.EmptyTypes);
 		return toString is not null && toString.DeclaringType != typeof(object) && toString.DeclaringType != typeof(ValueType);
-	}
-
-	private static string SafeToString(object value)
-	{
-		try
-		{
-			return value.ToString() ?? "";
-		}
-		catch (Exception)
-		{
-			return $"({value.GetType().Name})";
-		}
 	}
 }

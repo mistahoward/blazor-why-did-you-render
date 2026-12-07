@@ -1,4 +1,5 @@
 using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.E2E.App.Client.Scenarios;
 using Blazor.WhyDidYouRender.E2E.App.Components;
 using Blazor.WhyDidYouRender.Extensions;
 
@@ -13,6 +14,8 @@ builder.Services.AddWhyDidYouRender(config =>
 	config.Output = TrackingOutput.Both;
 	config.AllowBrowserConsoleOutsideDevelopment = true;
 });
+
+builder.Services.AddScoped<Cart>();
 
 var app = builder.Build();
 

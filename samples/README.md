@@ -1,7 +1,8 @@
 # Samples
 
 Every page lives in [`Shared`](Shared), a Razor class library. Each page says what to look for in the browser console.
-The hosts add only their startup and point their router at it.
+The hosts add only their startup and point their router at it. The E2E tests' scenarios don't go here: they live in
+[`tests/Blazor.WhyDidYouRender.E2E.App.Client`](../tests/Blazor.WhyDidYouRender.E2E.App.Client).
 
 | Sample | What it is | Run it |
 | --- | --- | --- |

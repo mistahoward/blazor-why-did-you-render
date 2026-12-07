@@ -32,9 +32,9 @@ public class BrowserConsoleSinkTests
 
 		var batches = await js.Module.WaitForBatchesAsync(2);
 		Assert.Equal(2, batches.Count);
-		Assert.Equal(["Counter render #1"], batches[0].Events.Select(e => e.Title));
-		Assert.Equal(["Counter render #2", "Counter render #3", "Counter render #4"], batches[1].Events.Select(e => e.Title));
-		Assert.All(batches, b => Assert.Equal(0, b.Dropped));
+		Assert.Equal(["Counter render #1"], RendersIn(batches[0]).Select(e => e.Title));
+		Assert.Equal(["Counter render #2", "Counter render #3", "Counter render #4"], RendersIn(batches[1]).Select(e => e.Title));
+		Assert.All(batches, b => Assert.Null(b.DroppedNote));
 		Assert.Equal([BrowserConsoleSink.ModulePath], js.Imports);
 	}
 
@@ -46,17 +46,20 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(1), _session, _browserOn);
 		await js.Module.WaitForCallsStartedAsync(1);
 
+		sink.Write(Render(2), _session, _browserOn);
 		sink.WriteWarning(Warnings.OffRendererThread(isInteractive: false), _session, _browserOn);
 		sink.WriteWarning(Warnings.OffRendererThread(), _session, _browserOn);
-		sink.Write(Render(2), _session, _browserOn);
+		sink.Write(Render(3), _session, _browserOn);
 		gate.SetResult();
 
 		var batch = (await js.Module.WaitForBatchesAsync(2))[1];
-		var warning = Assert.Single(batch.Warnings);
-		Assert.Equal("Ticker called StateHasChanged from a background thread", warning.Title);
+		Assert.Equal(
+			["Counter render #2", "Ticker called StateHasChanged from a background thread", "Counter render #3"],
+			batch.Entries.Select(e => e.Render?.Title ?? e.Warning?.Title)
+		);
+		var warning = batch.Entries[1].Warning!;
 		Assert.Contains("await InvokeAsync(StateHasChanged)", warning.Advice);
-		Assert.Equal(("feedc0de", "Server"), (warning.Session, warning.Renderer));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
+		Assert.Equal("session feedc0de · Server", warning.Footer);
 	}
 
 	[Fact]
@@ -70,14 +73,41 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(render, _session, _browserOn);
 
-		var message = Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Events);
-		Assert.Equal("necessary", message.Verdict);
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal((RenderVerdict.Necessary, "necessary"), (message.Verdict, message.VerdictText));
+		Assert.Equal(RenderSeverity.Info, message.Severity);
 		Assert.Equal("_count changed", message.Headline);
-		Assert.Equal(["event: IncrementCount"], message.Triggers);
+		Assert.Equal(new("Asked for by:", "event: IncrementCount"), message.Triggers);
 		Assert.Equal(("_count", "0", "1"), (message.Changes[0].Name, message.Changes[0].Previous, message.Changes[0].Current));
-		Assert.Equal("feedc0de", message.Session);
-		Assert.Equal("Server", message.Renderer);
+		Assert.Equal("session feedc0de · Server", message.Footer);
 		Assert.False(message.Minimal);
+	}
+
+	[Fact]
+	public async Task A_frequent_avoidable_render_with_more_changes_than_the_limit_is_worded_before_it_is_sent()
+	{
+		var (sink, js, _) = CreateSink();
+		var options = TrackingOptions.From(
+			new WhyDidYouRenderConfig { Output = TrackingOutput.BrowserConsole, MaxChangesListed = 1 },
+			false
+		);
+		var render = Renders.Create(
+			RenderVerdict.Avoidable,
+			triggers: Renders.Event("Save", stateHasChangedCalls: 1),
+			stateChanges: [new("_a", 0, 1), new("_b", 0, 1), new("_c", 0, 1)],
+			duration: TimeSpan.FromMilliseconds(1.5),
+			isFrequent: true,
+			rendersInLastSecond: 9
+		);
+
+		sink.Write(render, _session, options);
+
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal(RenderSeverity.Warning, message.Severity);
+		Assert.Equal("(1.5 ms, frequent: 9 renders in the last second)", message.Timing);
+		Assert.Equal("…and 2 more", message.MoreChanges);
+		Assert.Equal("Tip:", message.Tip?.Label);
+		Assert.Equal("session feedc0de", message.Footer);
 	}
 
 	[Fact]
@@ -87,7 +117,7 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Renders.Create(stateChanges: [new("_label", "50%", "100%c")]), _session, _browserOn);
 
-		var change = Assert.Single(Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Events).Changes);
+		var change = Assert.Single(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Changes);
 		Assert.Equal(("\"50%\"", "\"100%c\""), (change.Previous, change.Current));
 	}
 
@@ -100,7 +130,7 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2) with { IsInteractive = true }, _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
 	}
 
 	[Fact]
@@ -118,9 +148,13 @@ public class BrowserConsoleSinkTests
 		var batches = await js.Module.WaitForBatchesAsync(4);
 		Assert.Equal(
 			["Counter render #1", "Counter render #5", "Counter render #6", "Counter render #7"],
-			batches.SelectMany(b => b.Events).Select(e => e.Title)
+			batches.SelectMany(RendersIn).Select(e => e.Title)
 		);
-		Assert.Equal(3, batches.Sum(b => b.Dropped));
+		Assert.Equal(
+			"3 message(s) weren't shown: the browser couldn't be reached, or too many arrived at once.",
+			Assert.Single(batches, b => b.DroppedNote is not null).DroppedNote
+		);
+		Assert.All(batches, b => Assert.Equal("A render or warning couldn't be shown in full:", b.FailureNote));
 	}
 
 	[Fact]
@@ -134,8 +168,8 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1104 && r.Level == LogLevel.Debug);
 	}
 
@@ -151,8 +185,8 @@ public class BrowserConsoleSinkTests
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
-		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
-		Assert.Equal(1, batch.Dropped);
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
 	}
 
 	[Fact]
@@ -199,7 +233,7 @@ public class BrowserConsoleSinkTests
 	[Fact]
 	public async Task Disposing_mid_call_returns_at_once_and_survives_a_dead_browser()
 	{
-		var (sink, js, _) = CreateSink();
+		var (sink, js, logs) = CreateSink();
 		sink.Write(Render(1), _session, _browserOn);
 		await js.Module.WaitForBatchesAsync(1);
 		js.Module.HangNextCall();
@@ -213,6 +247,162 @@ public class BrowserConsoleSinkTests
 		Assert.Same(dispose, finished);
 		await dispose;
 		Assert.True(js.Module.WasDisposed);
+		await LoopEndedAsync(sink);
+		Assert.Equal(1, js.Module.Disposals);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
+	[Theory]
+	[InlineData(false, typeof(JSException))]
+	[InlineData(false, typeof(JSDisconnectedException))]
+	[InlineData(false, typeof(InvalidOperationException))]
+	[InlineData(true, typeof(JSException))]
+	[InlineData(true, typeof(JSDisconnectedException))]
+	[InlineData(true, typeof(InvalidOperationException))]
+	[InlineData(true, typeof(OperationCanceledException))]
+	public async Task A_call_that_fails_because_the_session_ended_logs_nothing(bool isImport, Type exceptionType)
+	{
+		var (sink, js, logs) = CreateSink();
+		var gate = isImport ? js.HoldImport() : js.Module.HoldCalls();
+		sink.Write(Render(1), _session, _browserOn);
+		await (isImport ? WaitUntilAsync(() => js.Imports.Count == 1) : js.Module.WaitForCallsStartedAsync(1));
+
+		await sink.DisposeAsync();
+		gate.SetException((Exception)Activator.CreateInstance(exceptionType, "the circuit ended")!);
+
+		await LoopEndedAsync(sink);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
+	[Fact]
+	public async Task A_call_that_fails_while_the_session_is_alive_turns_browser_output_off_with_one_warning()
+	{
+		var (sink, js, logs) = CreateSink();
+		js.Module.FailNextCall(new JSException("logBatch is not a function"));
+
+		sink.Write(Render(1), _session, _browserOn);
+		await LoopEndedAsync(sink);
+
+		Assert.False(sink.IsEnabled(_browserOn));
+		var warning = Assert.Single(logs.GetSnapshot());
+		Assert.Equal((1103, LogLevel.Warning), (warning.Id.Id, warning.Level));
+	}
+
+	[Fact]
+	public async Task A_scope_that_is_gone_before_the_first_call_turns_browser_output_off_quietly()
+	{
+		// A scope stops handing out services before it disposes the ones it made, this sink among them.
+		var (loggerFactory, logs) = CollectedLogs.Create();
+		var scope = new ServiceCollection().AddSingleton<IJSRuntime>(new FakeJSRuntime()).BuildServiceProvider().CreateScope();
+		var sink = new BrowserConsoleSink(scope.ServiceProvider, loggerFactory);
+		scope.Dispose();
+
+		sink.Write(Render(1), _session, _browserOn);
+		await LoopEndedAsync(sink);
+
+		Assert.False(sink.IsEnabled(_browserOn));
+		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Level >= LogLevel.Warning);
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1105 && r.Level == LogLevel.Debug);
+	}
+
+	[Fact]
+	public async Task A_scope_that_is_gone_because_the_session_ended_logs_nothing()
+	{
+		var (loggerFactory, logs) = CollectedLogs.Create();
+		var services = new EndingScope();
+		var sink = new BrowserConsoleSink(services, loggerFactory);
+		services.OnGetService = sink.Dispose;
+
+		sink.Write(Render(1), _session, _browserOn);
+		await LoopEndedAsync(sink);
+
+		Assert.True(services.WasAsked);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
+	[Fact]
+	public async Task Output_carries_on_after_a_pause_that_could_not_be_logged()
+	{
+		var (sink, js, _) = CreateSink(loggerFactory: RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Debug));
+		js.Module.FailNextCall(new JSDisconnectedException("circuit gone"));
+
+		sink.Write(Render(1), _session, _browserOn);
+		await js.Module.WaitForCallsStartedAsync(1);
+		sink.Write(Render(2), _session, _browserOn);
+
+		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
+		Assert.Equal("Counter render #2", Assert.Single(RendersIn(batch)).Title);
+		Assert.StartsWith("1 message(s) weren't shown", batch.DroppedNote);
+	}
+
+	[Theory]
+	[InlineData(true, typeof(JSException))]
+	[InlineData(true, typeof(InvalidOperationException))]
+	[InlineData(false, typeof(JSException))]
+	public async Task A_failure_that_could_not_be_logged_still_turns_browser_output_off(bool isImport, Type exceptionType)
+	{
+		var (sink, js, _) = CreateSink(loggerFactory: RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Debug));
+		var failure = (Exception)Activator.CreateInstance(exceptionType, "broken")!;
+		if (isImport)
+			js.ImportFailure = failure;
+		else
+			js.Module.FailNextCall(failure);
+
+		sink.Write(Render(1), _session, _browserOn);
+		await LoopEndedAsync(sink);
+
+		Assert.False(sink.IsEnabled(_browserOn));
+	}
+
+	[Fact]
+	public async Task Without_a_logger_renders_still_reach_the_browser()
+	{
+		var (sink, js, _) = CreateSink(loggerFactory: new BrokenLoggerFactory());
+
+		sink.Write(Render(1), _session, _browserOn);
+
+		Assert.Single(await js.Module.WaitForBatchesAsync(1));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task A_module_that_arrives_after_the_session_ended_is_released_once_and_never_called(bool isAsyncDispose)
+	{
+		var (sink, js, logs) = CreateSink();
+		var gate = js.HoldImport();
+		sink.Write(Render(1), _session, _browserOn);
+		await WaitUntilAsync(() => js.Imports.Count == 1);
+
+		if (isAsyncDispose)
+			await sink.DisposeAsync();
+		else
+			sink.Dispose();
+		Assert.Equal(0, js.Module.Disposals);
+		gate.SetResult();
+
+		await LoopEndedAsync(sink);
+		Assert.Equal(1, js.Module.Disposals);
+		Assert.Equal(0, js.Module.CallsStarted);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
+	[Fact]
+	public async Task A_module_that_arrives_as_the_session_ends_is_released_exactly_once()
+	{
+		for (var i = 0; i < 100; i++)
+		{
+			var (sink, js, logs) = CreateSink();
+			var gate = js.HoldImport();
+			sink.Write(Render(1), _session, _browserOn);
+			await WaitUntilAsync(() => js.Imports.Count == 1);
+
+			await Task.WhenAll(Task.Run(gate.SetResult), Task.Run(async () => await sink.DisposeAsync()));
+
+			await LoopEndedAsync(sink);
+			Assert.Equal(1, js.Module.Disposals);
+			Assert.Empty(logs.GetSnapshot());
+		}
 	}
 
 	[Fact]
@@ -255,23 +445,50 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Render(1), _session, minimal);
 
-		Assert.True(Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Events).Minimal);
+		Assert.True(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Minimal);
 	}
+
+	private static IEnumerable<BrowserRenderMessage> RendersIn(BrowserBatch batch) =>
+		batch.Entries.Select(e => e.Render).OfType<BrowserRenderMessage>();
 
 	private static RenderEvent Render(int number) => Renders.Create() with { RenderNumber = number };
 
 	private static (BrowserConsoleSink Sink, FakeJSRuntime Js, FakeLogCollector Logs) CreateSink(
 		int capacity = 500,
 		int maxBatch = 100,
-		TimeSpan? callTimeout = null
+		TimeSpan? callTimeout = null,
+		ILoggerFactory? loggerFactory = null
 	)
 	{
 		var js = new FakeJSRuntime();
-		var (loggerFactory, logs) = CollectedLogs.Create();
+		var (collectingFactory, logs) = CollectedLogs.Create();
 		var services = new ServiceCollection().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
-		var sink = new BrowserConsoleSink(services, loggerFactory, capacity, maxBatch, callTimeout ?? TimeSpan.FromSeconds(5));
+		var sink = new BrowserConsoleSink(
+			services,
+			loggerFactory ?? collectingFactory,
+			capacity,
+			maxBatch,
+			callTimeout ?? TimeSpan.FromSeconds(5)
+		);
 		return (sink, js, logs);
 	}
+
+	/// <summary>A scope that ends, disposing what it made, just as it's asked for a service.</summary>
+	private sealed class EndingScope : IServiceProvider
+	{
+		public Action OnGetService { get; set; } = () => { };
+
+		public bool WasAsked { get; private set; }
+
+		public object? GetService(Type serviceType)
+		{
+			WasAsked = true;
+			OnGetService();
+			throw new ObjectDisposedException(nameof(IServiceProvider));
+		}
+	}
+
+	private static Task LoopEndedAsync(BrowserConsoleSink sink) => sink.Loop.WaitAsync(TimeSpan.FromSeconds(5));
 
 	private static async Task WaitUntilAsync(Func<bool> condition)
 	{
@@ -288,6 +505,7 @@ public class BrowserConsoleSinkTests
 	private sealed class FakeJSRuntime : IJSRuntime
 	{
 		private readonly ConcurrentQueue<string> _imports = new();
+		private Task _beforeImport = Task.CompletedTask;
 
 		public FakeModule Module { get; } = new();
 
@@ -295,14 +513,23 @@ public class BrowserConsoleSinkTests
 
 		public IReadOnlyCollection<string> Imports => _imports;
 
+		/// <summary>Holds the import until the gate is set, whatever its token says, as if its result was already on the way.</summary>
+		public TaskCompletionSource HoldImport()
+		{
+			var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			_beforeImport = gate.Task;
+			return gate;
+		}
+
 		public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
 			InvokeAsync<TValue>(identifier, CancellationToken.None, args);
 
-		public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+		public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
 		{
 			Assert.Equal("import", identifier);
 			_imports.Enqueue((string)args![0]!);
-			return ImportFailure is null ? ValueTask.FromResult((TValue)(object)Module) : ValueTask.FromException<TValue>(ImportFailure);
+			await _beforeImport;
+			return ImportFailure is null ? (TValue)(object)Module : throw ImportFailure;
 		}
 	}
 
@@ -312,10 +539,15 @@ public class BrowserConsoleSinkTests
 		private readonly ConcurrentQueue<BrowserBatch> _batches = new();
 		private readonly ConcurrentQueue<Func<CancellationToken, Task>> _nextCalls = new();
 		private int _callsStarted;
+		private int _disposals;
 
 		public Exception? DisposeFailure { get; set; }
 
-		public bool WasDisposed { get; private set; }
+		public int CallsStarted => Volatile.Read(ref _callsStarted);
+
+		public int Disposals => Volatile.Read(ref _disposals);
+
+		public bool WasDisposed => Disposals > 0;
 
 		public TaskCompletionSource HoldCalls()
 		{
@@ -351,7 +583,7 @@ public class BrowserConsoleSinkTests
 
 		public ValueTask DisposeAsync()
 		{
-			WasDisposed = true;
+			Interlocked.Increment(ref _disposals);
 			return DisposeFailure is null ? ValueTask.CompletedTask : ValueTask.FromException(DisposeFailure);
 		}
 	}

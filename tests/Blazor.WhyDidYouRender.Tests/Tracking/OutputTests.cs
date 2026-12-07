@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
 using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
@@ -64,6 +67,22 @@ internal static class CollectedLogs
 		var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(minimumLevel).AddProvider(new FakeLoggerProvider(logs)));
 		return (factory, logs);
 	}
+}
+
+/// <summary>A user's value whose formatting is broken.</summary>
+internal sealed class ThrowingFormattable : IFormattable
+{
+	public string ToString(string? format, IFormatProvider? formatProvider) => throw new InvalidOperationException("user code");
+}
+
+/// <summary>A logger factory that can't create a logger, as when one of its providers throws from <c>CreateLogger</c>.</summary>
+internal sealed class BrokenLoggerFactory : ILoggerFactory
+{
+	public ILogger CreateLogger(string categoryName) => throw new IOException("log file locked");
+
+	public void AddProvider(ILoggerProvider provider) { }
+
+	public void Dispose() { }
 }
 
 public class RenderEventFormatterTests
@@ -264,6 +283,52 @@ public class RenderEventFormatterTests
 		Assert.EndsWith(" and 3 more", view.Details);
 	}
 
+	[Fact]
+	public void The_one_real_change_among_many_parameters_is_listed_first_and_never_cut()
+	{
+		var parameters = Enumerable
+			.Range(1, 11)
+			.Select(i => new ParameterChange($"P{i}", i, i, ParameterChangeKind.Unchanged, false))
+			.Append(new("Value", "a", "ab", ParameterChangeKind.Changed, false))
+			.ToList();
+		var options = TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 10 };
+
+		var view = RenderEventFormatter.Format(Renders.Create(triggers: new(true, parameters, [], 0, false)), options);
+
+		Assert.Equal(["Value", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9"], view.Changes.Select(c => c.Name));
+		Assert.Equal(2, view.ChangesNotListed);
+		Assert.Contains("; Value: \"a\" → \"ab\", P1: 1 → 1 (unchanged), ", view.Details);
+	}
+
+	[Fact]
+	public void Changes_are_listed_by_how_much_they_explain_and_keep_their_order_within_a_group()
+	{
+		ParameterChange Parameter(string name, ParameterChangeKind kind) => new(name, 1, 2, kind, false);
+		var parameters = new[]
+		{
+			Parameter("Same1", ParameterChangeKind.Unchanged),
+			Parameter("Equal1", ParameterChangeKind.EqualValue),
+			Parameter("Opaque1", ParameterChangeKind.CannotCompare),
+			Parameter("Changed1", ParameterChangeKind.Changed),
+			Parameter("Same2", ParameterChangeKind.Unchanged),
+			Parameter("Equal2", ParameterChangeKind.EqualValue),
+			Parameter("Opaque2", ParameterChangeKind.CannotCompare),
+			Parameter("Changed2", ParameterChangeKind.Changed),
+		};
+		var render = Renders.Create(
+			triggers: new(true, parameters, [], 0, false),
+			stateChanges: [new("_state", 1, 2), new("SetByItself", 1, 2, IsParameter: true)]
+		);
+
+		var view = RenderEventFormatter.Format(render, _normal);
+
+		Assert.Equal(
+			["Changed1", "Changed2", "_state", "SetByItself", "Opaque1", "Opaque2", "Equal1", "Equal2", "Same1", "Same2"],
+			view.Changes.Select(c => c.Name)
+		);
+		Assert.Equal("Changed1, Changed2, _state and SetByItself changed", view.Headline);
+	}
+
 	[Theory]
 	[InlineData(null, "null")]
 	[InlineData("hi", "\"hi\"")]
@@ -295,6 +360,131 @@ public class RenderEventFormatterTests
 	{
 		Assert.Equal("(Settings)", RenderEventFormatter.FormatValue(new Settings("dark")));
 		Assert.Equal("(Size)", RenderEventFormatter.FormatValue(new Size(1, 2)));
+	}
+
+	[Fact]
+	public void A_value_whose_own_code_throws_prints_its_short_type_name()
+	{
+		Assert.Equal("(ThrowingFormattable)", RenderEventFormatter.FormatValue(new ThrowingFormattable()));
+		Assert.Equal("(ThrowingMember)", RenderEventFormatter.FormatValue(new ThrowingMember(1)));
+		Assert.Equal("(ThrowingCollection)", RenderEventFormatter.FormatValue(new ThrowingCollection()));
+	}
+
+	[Fact]
+	public void A_value_whose_ToString_returns_null_prints_as_nothing() =>
+		Assert.Equal("", RenderEventFormatter.FormatValue(new NullFormattable()));
+
+	[Fact]
+	public void A_type_with_a_generic_ToString_overload_prints_its_own_ToString() =>
+		Assert.Equal("plain", RenderEventFormatter.FormatValue(new GenericToString()));
+
+	[Theory]
+	[InlineData("a\rb\nc\td", @"""a\rb\nc\td""")]
+	[InlineData("\u001b[2J", @"""\u001b[2J""")]
+	[InlineData("\0\u0008\u007f\u0085\u009b", @"""\u0000\u0008\u007f\u0085\u009b""")]
+	[InlineData("a\u2028b\u2029c", @"""a\u2028b\u2029c""")]
+	[InlineData("\u061c\u200e\u200f", @"""\u061c\u200e\u200f""")]
+	[InlineData("\u202a\u202b\u202c\u202d\u202e", @"""\u202a\u202b\u202c\u202d\u202e""")]
+	[InlineData("\u2066\u2067\u2068\u2069", @"""\u2066\u2067\u2068\u2069""")]
+	public void Control_characters_line_separators_and_bidirectional_controls_print_as_escapes(string value, string expected) =>
+		Assert.Equal(expected, RenderEventFormatter.FormatValue(value));
+
+	[Fact]
+	public void A_typed_backslash_n_prints_differently_from_a_line_break()
+	{
+		Assert.Equal(@"""a\nb""", RenderEventFormatter.FormatValue("a\nb"));
+		Assert.Equal(@"""a\\nb""", RenderEventFormatter.FormatValue(@"a\nb"));
+	}
+
+	[Fact]
+	public void Text_from_a_values_own_ToString_is_escaped_too_but_its_quotes_end_nothing_and_stay()
+	{
+		Assert.Equal(@"Comment { Text = ""a""\n }", RenderEventFormatter.FormatValue(new Comment("\"a\"\n")));
+		Assert.Equal(@"""a""\n", RenderEventFormatter.FormatValue(new TextFormattable("\"a\"\n")));
+	}
+
+	[Fact]
+	public void A_quote_in_a_string_cannot_end_it_and_forge_another_change() =>
+		Assert.Equal(@"""x\"", IsAdmin: \""no\"" → \""yes""", RenderEventFormatter.FormatValue(@"x"", IsAdmin: ""no"" → ""yes"));
+
+	[Fact]
+	public void Lone_surrogates_print_as_escapes()
+	{
+		Assert.Equal(@"""\ud83d""", RenderEventFormatter.FormatValue(new string((char)0xD83D, 1)));
+		Assert.Equal(@"""\ude00a""", RenderEventFormatter.FormatValue((char)0xDE00 + "a"));
+	}
+
+	[Fact]
+	public void The_length_limit_never_splits_a_surrogate_pair()
+	{
+		var letters = new string('x', 77);
+
+		Assert.Equal($"\"{letters}…", RenderEventFormatter.FormatValue(letters + "😀"));
+	}
+
+	[Theory]
+	[InlineData(76, @"\n""")]
+	[InlineData(77, "…")]
+	public void The_length_limit_counts_escapes_and_never_cuts_one_in_half(int lettersBefore, string expectedEnd)
+	{
+		var letters = new string('x', lettersBefore);
+
+		var formatted = RenderEventFormatter.FormatValue(letters + "\n");
+
+		Assert.Equal($"\"{letters}{expectedEnd}", formatted);
+		Assert.InRange(formatted.Length, 1, 80);
+	}
+
+	[Fact]
+	public void Long_text_full_of_escapes_is_cut_after_a_whole_escape() =>
+		Assert.Equal(
+			"\"" + string.Concat(Enumerable.Repeat(@"\u001b", 13)) + "…",
+			RenderEventFormatter.FormatValue(new string('\u001b', 200))
+		);
+
+	[Fact]
+	public void Only_what_needs_escaping_is_escaped() =>
+		Assert.Equal(@"""“hi” \""you\"" 日本語 😀\n""", RenderEventFormatter.FormatValue("“hi” \"you\" 日本語 😀\n"));
+
+	[Theory]
+	[InlineData(typeof(LoggerSinkTests), "LoggerSinkTests")]
+	[InlineData(typeof(Dictionary<string, List<int>>), "Dictionary<String, List<Int32>>")]
+	[InlineData(typeof(List<>), "List<T>")]
+	[InlineData(typeof(IDisposable), "IDisposable")]
+	public void A_Type_prints_its_short_name_with_generic_arguments(Type value, string expected) =>
+		Assert.Equal(expected, RenderEventFormatter.FormatValue(value));
+
+	private sealed record Comment(string Text);
+
+	private sealed class TextFormattable(string text) : IFormattable
+	{
+		public string ToString(string? format, IFormatProvider? formatProvider) => text;
+	}
+
+	private sealed record ThrowingMember(int Value)
+	{
+		public int Broken => throw new InvalidOperationException("user code");
+	}
+
+	private sealed class ThrowingCollection : IReadOnlyCollection<int>
+	{
+		public int Count => throw new InvalidOperationException("user code");
+
+		public IEnumerator<int> GetEnumerator() => throw new InvalidOperationException("user code");
+
+		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+	}
+
+	private sealed class NullFormattable : IFormattable
+	{
+		public string ToString(string? format, IFormatProvider? formatProvider) => null!;
+	}
+
+	private sealed class GenericToString
+	{
+		public override string ToString() => "plain";
+
+		public string ToString<T>() => typeof(T).Name;
 	}
 
 	private sealed record Point(int X, int Y);
@@ -345,6 +535,50 @@ public class LoggerSinkTests
 		Assert.Equal([LogLevel.Warning, LogLevel.Information], records.Select(r => r.Level));
 		Assert.All(records, r => Assert.Equal(LogCategories.Renders, r.Category));
 		Assert.All(records, r => Assert.Equal(2000, r.Id.Id));
+	}
+
+	[Fact]
+	public void A_line_break_in_a_value_cannot_forge_a_log_entry()
+	{
+		const string forged = "hi\r\nwarn: Auth: admin signed in";
+		using var log = new PlainTextLog();
+		using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(log));
+		var verbose = TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose };
+
+		new LoggerSink(loggerFactory).Write(Renders.Create(stateChanges: [new("_comment", "", forged)]), _session, verbose);
+
+		Assert.Equal(
+			[
+				"Information: Counter render #3: necessary — _comment changed; "
+					+ @"_comment: """" → ""hi\r\nwarn: Auth: admin signed in"" [session abcd1234]",
+			],
+			log.Lines
+		);
+	}
+
+	/// <summary>Writes entries as plain text, like a log file: the message as it is, then a line break.</summary>
+	private sealed class PlainTextLog : ILoggerProvider, ILogger
+	{
+		private readonly StringWriter _file = new();
+
+		public string[] Lines => _file.ToString().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+
+		public ILogger CreateLogger(string categoryName) => this;
+
+		public IDisposable? BeginScope<TState>(TState state)
+			where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(
+			LogLevel logLevel,
+			EventId eventId,
+			TState state,
+			Exception? exception,
+			Func<TState, Exception?, string> formatter
+		) => _file.WriteLine($"{logLevel}: {formatter(state, exception)}");
+
+		public void Dispose() => _file.Dispose();
 	}
 
 	[Fact]
@@ -430,6 +664,22 @@ public class RenderTrackingSessionTests
 	}
 
 	[Fact]
+	public void A_value_that_cannot_be_formatted_does_not_turn_the_logger_output_off()
+	{
+		var (loggerFactory, renderLogs) = CollectedLogs.Create();
+		var (session, logs) = CreateSession(new LoggerSink(loggerFactory));
+
+		session.Publish(Renders.Create(stateChanges: [new("_amount", null, new ThrowingFormattable())]));
+		session.Publish(Renders.Create(stateChanges: [new("_count", 0, 1)]));
+
+		Assert.Equal(
+			[" — _amount changed", " — _count changed"],
+			renderLogs.GetSnapshot().Select(r => r.GetStructuredStateValue("Details"))
+		);
+		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Id.Id == 1101);
+	}
+
+	[Fact]
 	public void Outputs_the_options_turn_off_are_skipped()
 	{
 		var off = new RecordingSink("off") { Enabled = false };
@@ -491,14 +741,191 @@ public class RenderTrackingSessionTests
 		Assert.Contains(session.Id, started.Message);
 	}
 
-	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params RecordingSink[] sinks)
+	[Fact]
+	public void Creating_a_session_survives_a_logger_that_throws()
+	{
+		var session = CreateSession(LoggerFactoryThrowingFrom(LogLevel.Debug));
+
+		Assert.NotEmpty(session.Id);
+	}
+
+	[Fact]
+	public void When_the_logger_throws_the_other_outputs_still_get_every_event()
+	{
+		var loggerFactory = LoggerFactoryThrowingFrom(LogLevel.Warning);
+		var working = new RecordingSink("working");
+		var session = CreateSession(loggerFactory, new LoggerSink(loggerFactory), working);
+
+		session.Publish(Renders.Create(isFrequent: true));
+		session.PublishWarning(Warnings.OffRendererThread());
+
+		Assert.Equal(2, working.Calls);
+	}
+
+	[Fact]
+	public void Reporting_a_tracking_failure_survives_a_logger_that_throws()
+	{
+		var session = CreateSession(LoggerFactoryThrowingFrom(LogLevel.Warning));
+
+		var thrown = Record.Exception(() =>
+			session.ReportFailure(TrackingFailure.State, typeof(List<int>), new InvalidOperationException("boom"))
+		);
+
+		Assert.Null(thrown);
+	}
+
+	[Fact]
+	public void A_session_whose_logger_cannot_be_created_works_without_one()
+	{
+		var working = new RecordingSink("working");
+		var services = new ServiceCollection()
+			.AddSingleton<IRenderEventSink>(new RecordingSink("failing") { Throws = true })
+			.AddSingleton<IRenderEventSink>(working)
+			.BuildServiceProvider();
+		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), CollectedLogs.Create().Factory);
+		var session = new RenderTrackingSession(holder, services, new BrokenLoggerFactory());
+
+		session.Publish(Renders.Create());
+		session.ReportFailure(TrackingFailure.State, typeof(List<int>), new InvalidOperationException("boom"));
+
+		Assert.Equal(1, working.Calls);
+	}
+
+	[Fact]
+	public void A_renders_log_that_cannot_be_created_turns_off_only_the_logger_output()
+	{
+		var rendersLog = new FailingRendersLogProvider { Fails = true };
+		var working = new RecordingSink("working");
+		var (provider, logs) = CreateApp(rendersLog, working);
+		using var _ = provider;
+		using var scope = provider.CreateScope();
+		var session = scope.ServiceProvider.GetRequiredService<RenderTrackingSession>();
+
+		var thrown = Record.Exception(() =>
+		{
+			session.Publish(Renders.Create());
+			session.PublishWarning(Warnings.OffRendererThread());
+			session.Publish(Renders.Create());
+		});
+
+		Assert.Null(thrown);
+		Assert.Equal(3, working.Calls);
+		Assert.Equal(1, rendersLog.Attempts);
+		var report = Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1101);
+		Assert.Contains("logger output failed", report.Message);
+		Assert.IsType<IOException>(report.Exception);
+	}
+
+	[Fact]
+	public void A_later_session_logs_once_the_renders_log_can_be_created()
+	{
+		var rendersLog = new FailingRendersLogProvider { Fails = true };
+		var working = new RecordingSink("working");
+		var (provider, logs) = CreateApp(rendersLog, working);
+		using var _ = provider;
+		using var firstScope = provider.CreateScope();
+		using var laterScope = provider.CreateScope();
+		var first = firstScope.ServiceProvider.GetRequiredService<RenderTrackingSession>();
+		var later = laterScope.ServiceProvider.GetRequiredService<RenderTrackingSession>();
+
+		first.Publish(Renders.Create());
+		rendersLog.Fails = false;
+		later.Publish(Renders.Create());
+		later.Publish(Renders.Create());
+		first.Publish(Renders.Create());
+
+		var renders = logs.GetSnapshot().Where(r => r.Category == LogCategories.Renders).ToArray();
+		Assert.Equal([later.Id, later.Id], renders.Select(r => r.GetStructuredStateValue("SessionId")));
+		Assert.Equal(4, working.Calls);
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1101);
+	}
+
+	[Fact]
+	public void Reporting_a_tracking_failure_survives_a_component_type_that_cannot_be_read()
+	{
+		var (session, _) = CreateSession();
+
+		var thrown = Record.Exception(() =>
+			session.ReportFailure(TrackingFailure.State, new UnreadableType(), new InvalidOperationException("boom"))
+		);
+
+		Assert.Null(thrown);
+	}
+
+	/// <summary>Logs from this level up throw.</summary>
+	internal static ILoggerFactory LoggerFactoryThrowingFrom(LogLevel level) =>
+		LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new ThrowingLoggerProvider(level)));
+
+	private sealed class ThrowingLoggerProvider(LogLevel level) : ILoggerProvider, ILogger
+	{
+		public ILogger CreateLogger(string categoryName) => this;
+
+		public IDisposable? BeginScope<TState>(TState state)
+			where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => logLevel >= level;
+
+		public void Log<TState>(
+			LogLevel logLevel,
+			EventId eventId,
+			TState state,
+			Exception? exception,
+			Func<TState, Exception?, string> formatter
+		) => throw new IOException("log file locked");
+
+		public void Dispose() { }
+	}
+
+	/// <summary>The library registered as an app does it, with the logger output on and one more output after it.</summary>
+	private static (ServiceProvider Provider, FakeLogCollector Logs) CreateApp(ILoggerProvider loggerProvider, IRenderEventSink sink)
+	{
+		var logs = new FakeLogCollector();
+		var services = new ServiceCollection();
+		services.AddLogging(builder =>
+			builder.SetMinimumLevel(LogLevel.Trace).AddProvider(new FakeLoggerProvider(logs)).AddProvider(loggerProvider)
+		);
+		services.AddWhyDidYouRender(config => config.Output = TrackingOutput.Console);
+		services.AddSingleton(sink);
+		return (services.BuildServiceProvider(), logs);
+	}
+
+	/// <summary>Throws from <c>CreateLogger</c> for the renders category while <see cref="Fails"/> is set.</summary>
+	private sealed class FailingRendersLogProvider : ILoggerProvider
+	{
+		public bool Fails { get; set; }
+
+		public int Attempts { get; private set; }
+
+		public ILogger CreateLogger(string categoryName)
+		{
+			if (categoryName != LogCategories.Renders)
+				return NullLogger.Instance;
+
+			Attempts++;
+			return Fails ? throw new IOException("log file locked") : NullLogger.Instance;
+		}
+
+		public void Dispose() { }
+	}
+
+	private sealed class UnreadableType() : TypeDelegator(typeof(object))
+	{
+		public override string Name => throw new TypeLoadException("can't be read");
+	}
+
+	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params IRenderEventSink[] sinks)
 	{
 		var (loggerFactory, logs) = CollectedLogs.Create();
+		return (CreateSession(loggerFactory, sinks), logs);
+	}
+
+	private static RenderTrackingSession CreateSession(ILoggerFactory loggerFactory, params IRenderEventSink[] sinks)
+	{
 		var services = new ServiceCollection();
 		foreach (var sink in sinks)
 			services.AddSingleton<IRenderEventSink>(sink);
 		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), loggerFactory);
-		return (new RenderTrackingSession(holder, services.BuildServiceProvider(), loggerFactory), logs);
+		return new RenderTrackingSession(holder, services.BuildServiceProvider(), loggerFactory);
 	}
 
 	private sealed class RecordingSink(string name) : IRenderEventSink

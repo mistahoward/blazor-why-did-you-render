@@ -67,6 +67,10 @@ Ticker called StateHasChanged from a background thread. Blazor only renders a co
 - **`Normal`** (the default): like the lines above.
 - **`Verbose`:** the changes come after the time: `Counter render #2: necessary — _currentCount changed [event: IncrementCount] (0.1 ms); _currentCount: 0 → 1 [session 1a2b3c4d]`.
 
+In a value, line breaks, other control characters and characters that change the text direction print as C#-style
+escapes (`\n`, `\u001b`), a backslash as `\\`, and a quote inside a quoted string as `\"`. So text a visitor typed can't
+start a log line of its own, or end its own quotes. The browser console shows values the same way.
+
 ## Browser console
 
 Each render is one collapsed group, in the browser console of the user whose render it was. Other users' renders never

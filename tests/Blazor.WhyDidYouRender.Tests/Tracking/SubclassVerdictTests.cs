@@ -88,6 +88,55 @@ public class SubclassVerdictTests
 	public void A_tracked_dictionary_of_plain_records_could_hold_a_mutable_one() =>
 		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(typeof(Dictionary<int, Shape>)));
 
+	[Fact]
+	public void A_plain_record_or_an_immutable_one_derived_from_it_is_still_avoidable()
+	{
+		AssertAvoidable(new Shape("a"));
+		AssertAvoidable<Shape>(new Circle("a", 1));
+		AssertAvoidable(new SealedDrawing(new("a")));
+		AssertAvoidable(ImmutableList.Create(new SealedShape("a")));
+		AssertAvoidable(new SelfReferring(null));
+	}
+
+	[Fact]
+	public void A_tracked_list_of_plain_records_is_still_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.ComponentFactories.Add(new Canvas(name => name.Length > 5 ? new Circle(name, 1) : new Shape(name)));
+		var cut = bunit.Render<Canvas>();
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Canvas>().Verdict);
+	}
+
+	[Fact]
+	public void A_service_declared_and_registered_as_a_plain_class_is_still_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Services.AddSingleton<Theme>();
+		var cut = bunit.Render<Themed>();
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Themed>().Verdict);
+	}
+
+	private static void AssertAvoidable<T>(T value)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Receiver<T>>(p => p.Add(c => c.Value, value));
+
+		cut.Render(p => p.Add(c => c.Value, value));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Receiver<T>>().Verdict);
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Receiver<T>>().Verdict);
+	}
+
 	private static void AssertCannotTell<T>(T value)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
@@ -112,6 +161,15 @@ public class SubclassVerdictTests
 
 		public override string Describe() => $"{Name} {Text}";
 	}
+
+	private record Circle(string Name, int Radius) : Shape(Name);
+
+	private sealed record SealedShape(string Name);
+
+	private sealed record SealedDrawing(SealedShape Main);
+
+	/// <summary>A delegate only takes or returns a plain record, and this one comes back to the type that holds it.</summary>
+	private sealed record SelfReferring(Func<Shape, SelfReferring>? Follow);
 
 	private sealed record Drawing(Shape Main);
 

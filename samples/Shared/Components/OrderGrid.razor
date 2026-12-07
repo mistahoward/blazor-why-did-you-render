@@ -25,6 +25,7 @@
 
 	private void NextPage() => _page = Math.Min(_page + 1, 2);
 
+	// If the base class overrides ShouldRender, also call _tracker.AfterStateHasChanged() right after StateHasChanged().
 	private void Refresh()
 	{
 		_tracker.BeforeStateHasChanged();

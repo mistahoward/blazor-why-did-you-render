@@ -1,0 +1,3 @@
+-   **A value whose `ToString` throws no longer turns output off.** It's shown as its type's name, and the logger and browser console keep working for the rest of the session.
+-   **A logging provider that throws while WhyDidYouRender reports a session starting, a failed output or a tracking failure** no longer reaches your components.
+-   **Closing a tab no longer logs a false "browser console output failed" warning** when a render was on its way to the browser. If the browser script finishes loading just as the session ends, it's released too.

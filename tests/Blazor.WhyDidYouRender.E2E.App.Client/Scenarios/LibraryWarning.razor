@@ -1,0 +1,20 @@
+@*
+	For HarnessSelfTests only. "warn" logs a warning under the library's own log category, the way the library
+	reports its problems, so the harness can show it notices one. "warn-render" logs one under the render category,
+	the way an avoidable render is logged through ILogger, which the harness must let through. In WebAssembly the
+	library sends renders to the console script, not ILogger, so no real scenario writes that line here.
+*@
+@using Microsoft.Extensions.Logging
+@inject ILoggerFactory LoggerFactory
+
+<ScenarioFrame Name="library-warning">
+	<button data-testid="warn" @onclick="Warn">Warn</button>
+	<button data-testid="warn-render" @onclick="WarnAsRender">Warn as a render</button>
+</ScenarioFrame>
+
+@code {
+	private void Warn() => LoggerFactory.CreateLogger("Blazor.WhyDidYouRender").LogWarning("Harness self-test warning.");
+
+	private void WarnAsRender() =>
+		LoggerFactory.CreateLogger("Blazor.WhyDidYouRender.Renders").LogWarning("Harness self-test render #2: avoidable");
+}

@@ -21,9 +21,19 @@ public partial class WhyDidYouRenderConfig
 	/// <summary>
 	/// Where renders are reported. The default, <see cref="TrackingOutput.Both"/>, is <c>ILogger</c> and the user's
 	/// browser console. In WebAssembly, <c>ILogger</c> already writes to the browser console, so each render shows
-	/// there once.
+	/// there once. A server outside the Development environment leaves the browser console out unless
+	/// <see cref="AllowBrowserConsoleOutsideDevelopment"/> is set.
 	/// </summary>
 	public TrackingOutput Output { get; set; } = TrackingOutput.Both;
+
+	/// <summary>
+	/// Lets a server outside the Development environment write to the browser console. It's off because on Server
+	/// the values in the browser console (fields and parameters, before and after) are server memory, and every user
+	/// of the app could read them in their browser's dev tools. With it off there, <see cref="Output"/>'s browser
+	/// console part is ignored; <c>ILogger</c> and OpenTelemetry are unaffected, and so are WebAssembly and MAUI
+	/// Hybrid, where the browser console is the user's own. Default: <c>false</c>.
+	/// </summary>
+	public bool AllowBrowserConsoleOutsideDevelopment { get; set; }
 
 	/// <summary>
 	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values

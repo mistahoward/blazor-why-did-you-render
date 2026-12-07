@@ -53,6 +53,11 @@ Then have the components you want to watch inherit `TrackedComponentBase` instea
 Want a whole folder tracked? Put those two lines in an `_Imports.razor`. And that's it, that's the whole setup. Open your
 browser's developer tools and check the console.
 
+The console shows your components' field and parameter values. On Server those live in server memory, so a server
+outside the Development environment keeps the browser console quiet unless you set
+[`AllowBrowserConsoleOutsideDevelopment`](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/configuration.md#privacy).
+`ILogger` output carries on either way.
+
 ## Read more
 
 - [Getting started](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/getting-started.md): each

@@ -1,0 +1,3 @@
+-   **Immutable collection builders count as mutable.** A field holding an `ImmutableList<T>.Builder`, `ImmutableArray<T>.Builder`, `ImmutableDictionary<TKey, TValue>.Builder` or another builder changes in place, so a render after adding to one is now "can't tell" instead of avoidable.
+-   **Big collections cost less to track.** A `[TrackState(TrackCollectionContents = true)]` collection with more than 1,000 items is no longer enumerated to the end on every render: the copy stops at 1,000 items and takes the full count from the collection's `Count`.
+-   **Less garbage per render.** Checking a component against the include and exclude lists no longer allocates once its answer is cached.

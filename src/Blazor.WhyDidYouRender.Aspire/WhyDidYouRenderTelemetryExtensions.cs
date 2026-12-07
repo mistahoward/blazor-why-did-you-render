@@ -25,6 +25,10 @@ public static class WhyDidYouRenderTelemetryExtensions
 	/// <c>services.AddOpenTelemetry()</c>, as the Aspire service defaults do. Without that, nothing is collected.
 	/// Calling this more than once is harmless.
 	/// </para>
+	/// <para>
+	/// In WebAssembly, metrics also need <c>&lt;MetricsSupport&gt;true&lt;/MetricsSupport&gt;</c> in the project file,
+	/// because .NET leaves them out there by default. Spans don't.
+	/// </para>
 	/// </remarks>
 	/// <param name="services">The app's services. In WebAssembly and MAUI, use <c>builder.Services</c>.</param>
 	/// <returns>The same services, for chaining.</returns>

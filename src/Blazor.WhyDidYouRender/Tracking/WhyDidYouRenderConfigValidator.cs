@@ -24,8 +24,10 @@ internal static class WhyDidYouRenderConfigValidator
 
 		if (config.MaxTrackedFieldsPerComponent < 0)
 			errors.Add($"{nameof(config.MaxTrackedFieldsPerComponent)} can't be negative (it's {config.MaxTrackedFieldsPerComponent}).");
-		if (config.MaxParameterChangesToLog < 0)
-			errors.Add($"{nameof(config.MaxParameterChangesToLog)} can't be negative (it's {config.MaxParameterChangesToLog}).");
+		if (config.MaxChangesListed < 0)
+			errors.Add(
+				$"{nameof(config.MaxChangesListed)} (MaxParameterChangesToLog in 3.x) can't be negative (it's {config.MaxChangesListed})."
+			);
 
 		var isThresholdANumber = double.IsFinite(config.FrequentRerenderThreshold);
 		if (!isThresholdANumber || config.FrequentRerenderThreshold < 0)
@@ -52,10 +54,10 @@ internal static class WhyDidYouRenderConfigValidator
 				$"OpenTelemetry output is on, but with {nameof(config.EnableOtelMetrics)} off "
 					+ $"and {nameof(config.OpenTelemetrySpans)} None it records nothing."
 			);
-		if (config.Enabled && config.DetectUnnecessaryRerenders && !config.EnableStateTracking)
+		if (config.Enabled && config.DetectAvoidableRenders && !config.EnableStateTracking)
 			warnings.Add(
-				$"{nameof(config.EnableStateTracking)} is off, so fields aren't compared: renders a component asks for itself "
-					+ "(events, StateHasChanged) are \"can't tell\" whenever it has a field that could have changed."
+				$"{nameof(config.EnableStateTracking)} is off, so fields aren't compared: a render is \"can't tell\" whenever "
+					+ "the component has a field that could have changed, unless a parameter changed or the render was marked intentional."
 			);
 
 		var settingsThatDoNothing = config.SettingsThatDoNothingInUse();

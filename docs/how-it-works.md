@@ -64,10 +64,12 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 
 **Parameters again, between renders.** A component can set its own parameter, like a text box does before it calls
 `ValueChanged`. The tracker compares parameters from one render to the next too, so that shows up as a change, marked
-"set by the component", even when the parent then passes the same value right back.
+"set by the component", even when the parent then passes the same value right back, or a new instance equal to it. If
+what comes back can't be compared, like a mutable object, the verdict is "can't tell" instead.
 
 **Injected services** aren't compared. The tracker can't see inside a service, so a component that has one never gets
-told its own renders were avoidable. See [What makes it say "can't tell"](#what-makes-it-say-cant-tell).
+told a render was avoidable, whether it asked for the render or its parent did. A few services don't count. See
+[What makes it say "can't tell"](#what-makes-it-say-cant-tell).
 
 ## The verdict
 
@@ -77,12 +79,12 @@ The tracker goes down this list in order, and the first one that applies is the 
    changed, or Hot Reload changed its code. It's the baseline the next render gets compared with.
 2. **Necessary:** a parameter changed, or a field it compares changed. It names them.
 3. **Necessary,** "asked for with StateHasChangedIntentionally": the component said this render is needed.
-4. **Can't tell,** when `DetectUnnecessaryRerenders` is off.
+4. **Can't tell,** when `DetectAvoidableRenders` is off.
 5. **Can't tell,** when nothing the tracker can see asked for the render.
 6. **Can't tell,** when the parent passed parameters but `TrackParameterChanges` is off.
 7. **Can't tell,** when a parameter can't be compared. It names the parameters.
-8. **Can't tell,** when the component asked for the render itself (an event or `StateHasChanged`) and has something
-   the tracker can't see inside. It names them.
+8. **Can't tell,** when the component has something the tracker can't see inside, whether the component or its parent
+   asked for the render. A parent's render can be the one that shows a change in there. It names them.
 9. **Can't tell,** when the render continues an async lifecycle method. Blazor makes that render itself, so there's
    nothing to skip.
 10. **Avoidable:** nothing changed, and the tracker could see everything that could have. A child that its parent
@@ -94,7 +96,8 @@ changed what it shows. When it can't, it says "can't tell" and names what it cou
 
 ## What makes it say "can't tell"
 
-These turn the component's own renders (events and `StateHasChanged`) into "can't tell":
+When nothing it compares changed, these make a render "can't tell", whether the component asked for it (an event or
+`StateHasChanged`) or its parent did:
 
 - A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance.
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
@@ -103,14 +106,14 @@ These turn the component's own renders (events and `StateHasChanged`) into "can'
   so a change past them would go unseen.
 - A `readonly` field that holds a mutable object.
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
-  or not marked `[TrackState]` with `AutoTrackSimpleTypes` off.
+  or not marked `[TrackState]` with `AutoTrackFields` off.
 - A parameter that holds a mutable object, which the component could change in place.
 - Any parameter but a handler or a `RenderFragment`, when `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
   what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IServiceProvider`,
   `IConfiguration`, `HttpClient`, `IHttpClientFactory` and the string localizers.
 
-Renders the parent asks for are "can't tell" when a parameter or captured attribute can't be compared: a mutable
+Renders the parent asks for are also "can't tell" when a parameter or captured attribute can't be compared: a mutable
 object, whether the same instance or a new equal one, a new `RenderFragment`, or a new lambda.
 
 To get a real verdict instead:
@@ -132,8 +135,11 @@ avoidable when it wasn't. That covers:
 - objects reached some other way than through a field, a parameter or an injected service.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
-all. A component that hosts its own tracker can't see its events, so a render after one is "can't tell", never
-avoidable.
+all.
+
+A tracker that a component hosts itself can't see the component's events. A render that only an event asked for is
+"can't tell" when nothing the tracker compares changed. Sometimes handling the event makes the parent render the
+component too. Blazor does both in one render then, and it's judged like any other render the parent asks for.
 
 ## Where renders show up
 

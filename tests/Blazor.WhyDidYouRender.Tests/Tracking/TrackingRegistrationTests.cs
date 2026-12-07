@@ -237,7 +237,7 @@ public class OptionsHolderTests
 		var config = new WhyDidYouRenderConfig
 		{
 			MaxTrackedFieldsPerComponent = maxFields,
-			MaxParameterChangesToLog = maxChanges,
+			MaxChangesListed = maxChanges,
 			FrequentRerenderThreshold = threshold,
 		};
 
@@ -303,7 +303,7 @@ public class OptionsHolderTests
 		var config = new WhyDidYouRenderConfig
 		{
 			MaxTrackedFieldsPerComponent = 0,
-			MaxParameterChangesToLog = 0,
+			MaxChangesListed = 0,
 			FrequentRerenderThreshold = 0,
 		};
 
@@ -359,8 +359,8 @@ public class OptionsHolderTests
 
 		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
 		Assert.Equal(
-			"EnableStateTracking is off, so fields aren't compared: renders a component asks for itself (events, StateHasChanged) "
-				+ "are \"can't tell\" whenever it has a field that could have changed.",
+			"EnableStateTracking is off, so fields aren't compared: a render is \"can't tell\" whenever the component has a field "
+				+ "that could have changed, unless a parameter changed or the render was marked intentional.",
 			warning
 		);
 	}

@@ -3,6 +3,8 @@ namespace Blazor.WhyDidYouRender.Configuration;
 /// <summary>
 /// Configuration options for the WhyDidYouRender tracking system.
 /// </summary>
+// The configuration binder sets the properties in the order they're declared. A renamed setting's old name has to stay
+// above its new one, in this file, so that the new one is set last and wins when configuration has both.
 public partial class WhyDidYouRenderConfig
 {
 	/// <summary>
@@ -63,16 +65,32 @@ public partial class WhyDidYouRenderConfig
 	/// <summary>Full type names never tracked, with <c>*</c> wildcards. Exclusions win. Default: none.</summary>
 	public List<string>? ExcludeNamespaces { get; set; }
 
+	/// <summary>Still works in 4.0: the 3.x name of <see cref="MaxChangesListed"/>, which wins when configuration has both.</summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public int MaxParameterChangesToLog
+	{
+		get => MaxChangesListed;
+		set => MaxChangesListed = SetByOldName(value, MaxChangesListed, nameof(MaxChangesListed));
+	}
+
 	/// <summary>
 	/// How many changes, parameters and fields together, each render lists. The rest are counted. Default: <c>10</c>.
 	/// </summary>
-	public int MaxParameterChangesToLog { get; set; } = 10;
+	public int MaxChangesListed { get; set; } = 10;
+
+	/// <summary>Still works in 4.0: the 3.x name of <see cref="DetectAvoidableRenders"/>, which wins when configuration has both.</summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public bool DetectUnnecessaryRerenders
+	{
+		get => DetectAvoidableRenders;
+		set => DetectAvoidableRenders = SetByOldName(value, DetectAvoidableRenders, nameof(DetectAvoidableRenders));
+	}
 
 	/// <summary>
 	/// Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell". Default:
 	/// <c>true</c>.
 	/// </summary>
-	public bool DetectUnnecessaryRerenders { get; set; } = true;
+	public bool DetectAvoidableRenders { get; set; } = true;
 
 	/// <summary>
 	/// Renders per second, per component, above which a render is flagged as frequent and logged as a warning.
@@ -81,21 +99,29 @@ public partial class WhyDidYouRenderConfig
 	public double FrequentRerenderThreshold { get; set; } = 5.0;
 
 	/// <summary>
-	/// Compares the component's fields between renders. With it off, renders the component asks for itself (events,
-	/// <c>StateHasChanged</c>) are never called avoidable. Default: <c>true</c>.
+	/// Compares the component's fields between renders. With it off, no render is called avoidable while the component
+	/// has a field that could have changed. Default: <c>true</c>.
 	/// </summary>
 	public bool EnableStateTracking { get; set; } = true;
 
+	/// <summary>Still works in 4.0: the 3.x name of <see cref="AutoTrackFields"/>, which wins when configuration has both.</summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public bool AutoTrackSimpleTypes
+	{
+		get => AutoTrackFields;
+		set => AutoTrackFields = SetByOldName(value, AutoTrackFields, nameof(AutoTrackFields));
+	}
+
 	/// <summary>
 	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple types by
-	/// value, everything else by reference. Despite the name, it isn't only simple types. With it off, only
-	/// <c>[TrackState]</c> members are compared. Default: <c>true</c>.
+	/// value, everything else by reference. With it off, only <c>[TrackState]</c> members are compared. Default:
+	/// <c>true</c>.
 	/// </summary>
-	public bool AutoTrackSimpleTypes { get; set; } = true;
+	public bool AutoTrackFields { get; set; } = true;
 
 	/// <summary>
 	/// The most fields compared per component, <c>[TrackState]</c> members first. Fields past the limit aren't compared,
-	/// so they make the component's own renders "can't tell". Default: <c>50</c>.
+	/// so a component that has any gets "can't tell" instead of avoidable. Default: <c>50</c>.
 	/// </summary>
 	public int MaxTrackedFieldsPerComponent { get; set; } = 50;
 

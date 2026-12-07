@@ -82,16 +82,17 @@ configuration when it reloads.
 ## A parent re-rendering a child with the same values is avoidable now
 
 3.x called a child's render necessary whenever its parent's render caused it, as long as no parameter value changed.
-But that's exactly the render `ShouldRender` exists to skip! So 4.0 calls it avoidable when it can see every
-parameter, and says so: "the parent re-rendered and passed the same values". Expect more avoidable renders than 3.x
-reported. When a parameter is a mutable object or a `RenderFragment`, 4.0 says "can't tell" instead.
+But that's exactly the render `ShouldRender` exists to skip! So 4.0 calls it avoidable when it can see everything the
+child holds, and says so: "the parent re-rendered and passed the same values". When a parameter is a mutable object or
+a new `RenderFragment`, or the child has an injected service or a field 4.0 can't see inside, it says "can't tell"
+instead.
 
 ## More renders say "can't tell"
 
 3.x called a render unnecessary whenever none of the values it compared had changed, even when it couldn't see inside
 them. 4.0 only calls a render avoidable when it can see everything in the component that could have changed. When it
-can't, the verdict is "can't tell", and the report names what it couldn't see. Expect "can't tell" for a component's
-own renders (events and `StateHasChanged`) when it has:
+can't, the verdict is "can't tell", and the report names what it couldn't see. Whether the component or its parent
+asked for the render, expect "can't tell" when nothing 4.0 compares changed and the component has:
 
 - a field holding a mutable object, or a collection not marked `[TrackState(TrackCollectionContents = true)]`;
 - a parameter holding a mutable object;
@@ -153,9 +154,19 @@ startup that names them. They're removed in 5.0.
 | `EnableOpenTelemetry = true` | `Output \|= TrackingOutput.OpenTelemetry`, or `"Output": "Console, OpenTelemetry"` in configuration. |
 | `EnableOtelTraces = true` | `OpenTelemetrySpans = TelemetrySpans.All`, or `Avoidable` for fewer spans. |
 | `Output = TrackingOutput.Logger` | `TrackingOutput.Console`, which writes through `ILogger`. |
+| `AutoTrackSimpleTypes` | `AutoTrackFields`. It compares every field that isn't `readonly`, not only simple types. |
+| `DetectUnnecessaryRerenders` | `DetectAvoidableRenders`. |
+| `MaxParameterChangesToLog` | `MaxChangesListed`. It counts field changes too. |
 
 Spans are opt-in in 4.0, so `EnableOtelTraces` defaults to `false` now. When both are set, `OpenTelemetrySpans`
 wins.
+
+The last three only changed names, in code and in configuration files. If configuration has both the old and the new
+name, the new one wins, whatever order they're in. An old name set to the value the setting already has, like its
+default, changes nothing, so the startup warning doesn't name it. Remove it before 5.0 anyway.
+
+`[StateTrackingOptions(AutoTrackSimpleTypes = ...)]`, which overrides that setting for one component, is `AutoTrackFields`
+now too. The old name works until 5.0. The compiler warns about it, but the app doesn't at startup.
 
 ## Validate and AdaptForEnvironment
 

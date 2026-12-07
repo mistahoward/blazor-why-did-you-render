@@ -1,5 +1,6 @@
 // PreToolUse hook for Bash: blocks commands that publish, release, merge or rewrite shared history.
-// Those are the maintainer's calls (see CLAUDE.md, "Never publish"). Exit code 2 blocks the call and shows stderr to Claude.
+// Publishing and releases are the maintainer's calls, and merging goes through auto-merge (see CLAUDE.md, "Never publish"
+// and "Who merges"). Exit code 2 blocks the call and shows stderr to Claude.
 //
 // Blocked: dotnet nuget push, git tag (listing tags is fine), gh release create, gh pr merge, and git push with
 // --force, -f or a +refspec unless it uses --force-with-lease. git merge is fine: branches catch up with main by

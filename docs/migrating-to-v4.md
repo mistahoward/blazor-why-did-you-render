@@ -82,16 +82,17 @@ configuration when it reloads.
 ## A parent re-rendering a child with the same values is avoidable now
 
 3.x called a child's render necessary whenever its parent's render caused it, as long as no parameter value changed.
-But that's exactly the render `ShouldRender` exists to skip! So 4.0 calls it avoidable when it can see every
-parameter, and says so: "the parent re-rendered and passed the same values". Expect more avoidable renders than 3.x
-reported. When a parameter is a mutable object or a `RenderFragment`, 4.0 says "can't tell" instead.
+But that's exactly the render `ShouldRender` exists to skip! So 4.0 calls it avoidable when it can see everything the
+child holds, and says so: "the parent re-rendered and passed the same values". When a parameter is a mutable object or
+a new `RenderFragment`, or the child has an injected service or a field 4.0 can't see inside, it says "can't tell"
+instead.
 
 ## More renders say "can't tell"
 
 3.x called a render unnecessary whenever none of the values it compared had changed, even when it couldn't see inside
 them. 4.0 only calls a render avoidable when it can see everything in the component that could have changed. When it
-can't, the verdict is "can't tell", and the report names what it couldn't see. Expect "can't tell" for a component's
-own renders (events and `StateHasChanged`) when it has:
+can't, the verdict is "can't tell", and the report names what it couldn't see. Whether the component or its parent
+asked for the render, expect "can't tell" when nothing 4.0 compares changed and the component has:
 
 - a field holding a mutable object, or a collection not marked `[TrackState(TrackCollectionContents = true)]`;
 - a parameter holding a mutable object;

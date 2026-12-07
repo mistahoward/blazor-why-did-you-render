@@ -10,7 +10,7 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// private readonly Dictionary&lt;int, Order&gt; _cache = [];
 /// </code>
 /// On an <c>[Inject]</c> property, it says the service doesn't change what the component shows, so the service
-/// doesn't keep the component's own renders from being called avoidable. An <c>@inject</c> directive can't take an
+/// doesn't keep the component's renders from being called avoidable. An <c>@inject</c> directive can't take an
 /// attribute, so declare the service in <c>@code</c>:
 /// <code>
 /// [Inject, IgnoreState]

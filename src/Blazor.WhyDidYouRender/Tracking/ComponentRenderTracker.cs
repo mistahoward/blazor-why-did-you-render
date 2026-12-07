@@ -30,9 +30,11 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// }
 /// </code>
 /// <para>
-/// A hosted tracker can't see event handlers, so renders after an event are reported as "can't tell",
-/// never as avoidable. Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to
-/// have them counted.
+/// A hosted tracker can't see event handlers, so a render only an event asked for is "can't tell" unless something
+/// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one
+/// render, and it's judged like any other the parent asks for: avoidable only if nothing changed and the tracker can
+/// see everything the component holds.
+/// Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to have them counted.
 /// </para>
 /// </remarks>
 public sealed class ComponentRenderTracker
@@ -488,12 +490,13 @@ public sealed class ComponentRenderTracker
 		if (triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.CannotCompare))
 			return (RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared);
 
-		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
-		if (isAskedForByTheComponentItself && hasUnobservedMembers)
+		// Whoever asked: a parent's render can be what shows a change inside a service or a mutable object.
+		if (hasUnobservedMembers)
 			return (RenderVerdict.Undetermined, RenderReason.UnobservedState);
 		if (triggers.IsLifecycleContinuation)
 			return (RenderVerdict.Undetermined, RenderReason.LifecycleContinuation);
 
+		var isAskedForByTheComponentItself = triggers.Events.Count > 0 || triggers.StateHasChangedCalls > 0;
 		return (
 			RenderVerdict.Avoidable,
 			isAskedForByTheComponentItself ? RenderReason.NoTrackedStateChanged : RenderReason.ParametersUnchanged

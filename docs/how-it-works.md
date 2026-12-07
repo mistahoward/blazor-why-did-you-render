@@ -43,9 +43,10 @@ event in a component that hosts its own tracker.
   `DateTimeOffset` at the same moment with another offset, or a `Uri` written another way.
 - Records and other types with value equality, by value. A new instance with the same values is "new instance, equal
   value", not a change, as long as its type can't change: every member is a simple value or another immutable type,
-  set only when it's created. The tracker doesn't take the type's own `Equals` at its word, since a hand-written one
-  may compare only an `Id`. It compares every field as well, private ones and nested objects included, and a
-  difference in any of them is a change.
+  set only when it's created. A record or class in there has to be `sealed` too, since a member declared as one that
+  isn't can hold an object of a mutable class that derives from it. The tracker doesn't take the type's own `Equals` at
+  its word, since a hand-written one may compare only an `Id`. It compares every field as well, private ones and nested
+  objects included, and a difference in any of them is a change.
 - A mutable object can't be compared when it's the same instance again, since the parent may have changed it in
   place, or when a new one is equal to the old. Equal says nothing about what it holds: a record or tuple holding a
   `List<T>` compares the list by reference, and an entity's `Equals` may compare only its `Id`. That holds with
@@ -121,6 +122,12 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 
 - A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance. An error
   boundary's `CurrentException` is one, so a boundary never gets "avoidable".
+- A field, parameter or service declared as a record or class that can't change, when the object in it is of one that
+  derives from it and can. A plain `record Shape(string Name)` that isn't `sealed` is fine until it's a `MutableShape`.
+- Something that holds a record or class that isn't `sealed`, even an immutable one: a record inside another record or
+  a tuple, the items of an `ImmutableList<Shape>`, or a dictionary's keys or values, marked or not. The tracker doesn't
+  look at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked
+  `[TrackState(TrackCollectionContents = true)]` don't have to be `sealed`, since it copies those and looks at each one.
 - A field the component can read something else through: a component's `@ref` (`@_child.Count`), an
   `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`. That last one
   doesn't count when it refers to the component itself, `T` is the class that declares the field, and the field isn't
@@ -152,7 +159,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   component can show what its `Invoke` returns.
 - Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
   one is "can't tell" too, not "necessary".
-- The service an `OwningComponentBase<TService>` owns, by the same rules. You can't put an attribute on it. If it
+- The service an `OwningComponentBase<TService>` owns, by the same rules, except that its class has to be `sealed` not to
+  count. Looking at the service would create it. You can't put an attribute on it. If it
   doesn't change what the component shows, inherit `OwningComponentBase` and keep the service in a field of your own
   marked `[IgnoreState]`.
 
@@ -164,7 +172,9 @@ be compared either.
 
 To get a real verdict instead:
 
-- Use immutable records for what you show, and replace them instead of changing them.
+- Use immutable records for what you show, and replace them instead of changing them. Make them `sealed`, so the
+  tracker knows nothing mutable derives from them: `public sealed record Address(string Street, string City);`. A record
+  inside another record, a tuple, an immutable collection or a dictionary has to be.
 - Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use a
   plain collection there, like `List<T>`, `HashSet<T>` or `Dictionary<TKey, TValue>`, and keep anything else, like a
   page's total count, in a field or parameter of its own.

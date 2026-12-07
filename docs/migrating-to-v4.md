@@ -162,7 +162,8 @@ asked for the render, expect "can't tell" when nothing 4.0 compares changed and 
 - an injected service, other than ones that never hold what a component shows, like `ILogger` and `IJSRuntime`.
 
 [How it works](how-it-works.md#what-makes-it-say-cant-tell) lists every case, plus how to get a verdict instead:
-immutable records, collection tracking, and `[IgnoreState]` on whatever doesn't change what the component shows.
+immutable records (`sealed`, for one inside another), collection tracking, and `[IgnoreState]` on whatever doesn't
+change what the component shows.
 
 ## `[TrackState]` on a collection parameter
 

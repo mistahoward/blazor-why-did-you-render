@@ -106,7 +106,10 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 			[
 				("log", "it can't see inside Cart"),
 				("log", "Asked for by: event: AddToCart"),
-				("info", "Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState]."),
+				(
+					"info",
+					"Tip: If a service doesn't change what this component shows, mark it [IgnoreState], on its [Inject] property (an @inject line can't take it) or its primary constructor parameter."
+				),
 				("log", $"session {session} · {renderer}"),
 			],
 			group.Body.Select(m => (m.Type, m.Text))

@@ -1,8 +1,10 @@
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -11,6 +13,18 @@ public class TipTests
 {
 	private const string ParentRenderedTip =
 		"When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.";
+
+	private const string FieldTip =
+		"If a field or property doesn't change what this component shows, mark it [IgnoreState]. Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
+
+	private const string ServiceTip =
+		"If a service doesn't change what this component shows, mark it [IgnoreState], on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.";
+
+	private const string FieldAndServiceTip =
+		"If a field, property or service doesn't change what this component shows, mark it [IgnoreState], a service on its [Inject] property (an @inject line can't take it) or its primary constructor parameter. Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
+
+	private const string OwnedServiceTip =
+		"For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field.";
 
 	[Fact]
 	public void A_child_rendered_again_with_the_same_values_is_told_why_and_what_to_do() =>
@@ -49,6 +63,42 @@ public class TipTests
 		Assert.Equal(isRenderedAgain ? 2 : 1, parent.FindComponent<PlainChild>().RenderCount);
 	}
 
+	[Fact]
+	public void An_injected_service_can_be_marked_where_it_is_declared() => Assert.Equal(ServiceTip, TipAfterASecondRender<InjectsCart>());
+
+	[Fact]
+	public void A_service_from_a_primary_constructor_can_be_marked_there() =>
+		Assert.Equal(ServiceTip, TipAfterASecondRender(() => new CapturesCart(new Cart())));
+
+	[Fact]
+	public void A_service_a_constructor_puts_in_a_field_can_be_marked_on_the_field() =>
+		Assert.Equal(FieldTip, TipAfterASecondRender(() => new KeepsCart(new Cart())));
+
+	[Fact]
+	public void A_service_and_a_field_get_one_tip_for_both() =>
+		Assert.Equal(FieldAndServiceTip, TipAfterASecondRender<InjectsCartAndKeepsItems>());
+
+	[Fact]
+	public void The_service_a_component_owns_has_no_place_for_the_attribute_so_its_tip_makes_one() =>
+		Assert.Equal($"{ServiceTip} {OwnedServiceTip}", TipAfterASecondRender<OwnsCart>());
+
+	private static string? TipAfterASecondRender<TComponent>(Func<TComponent>? create = null)
+		where TComponent : ComponentBase
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Services.AddScoped<Cart>();
+		if (create is not null)
+			bunit.ComponentFactories.Add(create);
+		var cut = bunit.Render<TComponent>();
+
+		cut.Render();
+
+		var render = tracking.LastFor<TComponent>();
+		Assert.Equal((2, RenderReason.UnobservedState), (render.RenderNumber, render.Reason));
+		return TipOf(render);
+	}
+
 	private static string? TipAfterTheParentRenders<TValue>(Func<TValue> pass)
 		where TValue : notnull
 	{
@@ -74,6 +124,55 @@ public class TipTests
 	}
 
 	private sealed record Address(string Street);
+
+	private sealed class Cart
+	{
+		public int Count { get; set; }
+	}
+
+	private sealed class InjectsCart : TrackedComponentBase
+	{
+		[Inject]
+		public Cart Cart { get; set; } = default!;
+	}
+
+	private sealed class CapturesCart(Cart cart) : TrackedComponentBase
+	{
+		public int Count => cart.Count;
+	}
+
+	private sealed class KeepsCart : TrackedComponentBase
+	{
+		private readonly Cart _cart;
+
+		public KeepsCart(Cart cart) => _cart = cart;
+
+		public int Count => _cart.Count;
+	}
+
+	private sealed class InjectsCartAndKeepsItems : TrackedComponentBase
+	{
+		[Inject]
+		public Cart Cart { get; set; } = default!;
+
+		public List<string> Items { get; } = [];
+	}
+
+	private sealed class OwnsCart : OwningComponentBase<Cart>
+	{
+		private readonly ComponentRenderTracker _tracker;
+
+		public OwnsCart() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Inject, IgnoreState]
+		public IServiceProvider Services { get; set; } = default!;
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
+	}
 
 	private sealed class Parent<TChild> : ComponentBase
 		where TChild : IComponent

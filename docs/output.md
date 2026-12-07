@@ -153,7 +153,7 @@ A click in a component with an injected service it can't see inside:
 ▶ [WhyDidYouRender] CartBadge render #2 can't tell (0.1 ms)
     it can't see inside Cart
     Asked for by: event: AddToCart
-    Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState].
+    Tip: If a service doesn't change what this component shows, mark it [IgnoreState], on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.
     session 1a2b3c4d · Server
 ```
 

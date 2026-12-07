@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Blazor.WhyDidYouRender.Configuration;
+using Microsoft.AspNetCore.Components;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -290,16 +291,31 @@ internal static class RenderEventFormatter
 
 	private static string UnobservedStateTip(RenderEvent render)
 	{
-		const string FieldsTip =
+		const string MarkIt = "doesn't change what this component shows, mark it [IgnoreState]";
+		const string OnAService = "on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.";
+		const string ShowInstead =
 			"Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
-		const string ServicesTip =
-			"If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState].";
+		var ownedService = OwnsAService(render.ComponentType)
+			? " For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field."
+			: "";
 		return (render.UnobservedFields.Count > 0, render.UnobservedServices.Count > 0) switch
 		{
-			(true, true) => $"{FieldsTip} {ServicesTip}",
-			(false, true) => ServicesTip,
-			_ => FieldsTip,
+			(true, true) => $"If a field, property or service {MarkIt}, a service {OnAService}{ownedService} {ShowInstead}",
+			(false, true) => $"If a service {MarkIt}, {OnAService}{ownedService}",
+			_ => $"If a field or property {MarkIt}. {ShowInstead}",
 		};
+	}
+
+	/// <summary>Whether Blazor declares the property that holds the component's service, where nobody can put an attribute.</summary>
+	private static bool OwnsAService(Type componentType)
+	{
+		for (var type = componentType; type is not null; type = type.BaseType)
+		{
+			if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(OwningComponentBase<>))
+				return true;
+		}
+
+		return false;
 	}
 
 	public static List<string> DescribeTriggers(RenderEvent render)

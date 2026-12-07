@@ -14,7 +14,7 @@ internal static class EventHandlerNames
 	public static string Describe(MulticastDelegate? handler, object? argument)
 	{
 		if (handler is null)
-			return argument is null ? "event" : argument.GetType().Name;
+			return argument is null ? "event" : TypeNames.Of(argument.GetType());
 
 		var method = handler.Method;
 		if (IsBinding(method))

@@ -127,7 +127,11 @@ public partial class WhyDidYouRenderConfig
 	/// </summary>
 	public int MaxTrackedFieldsPerComponent { get; set; } = 50;
 
-	/// <summary>Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c>. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c> or
+	/// <c>ComponentBase</c>. With it off, only the ones marked <c>[TrackState]</c> are compared. The others can still
+	/// change, so a component that has any gets "can't tell" instead of avoidable. Default: <c>true</c>.
+	/// </summary>
 	public bool TrackInheritedFields { get; set; } = true;
 
 	/// <summary>

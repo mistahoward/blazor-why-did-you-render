@@ -111,6 +111,19 @@ public class AttributeDocsBehaviorTests
 		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
 	}
 
+	[Theory]
+	[InlineData(true, "_classes")]
+	[InlineData(false, "_classes, _density")]
+	public void A_librarys_own_fields_make_a_render_cannot_tell_compared_or_not(bool areCompared, string unobserved)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { TrackInheritedFields = areCompared });
+		using var _ = bunit;
+
+		bunit.Render<HostedGrid>().Render();
+
+		AssertCannotSeeInside(tracking.LastFor<HostedGrid>(), unobserved.Split(", "));
+	}
+
 	/// <summary>Renders a component, changes it, has it ask for another render, and returns that one and what it shows.</summary>
 	private static async Task<(RenderEvent Render, string Markup)> RenderAgain<TComponent>(
 		WhyDidYouRenderConfig config,
@@ -165,6 +178,31 @@ public class AttributeDocsBehaviorTests
 	{
 		[Parameter]
 		public List<string> Items { get; set; } = [];
+	}
+
+	/// <summary>Stands in for a component library's base class, whose fields nobody else can mark.</summary>
+	private abstract class LibraryComponentBase : ComponentBase
+	{
+		private readonly List<string> _classes = ["grid"];
+		private int _density = 1;
+
+		protected override void OnInitialized() => _classes.Add($"density-{_density++}");
+	}
+
+	private sealed class HostedGrid : LibraryComponentBase
+	{
+		private readonly ComponentRenderTracker _tracker;
+
+		public HostedGrid() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Inject, IgnoreState]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
 	}
 
 	private readonly struct Size(int width)

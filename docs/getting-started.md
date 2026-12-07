@@ -187,6 +187,13 @@ and land on the next one. If the component or its base class overrides `ShouldRe
 render. A hosted tracker can't see event handlers, so a render that only an event asked for gets
 "can't tell" when nothing the tracker compares changed.
 
+Expect more "can't tell" here in general. The tracker looks at the library's own fields too, private ones included, and
+you can't put `[IgnoreState]` on those. If one holds something that can change in place, like a list, or the library's
+class has [a service that counts](how-it-works.md#what-makes-it-say-cant-tell), a render that changed nothing is always
+"can't tell". No state-tracking setting gets around that. `TrackInheritedFields = false` stops comparing those fields,
+but then every one that could change counts as unseen. You still see what asked for each render, what changed and how
+long it took. To get "avoidable" verdicts, move what you show into a child component that inherits `TrackedComponentBase`.
+
 ## OpenTelemetry and the Aspire dashboard
 
 [Blazor.WhyDidYouRender.Aspire](https://www.nuget.org/packages/Blazor.WhyDidYouRender.Aspire) sends render metrics to

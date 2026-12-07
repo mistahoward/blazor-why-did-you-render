@@ -32,7 +32,11 @@ public sealed partial class StateTrackingOptionsAttribute : Attribute
 	/// </summary>
 	public int MaxFields { get; set; } = -1;
 
-	/// <summary>Whether fields declared in base classes are compared. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// Whether fields declared in base classes are compared. When <c>false</c>, only the ones marked <c>[TrackState]</c>
+	/// are. The others can still change, so a component that has any gets "can't tell" instead of avoidable. Default:
+	/// <c>true</c>.
+	/// </summary>
 	public bool TrackInheritedFields { get; set; } = true;
 
 	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>

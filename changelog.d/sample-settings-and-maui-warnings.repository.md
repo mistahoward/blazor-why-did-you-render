@@ -1,0 +1,2 @@
+-   The standalone WebAssembly and MAUI samples now show the plain setup, `AddWhyDidYouRender()` with no settings. The Blazor Web App sample is the one that shows a settings section.
+-   Build warnings in the MAUI sample are now errors, like everywhere else in the repository.

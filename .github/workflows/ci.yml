@@ -222,10 +222,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Packs the library, creates a new Blazor Web App with `dotnet new`, sets it up with README.md's own code and
-  # builds it, so the README's setup always compiles for someone starting from nuget.org.
+  # Packs both libraries, creates new Blazor Web Apps with `dotnet new` on each supported framework, sets them up with
+  # the docs' own code, builds them and runs them, so the setup always works for someone starting from nuget.org.
   readme:
-    name: README setup builds
+    name: README setup works
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -236,8 +236,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # As in build-test: the 8.0 and 9.0 SDKs bring the runtimes the apps run on.
       - uses: actions/setup-dotnet@v6
         with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
           global-json-file: global.json
 
       - name: Test

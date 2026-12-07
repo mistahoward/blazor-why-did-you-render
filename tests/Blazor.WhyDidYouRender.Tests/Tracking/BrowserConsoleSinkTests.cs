@@ -268,6 +268,66 @@ public class BrowserConsoleSinkTests
 
 		Assert.False(sink.IsEnabled(_browserOn));
 		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Level >= LogLevel.Warning);
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1105 && r.Level == LogLevel.Debug);
+	}
+
+	[Fact]
+	public async Task A_scope_that_is_gone_because_the_session_ended_logs_nothing()
+	{
+		var (loggerFactory, logs) = CollectedLogs.Create();
+		var services = new EndingScope();
+		var sink = new BrowserConsoleSink(services, loggerFactory);
+		services.OnGetService = sink.Dispose;
+
+		sink.Write(Render(1), _session, _browserOn);
+		await LoopEndedAsync(sink);
+
+		Assert.True(services.WasAsked);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
+	[Fact]
+	public async Task Output_carries_on_after_a_pause_that_could_not_be_logged()
+	{
+		var (sink, js, _) = CreateSink(loggerFactory: RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Debug));
+		js.Module.FailNextCall(new JSDisconnectedException("circuit gone"));
+
+		sink.Write(Render(1), _session, _browserOn);
+		await js.Module.WaitForCallsStartedAsync(1);
+		sink.Write(Render(2), _session, _browserOn);
+
+		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
+		Assert.Equal("Counter render #2", Assert.Single(batch.Events).Title);
+		Assert.Equal(1, batch.Dropped);
+	}
+
+	[Theory]
+	[InlineData(true, typeof(JSException))]
+	[InlineData(true, typeof(InvalidOperationException))]
+	[InlineData(false, typeof(JSException))]
+	public async Task A_failure_that_could_not_be_logged_still_turns_browser_output_off(bool isImport, Type exceptionType)
+	{
+		var (sink, js, _) = CreateSink(loggerFactory: RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Debug));
+		var failure = (Exception)Activator.CreateInstance(exceptionType, "broken")!;
+		if (isImport)
+			js.ImportFailure = failure;
+		else
+			js.Module.FailNextCall(failure);
+
+		sink.Write(Render(1), _session, _browserOn);
+		await LoopEndedAsync(sink);
+
+		Assert.False(sink.IsEnabled(_browserOn));
+	}
+
+	[Fact]
+	public async Task Without_a_logger_renders_still_reach_the_browser()
+	{
+		var (sink, js, _) = CreateSink(loggerFactory: new BrokenLoggerFactory());
+
+		sink.Write(Render(1), _session, _browserOn);
+
+		Assert.Single(await js.Module.WaitForBatchesAsync(1));
 	}
 
 	[Theory]
@@ -359,14 +419,36 @@ public class BrowserConsoleSinkTests
 	private static (BrowserConsoleSink Sink, FakeJSRuntime Js, FakeLogCollector Logs) CreateSink(
 		int capacity = 500,
 		int maxBatch = 100,
-		TimeSpan? callTimeout = null
+		TimeSpan? callTimeout = null,
+		ILoggerFactory? loggerFactory = null
 	)
 	{
 		var js = new FakeJSRuntime();
-		var (loggerFactory, logs) = CollectedLogs.Create();
+		var (collectingFactory, logs) = CollectedLogs.Create();
 		var services = new ServiceCollection().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
-		var sink = new BrowserConsoleSink(services, loggerFactory, capacity, maxBatch, callTimeout ?? TimeSpan.FromSeconds(5));
+		var sink = new BrowserConsoleSink(
+			services,
+			loggerFactory ?? collectingFactory,
+			capacity,
+			maxBatch,
+			callTimeout ?? TimeSpan.FromSeconds(5)
+		);
 		return (sink, js, logs);
+	}
+
+	/// <summary>A scope that ends, disposing what it made, just as it's asked for a service.</summary>
+	private sealed class EndingScope : IServiceProvider
+	{
+		public Action OnGetService { get; set; } = () => { };
+
+		public bool WasAsked { get; private set; }
+
+		public object? GetService(Type serviceType)
+		{
+			WasAsked = true;
+			OnGetService();
+			throw new ObjectDisposedException(nameof(IServiceProvider));
+		}
 	}
 
 	private static Task LoopEndedAsync(BrowserConsoleSink sink) => sink.Loop.WaitAsync(TimeSpan.FromSeconds(5));

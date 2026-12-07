@@ -70,4 +70,12 @@ public class BrowserScriptBuildTests(LibraryCopy library) : IClassFixture<Librar
 		var failure = await Assert.ThrowsAsync<TrueException>(() => library.RunAsync("pack", "--no-build"));
 		Assert.Contains("wwwroot/whydidyourender.js is missing", failure.Message);
 	}
+
+	[Fact]
+	public async Task The_compiler_settings_stay_out_of_the_build_output()
+	{
+		await library.RunAsync("build");
+		Assert.True(File.Exists(library.PathTo("bin/Release/net10.0/Blazor.WhyDidYouRender.dll")));
+		Assert.False(File.Exists(library.PathTo("bin/Release/net10.0/tsconfig.json")), "The build copied tsconfig.json.");
+	}
 }

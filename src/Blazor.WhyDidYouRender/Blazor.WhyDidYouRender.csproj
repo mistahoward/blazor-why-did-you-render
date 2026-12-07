@@ -31,6 +31,12 @@
     <TypeScriptCompileBlocked>true</TypeScriptCompileBlocked>
   </PropertyGroup>
 
+  <!-- The Razor SDK makes every .json file content, copied to the output of each project that uses the library. -->
+  <ItemGroup>
+    <Content Remove="tsconfig.json" />
+    <None Include="tsconfig.json" />
+  </ItemGroup>
+
   <!--
     Each script's output is listed here by name, not found by the SDK's wwwroot glob, because on a clean checkout
     (CI, every release) it doesn't exist yet when the glob runs. Removing what the glob found keeps the script from

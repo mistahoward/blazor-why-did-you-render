@@ -56,7 +56,8 @@ public sealed class PackedLibraries : IAsyncLifetime
 		if (framework != "net10.0" && !Directory.Exists(hive))
 		{
 			var templates = $"Microsoft.DotNet.Web.ProjectTemplates.{framework["net".Length..]}";
-			await DotnetAsync(_work, "new", "install", templates, "--debug:custom-hive", hive);
+			// Without --force, the install fails on a machine whose own .NET 8 or 9 SDK already brings these templates.
+			await DotnetAsync(_work, "new", "install", templates, "--force", "--debug:custom-hive", hive);
 		}
 		string[] options = ["--interactivity", interactivity, "--framework", framework, "--debug:custom-hive", hive];
 		await DotnetAsync(_work, ["new", "blazor", "-n", name, "-o", app, "--no-restore", .. options]);

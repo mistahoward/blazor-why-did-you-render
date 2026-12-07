@@ -93,8 +93,7 @@ internal static class ParameterDiff
 		if (isSameJavaScriptObject)
 			return ParameterChangeKind.Unchanged;
 
-		var mode = member.Track is { MaxComparisonDepth: 0 } ? ComparisonMode.Reference : ComparisonMode.Value;
-		return ClassifyValue(previous, current, mode);
+		return ClassifyValue(previous, current, TrackedFieldCatalog.ModeFor(member.Track) ?? ComparisonMode.Value);
 	}
 
 	private static ParameterChangeKind ClassifyValue(object? previous, object? current, ComparisonMode mode)
@@ -111,7 +110,7 @@ internal static class ParameterDiff
 		// `OnSave="Save"` on every parent render; a new lambda could capture anything, so it can't be compared.
 		if (current is Delegate)
 			return Equals(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
-		if (IsEventCallback(current))
+		if (IsEventCallback(current.GetType()))
 			return AreSameEventCallback(previous, current) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 
 		// Razor builds a new `ValueExpression` for `@bind-Value` on every parent render, and like a lambda it could
@@ -139,11 +138,8 @@ internal static class ParameterDiff
 			: ParameterChangeKind.EqualValue;
 	}
 
-	private static bool IsEventCallback(object value)
-	{
-		var type = value.GetType();
-		return type == typeof(EventCallback) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
-	}
+	public static bool IsEventCallback(Type type) =>
+		type == typeof(EventCallback) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
 
 	private static bool IsRenderFragment(object value)
 	{

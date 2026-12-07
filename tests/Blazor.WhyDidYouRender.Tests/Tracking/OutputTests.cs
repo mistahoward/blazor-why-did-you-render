@@ -348,6 +348,18 @@ public class LoggerSinkTests
 	}
 
 	[Fact]
+	public void A_frequent_render_that_is_not_avoidable_logs_as_a_warning()
+	{
+		var (sink, logs) = CreateSink();
+
+		sink.Write(Renders.Create(isFrequent: true, rendersInLastSecond: 12), _session, TestTrackingOptions.Default);
+
+		var record = Assert.Single(logs.GetSnapshot());
+		Assert.Equal(LogLevel.Warning, record.Level);
+		Assert.Equal("necessary", record.GetStructuredStateValue("Verdict"));
+	}
+
+	[Fact]
 	public void The_log_entry_carries_structured_fields()
 	{
 		var (sink, logs) = CreateSink();
@@ -805,6 +817,26 @@ public sealed class TelemetrySpanTests : IDisposable
 
 		var keys = Assert.Single(RenderSpans()).TagObjects.Select(tag => tag.Key);
 		Assert.All(keys, key => Assert.Contains(key, TelemetryTagNames.All));
+	}
+
+	[Fact]
+	public void With_metrics_off_and_spans_on_only_the_span_is_recorded()
+	{
+		var spansOnly = TestTrackingOptions.Default with { WritesTelemetryMetrics = false, TelemetrySpans = TelemetrySpans.All };
+		var meterFactory = _meters.MeterFactory();
+		using var renders = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.RendersInstrument);
+		using var durations = meterFactory.Collect<double>(WhyDidYouRenderTelemetry.RenderDurationInstrument);
+		using var warnings = meterFactory.Collect<long>(WhyDidYouRenderTelemetry.WarningsInstrument);
+		var sink = Sink();
+
+		sink.Write(Renders.Create(duration: TimeSpan.FromMilliseconds(5)), new FakeSession("s"), spansOnly);
+		sink.WriteWarning(Warnings.OffRendererThread(), new FakeSession("s"), spansOnly);
+
+		Assert.True(sink.IsEnabled(spansOnly));
+		Assert.Single(RenderSpans());
+		Assert.Empty(renders.GetMeasurementSnapshot());
+		Assert.Empty(durations.GetMeasurementSnapshot());
+		Assert.Empty(warnings.GetMeasurementSnapshot());
 	}
 
 	private TelemetrySink Sink() => new(_meters.MeterFactory());

@@ -135,19 +135,25 @@ public class TrackerBehaviorTests
 	}
 
 	[Fact]
-	public void A_failing_publish_never_breaks_the_render_and_stops_tracking_that_instance()
+	public void A_failing_publish_never_breaks_the_render_and_stops_tracking_only_that_instance()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		tracking.ThrowOnPublish = new InvalidOperationException("sink down");
+		var cut = bunit.Render<Unpublished>();
 
-		var cut = bunit.Render<NoBaseCalls>();
+		// With publishing back, a render that's still tracked would show up.
+		tracking.ThrowOnPublish = null;
 		cut.Find("button").Click();
 		cut.Find("button").Click();
 
 		Assert.Equal("2", cut.Find("span").TextContent);
+		Assert.Empty(tracking.EventsFor<Unpublished>());
 		var failure = Assert.Single(tracking.Failures);
-		Assert.Equal(TrackingFailure.Publish, failure.Failure);
+		Assert.Equal((TrackingFailure.Publish, typeof(Unpublished)), (failure.Failure, failure.ComponentType));
+
+		bunit.Render<Unpublished>();
+		Assert.Single(tracking.EventsFor<Unpublished>());
 	}
 
 	[Fact]
@@ -287,7 +293,10 @@ public class TrackerBehaviorTests
 		return reference;
 	}
 
-	private sealed class NoBaseCalls : TrackedComponentBase
+	/// <summary>Its own type, because a failure is reported once per type and other tests render <see cref="NoBaseCalls"/>.</summary>
+	private sealed class Unpublished : NoBaseCalls;
+
+	private class NoBaseCalls : TrackedComponentBase
 	{
 		private int _clicks;
 

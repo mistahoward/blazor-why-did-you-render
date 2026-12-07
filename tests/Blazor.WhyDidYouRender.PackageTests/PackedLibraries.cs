@@ -126,7 +126,7 @@ public sealed class PackedLibraries : IAsyncLifetime
 		Environment.GetEnvironmentVariable("NUGET_PACKAGES")
 		?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
 
-	private static void TryDelete(string directory)
+	public static void TryDelete(string directory)
 	{
 		try
 		{
@@ -139,7 +139,7 @@ public sealed class PackedLibraries : IAsyncLifetime
 		}
 	}
 
-	private static string RepositoryRoot()
+	public static string RepositoryRoot()
 	{
 		for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
 			if (File.Exists(Path.Combine(directory.FullName, "Blazor.WhyDidYouRender.sln")))

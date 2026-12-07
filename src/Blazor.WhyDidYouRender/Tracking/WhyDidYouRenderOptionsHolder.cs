@@ -44,7 +44,7 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 		IHostEnvironment? serverEnvironment = null
 	)
 	{
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		_serverEnvironment = serverEnvironment;
 		try
 		{

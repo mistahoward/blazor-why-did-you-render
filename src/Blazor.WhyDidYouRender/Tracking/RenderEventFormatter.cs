@@ -240,13 +240,13 @@ internal static class RenderEventFormatter
 	private static string? Describe(object value) =>
 		value switch
 		{
-			Type type => TrackedFieldCatalog.For(type).FriendlyName,
+			Type type => TypeNames.Of(type),
 			CollectionSnapshot snapshot => $"[{snapshot.Count} item{(snapshot.Count == 1 ? "" : "s")}]",
 			Delegate handler => handler.Method.Name.StartsWith('<') ? "(lambda)" : handler.Method.Name,
 			IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
 			bool b => b ? "true" : "false",
 			_ when ValueComparer.IsImmutable(value.GetType()) && HasOwnToString(value.GetType()) => value.ToString(),
-			_ => $"({TrackedFieldCatalog.For(value.GetType()).FriendlyName})",
+			_ => $"({TypeNames.Of(value.GetType())})",
 		};
 
 	public static string Explain(RenderEvent render) =>

@@ -70,6 +70,27 @@ public class CatalogBuildTests
 		AssertRendersTwice(bunit, DefineComponentWithAMissingFieldType("UnreadableAndUnregistered"));
 	}
 
+	[Fact]
+	public void Printing_a_filtered_out_component_a_tracked_one_is_passed_builds_no_catalog_for_it()
+	{
+		var (loggerFactory, logs) = CollectedLogs.Create();
+		using var bunit = new BunitContext();
+		bunit.Services.AddWhyDidYouRender(config =>
+		{
+			config.Output = TrackingOutput.Console;
+			config.Verbosity = TrackingVerbosity.Verbose;
+			config.ExcludeComponents = [nameof(FilteredOutLayout)];
+		});
+		bunit.Services.AddSingleton(loggerFactory);
+
+		var layout = bunit.Render<FilteredOutLayout>().Instance;
+
+		var render = Assert.Single(logs.GetSnapshot(), r => r.Category == LogCategories.Renders);
+		Assert.Contains("Layout: null → (FilteredOutLayout)", render.Message);
+		Assert.Contains("LayoutType: null → FilteredOutLayout", render.Message);
+		Assert.False(IsCatalogBuiltFor(layout));
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -162,7 +183,7 @@ public class CatalogBuildTests
 		return component.CreateType();
 	}
 
-	private static bool IsCatalogBuiltFor(object component) => Catalogs(null).TryGetValue(component.GetType(), out _);
+	private static bool IsCatalogBuiltFor(object instance) => Catalogs(null).TryGetValue(instance.GetType(), out _);
 
 	[UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "_catalogs")]
 	private static extern ref ConditionalWeakTable<Type, TrackedFieldCatalog> Catalogs(TrackedFieldCatalog? owner);
@@ -178,6 +199,38 @@ public class CatalogBuildTests
 	private sealed class TurnedOnLater;
 
 	private sealed class WarnedAbout;
+
+	/// <summary>Passes itself to the page in it, as a layout does with a <c>CascadingValue</c>, and its type.</summary>
+	private sealed class FilteredOutLayout : TrackedComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<CascadingValue<FilteredOutLayout>>(0);
+			builder.AddComponentParameter(1, "Value", this);
+			builder.AddComponentParameter(
+				2,
+				"ChildContent",
+				(RenderFragment)(
+					content =>
+					{
+						content.OpenComponent<Page>(0);
+						content.AddComponentParameter(1, nameof(Page.LayoutType), GetType());
+						content.CloseComponent();
+					}
+				)
+			);
+			builder.CloseComponent();
+		}
+	}
+
+	private sealed class Page : TrackedComponentBase
+	{
+		[CascadingParameter]
+		public FilteredOutLayout? Layout { get; set; }
+
+		[Parameter]
+		public Type? LayoutType { get; set; }
+	}
 
 	private sealed class Counter<TCase> : CounterBase;
 

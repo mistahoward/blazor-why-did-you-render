@@ -19,6 +19,9 @@ public class SettingsReloadTests
 {
 	private const string Secret = "hunter2";
 
+	/// <summary>Only a test that fails waits this long.</summary>
+	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(10);
+
 	[Theory]
 	[InlineData("Verbosity")]
 	[InlineData("MaxTrackedFieldsPerComponent")]
@@ -150,12 +153,16 @@ public class SettingsReloadTests
 		Assert.Same(before, CurrentOf(provider));
 	}
 
-	[Fact]
-	public async Task A_reload_that_read_the_settings_earlier_does_not_undo_a_newer_one()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task A_reload_while_the_settings_are_being_read_returns_at_once_and_is_read_next(bool firstReadFails)
 	{
 		// Two configurations, because one never notifies the same subscriber twice at a time.
 		var slow = Configuration();
 		var quick = Configuration();
+		var readsAtOnce = 0;
+		var mostReadsAtOnce = 0;
 		using var hasRead = new ManualResetEventSlim();
 		using var mayFinish = new ManualResetEventSlim();
 		using var provider = await StartServerAsync(s =>
@@ -165,24 +172,239 @@ public class SettingsReloadTests
 				quick,
 				config =>
 				{
-					var isTheSlowReload = config.MaxChangesListed == 3 && config.Verbosity == TrackingVerbosity.Normal;
-					if (!isTheSlowReload)
-						return;
-					hasRead.Set();
-					mayFinish.Wait(TimeSpan.FromSeconds(30));
+					mostReadsAtOnce = Math.Max(mostReadsAtOnce, Interlocked.Increment(ref readsAtOnce));
+					var isTheSlowRead = config.MaxChangesListed == 3 && config.Verbosity == TrackingVerbosity.Normal;
+					if (isTheSlowRead)
+					{
+						hasRead.Set();
+						mayFinish.Wait(2 * _timeout);
+					}
+					Interlocked.Decrement(ref readsAtOnce);
+					if (isTheSlowRead && firstReadFails)
+						throw new FormatException(Secret);
 				}
 			);
 		});
 
-		var slowReload = Task.Run(() => Reload(slow, "MaxChangesListed", "3"));
-		Assert.True(hasRead.Wait(TimeSpan.FromSeconds(30)));
-		var quickReload = Task.Run(() => Reload(quick, "Verbosity", "Minimal"));
-		// Time for the newer reload to finish first, if nothing makes it wait.
-		await Task.WhenAny(quickReload, Task.Delay(300));
-		mayFinish.Set();
-		await Task.WhenAll(slowReload, quickReload);
+		await ReloadDuringAsync(
+			() => Reload(slow, "MaxChangesListed", "3"),
+			() => Reload(quick, "Verbosity", "Minimal"),
+			hasRead,
+			mayFinish
+		);
 
 		Assert.Equal((3, TrackingVerbosity.Minimal), (CurrentOf(provider).MaxChangesListed, CurrentOf(provider).Verbosity));
+		Assert.Equal(firstReadFails ? 1 : 0, UnusedReloadsLoggedBy(provider));
+		Assert.Equal(1, mostReadsAtOnce);
+	}
+
+	[Fact]
+	public async Task Good_settings_stay_when_a_reload_during_their_read_brings_back_the_invalid_ones_from_startup()
+	{
+		var configuration = Configuration(("MaxChangesListed", "-1"));
+		var other = Configuration();
+		using var hasRead = new ManualResetEventSlim();
+		using var mayFinish = new ManualResetEventSlim();
+		using var provider = BuildProvider(s =>
+			s.AddWhyDidYouRender(configuration)
+				.AddWhyDidYouRender(
+					other,
+					config =>
+					{
+						if (config.MaxChangesListed != 3)
+							return;
+						hasRead.Set();
+						mayFinish.Wait(2 * _timeout);
+					}
+				)
+		);
+		Assert.False(CurrentOf(provider).Enabled);
+
+		await ReloadDuringAsync(
+			() => Reload(configuration, "MaxChangesListed", "3"),
+			() =>
+			{
+				configuration["MaxChangesListed"] = "-1";
+				other.Reload();
+			},
+			hasRead,
+			mayFinish
+		);
+
+		Assert.Equal((true, 3), (CurrentOf(provider).Enabled, CurrentOf(provider).MaxChangesListed));
+		Assert.Equal([1200, 1201], EventsLoggedBy(provider));
+	}
+
+	[Fact]
+	public void An_invalid_first_read_is_logged_before_a_reload_during_it_and_its_warnings_are_not_remembered()
+	{
+		var configuration = Configuration(("MaxChangesListed", "-1"), ("EnableStateTracking", "false"));
+		var isFirstRead = true;
+		var didReloadFinish = false;
+		using var provider = BuildProvider(s =>
+			s.AddWhyDidYouRender(
+				configuration,
+				_ =>
+				{
+					if (!isFirstRead)
+						return;
+					isFirstRead = false;
+					configuration["EnableStateTracking"] = "true";
+					didReloadFinish = OnItsOwnThread(() => Reload(configuration, "MaxChangesListed", "-2")).Wait(_timeout);
+				}
+			)
+		);
+
+		Assert.False(CurrentOf(provider).Enabled);
+		Assert.True(didReloadFinish);
+		Assert.Equal([1202, 1200, 1201], EventsLoggedBy(provider));
+
+		configuration["EnableStateTracking"] = "false";
+		Reload(configuration, "MaxChangesListed", "3");
+		Assert.Equal([1202, 1200, 1201, 1202], EventsLoggedBy(provider));
+	}
+
+	[Fact]
+	public void A_value_unreadable_from_the_start_with_a_reload_during_the_first_read_logs_1200_once()
+	{
+		var configuration = Configuration();
+		var isFirstRead = true;
+		var didReloadFinish = false;
+		using var provider = BuildProvider(s =>
+			s.AddWhyDidYouRender(
+				configuration,
+				_ =>
+				{
+					if (isFirstRead)
+					{
+						isFirstRead = false;
+						didReloadFinish = OnItsOwnThread(configuration.Reload).Wait(_timeout);
+					}
+					throw new FormatException(Secret);
+				}
+			)
+		);
+
+		Assert.False(CurrentOf(provider).Enabled);
+		Assert.True(didReloadFinish);
+		Assert.Equal([1200], EventsLoggedBy(provider));
+	}
+
+	[Theory]
+	[InlineData("Minimal", TrackingVerbosity.Minimal, 0)]
+	[InlineData("Lots", TrackingVerbosity.Normal, 1)]
+	public void A_reload_during_the_first_read_is_not_missed(string verbosity, TrackingVerbosity expected, int expectedLogs)
+	{
+		var configuration = Configuration();
+		var isFirstRead = true;
+		var didReloadFinish = false;
+		using var provider = BuildProvider(s =>
+			s.AddWhyDidYouRender(
+				configuration,
+				_ =>
+				{
+					if (!isFirstRead)
+						return;
+					isFirstRead = false;
+					didReloadFinish = OnItsOwnThread(() => Reload(configuration, "Verbosity", verbosity)).Wait(_timeout);
+				}
+			)
+		);
+
+		var options = CurrentOf(provider);
+
+		Assert.True(didReloadFinish);
+		Assert.Equal((true, expected), (options.Enabled, options.Verbosity));
+		Assert.Equal(expectedLogs, UnusedReloadsLoggedBy(provider));
+	}
+
+	[Theory]
+	[InlineData("settings code in the first read")]
+	[InlineData("settings code in a reload")]
+	[InlineData("logging in a reload")]
+	public async Task The_apps_code_can_wait_for_a_lock_the_app_holds_around_its_reload(string waiting)
+	{
+		var isFirstRead = waiting == "settings code in the first read";
+		var isLogging = waiting == "logging in a reload";
+		var read = Configuration();
+		var reloaded = Configuration();
+		var appLock = new object();
+		var isArmed = isFirstRead;
+		var gotTheLock = true;
+		using var hasStartedWaiting = new ManualResetEventSlim();
+		using var isLockHeld = new ManualResetEventSlim();
+		using var provider = BuildProvider(s =>
+			s.AddWhyDidYouRender(read)
+				.AddWhyDidYouRender(reloaded, _ => WaitForTheLock(isArmed && !isLogging))
+				.AddSingleton<ILoggerProvider>(new CallbackLoggerProvider(() => WaitForTheLock(isArmed && isLogging)))
+		);
+		if (!isFirstRead)
+			CurrentOf(provider);
+		isArmed = true;
+
+		var reading = OnItsOwnThread(() =>
+		{
+			if (isFirstRead)
+				CurrentOf(provider);
+			else
+				// Gets a warning, so there's something to log.
+				Reload(read, "EnableStateTracking", "false");
+		});
+		Assert.True(hasStartedWaiting.Wait(_timeout));
+		var reloading = OnItsOwnThread(() =>
+		{
+			lock (appLock)
+			{
+				isLockHeld.Set();
+				Reload(reloaded, "Verbosity", "Minimal");
+			}
+		});
+		await Task.WhenAll(reading, reloading);
+
+		Assert.True(gotTheLock);
+		Assert.Equal(TrackingVerbosity.Minimal, CurrentOf(provider).Verbosity);
+
+		void WaitForTheLock(bool isWaiting)
+		{
+			if (!isWaiting)
+				return;
+			hasStartedWaiting.Set();
+			isLockHeld.Wait(_timeout);
+			if (Monitor.TryEnter(appLock, _timeout))
+				Monitor.Exit(appLock);
+			else
+				gotTheLock = false;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_exception_whose_message_cannot_be_read_is_still_logged(bool isMessageNull)
+	{
+		var configuration = Configuration();
+		var isBroken = true;
+		using var provider = BuildProvider(s =>
+			s.AddWhyDidYouRender(
+				configuration,
+				_ =>
+				{
+					if (isBroken)
+						throw new UnreadableException(isMessageNull);
+				}
+			)
+		);
+
+		Assert.False(CurrentOf(provider).Enabled);
+		isBroken = false;
+		configuration.Reload();
+		isBroken = true;
+		configuration.Reload();
+
+		Assert.True(CurrentOf(provider).Enabled);
+		var logs = provider.GetFakeLogCollector().GetSnapshot();
+		Assert.Equal([1200, 1201], logs.Select(r => r.Id.Id));
+		Assert.All(logs, r => Assert.Contains($"the settings couldn't be read ({typeof(UnreadableException)})", r.Message));
 	}
 
 	[Fact]
@@ -245,17 +467,75 @@ public class SettingsReloadTests
 
 	private static async Task<ServiceProvider> StartServerAsync(Action<IServiceCollection> register)
 	{
-		var services = new ServiceCollection();
-		services.AddFakeLogging();
-		register(services);
-		var provider = services.BuildServiceProvider();
+		var provider = BuildProvider(register);
 		await provider.GetServices<IHostedService>().OfType<StartupValidation>().Single().StartAsync(default);
 		return provider;
 	}
 
+	/// <summary>An app that runs no startup check, like WebAssembly and MAUI: the first read is the options holder's own.</summary>
+	private static ServiceProvider BuildProvider(Action<IServiceCollection> register)
+	{
+		var services = new ServiceCollection();
+		services.AddFakeLogging();
+		register(services);
+		return services.BuildServiceProvider();
+	}
+
+	/// <summary>Runs the second reload from start to finish while the slow one waits with what it read.</summary>
+	private static async Task ReloadDuringAsync(
+		Action slowReload,
+		Action secondReload,
+		ManualResetEventSlim hasSlowOneRead,
+		ManualResetEventSlim maySlowOneFinish
+	)
+	{
+		var slow = OnItsOwnThread(slowReload);
+		Assert.True(hasSlowOneRead.Wait(_timeout));
+		try
+		{
+			await OnItsOwnThread(secondReload).WaitAsync(_timeout);
+		}
+		finally
+		{
+			maySlowOneFinish.Set();
+			await slow;
+		}
+	}
+
+	private static Task OnItsOwnThread(Action action) =>
+		Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
 	private static TrackingOptions CurrentOf(IServiceProvider provider) =>
 		provider.GetRequiredService<WhyDidYouRenderOptionsHolder>().Current;
 
+	private static IEnumerable<int> EventsLoggedBy(IServiceProvider provider) =>
+		provider.GetFakeLogCollector().GetSnapshot().Select(r => r.Id.Id);
+
 	private static int UnusedReloadsLoggedBy(IServiceProvider provider) =>
 		provider.GetFakeLogCollector().GetSnapshot().Count(r => r.Id.Id == 1201);
+
+	private sealed class UnreadableException(bool isMessageNull) : Exception
+	{
+		public override string Message => isMessageNull ? null! : throw new InvalidOperationException(Secret);
+	}
+
+	private sealed class CallbackLoggerProvider(Action onLog) : ILoggerProvider, ILogger
+	{
+		public ILogger CreateLogger(string categoryName) => this;
+
+		public IDisposable? BeginScope<TState>(TState state)
+			where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(
+			LogLevel logLevel,
+			EventId eventId,
+			TState state,
+			Exception? exception,
+			Func<TState, Exception?, string> formatter
+		) => onLog();
+
+		public void Dispose() { }
+	}
 }

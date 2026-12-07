@@ -22,6 +22,12 @@ public class ObsoleteShimCompileTests
 			{
 				provider.InitializeSSRServices();
 				services.AddWhyDidYouRenderAspire();
+				services.AddWhyDidYouRender(config =>
+				{
+					config.AutoTrackSimpleTypes = false;
+					config.DetectUnnecessaryRerenders = false;
+					config.MaxParameterChangesToLog = 5;
+				});
 				return new WhyDidYouRenderConfig { EnableOpenTelemetry = true, IncludeUserInfo = false, Output = TrackingOutput.Logger };
 			}
 		}
@@ -40,7 +46,7 @@ public class ObsoleteShimCompileTests
 		var errors = Errors(Compile(UsesShims, suppressWdyr001: false));
 
 		Assert.All(errors, error => Assert.Equal("WDYR001", error.Id));
-		Assert.Equal(5, errors.Count);
+		Assert.Equal(8, errors.Count);
 	}
 
 	[Fact]

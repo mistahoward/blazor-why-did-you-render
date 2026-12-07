@@ -400,11 +400,9 @@ public sealed class ComponentRenderTracker
 			_context!.PublishWarning(
 				new TrackingWarning(
 					TrackingWarningKind.StateHasChangedOffRendererThread,
-					_componentType,
 					TypeNames.Of(_componentType),
 					renderer.Name,
-					renderer.IsInteractive,
-					DateTimeOffset.UtcNow
+					renderer.IsInteractive
 				)
 			);
 		}
@@ -559,7 +557,6 @@ public sealed class ComponentRenderTracker
 			reason,
 			triggers,
 			stateChanges,
-			plan,
 			unobservedFields,
 			unobservedServices,
 			rendersInLastSecond,
@@ -723,9 +720,10 @@ public sealed class ComponentRenderTracker
 			_previousState = Array.ConvertAll(plan.Members, LastCaptured);
 			_currentState = new object?[plan.Members.Length];
 			_plan = plan;
-			_hasBaseline = false;
 		}
 
+		// With the settings, not the plan: components with nothing to compare share one plan under any settings.
+		_hasBaseline = false;
 		_planOptions = options;
 		return plan;
 	}
@@ -927,7 +925,6 @@ public sealed class ComponentRenderTracker
 		RenderReason Reason,
 		RenderTriggers Triggers,
 		List<FieldChange> StateChanges,
-		FieldPlan Plan,
 		string[] UnobservedFields,
 		string[] UnobservedServices,
 		int RendersInLastSecond,
@@ -945,7 +942,6 @@ public sealed class ComponentRenderTracker
 				Reason,
 				Triggers,
 				StateChanges,
-				!Plan.IsEmpty,
 				UnobservedFields,
 				duration,
 				RendersInLastSecond,

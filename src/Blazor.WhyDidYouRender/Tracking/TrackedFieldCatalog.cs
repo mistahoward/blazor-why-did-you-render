@@ -118,8 +118,6 @@ internal sealed class FieldPlan(
 
 	/// <summary>Whether any member is compared by its items. Only then can a parameter have copies to settle it by.</summary>
 	public bool HasCollections { get; } = modes.Contains(ComparisonMode.Collection);
-
-	public bool IsEmpty => Members.Length == 0;
 }
 
 /// <summary>

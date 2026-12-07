@@ -11,11 +11,4 @@ internal enum TrackingWarningKind
 }
 
 /// <summary>One warning about one component instance. Built on the renderer's thread, like a render event.</summary>
-internal sealed record TrackingWarning(
-	TrackingWarningKind Kind,
-	Type ComponentType,
-	string ComponentName,
-	string? RendererName,
-	bool? IsInteractive,
-	DateTimeOffset Timestamp
-);
+internal sealed record TrackingWarning(TrackingWarningKind Kind, string ComponentName, string? RendererName, bool? IsInteractive);

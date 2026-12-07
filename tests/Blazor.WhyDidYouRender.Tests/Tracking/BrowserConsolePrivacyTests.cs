@@ -30,6 +30,20 @@ public class BrowserConsolePrivacyTests
 		Assert.Contains("set AllowBrowserConsoleOutsideDevelopment to true", heldBack.Message);
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void The_fallback_for_invalid_settings_on_a_server_in_production_keeps_the_browser_console_off(bool enabled)
+	{
+		var (holder, _, _) = CreateHolder(
+			new WhyDidYouRenderConfig { Enabled = enabled, MaxTrackedFieldsPerComponent = -1 },
+			Environments.Production
+		);
+
+		Assert.False(holder.Current.Enabled);
+		Assert.False(holder.Current.WritesToBrowserConsole);
+	}
+
 	[Fact]
 	public void A_server_in_development_writes_to_the_browser_console()
 	{

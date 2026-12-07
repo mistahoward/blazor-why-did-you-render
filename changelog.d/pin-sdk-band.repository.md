@@ -1,0 +1,1 @@
+-   **Builds stay on one .NET SDK band.** `global.json` now takes only 10.0.1xx SDKs, so a newer band's analyzers can't break the build without a change here. Building the repository needs a 10.0.1xx SDK, and CONTRIBUTING.md says how to install one.

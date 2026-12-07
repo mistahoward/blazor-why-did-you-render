@@ -57,7 +57,7 @@ internal static class Warnings
 
 public class RenderEventFormatterTests
 {
-	private static readonly TrackingOptions _normal = new();
+	private static readonly TrackingOptions _normal = TestTrackingOptions.Default;
 
 	[Fact]
 	public void A_necessary_render_names_what_changed_and_what_asked_for_it()
@@ -229,11 +229,14 @@ public class RenderEventFormatterTests
 	{
 		var render = Renders.Create(triggers: Renders.Event("Increment"), stateChanges: [new("_count", 0, 1)]);
 
-		Assert.Equal("", RenderEventFormatter.Format(render, new TrackingOptions { Verbosity = TrackingVerbosity.Minimal }).Details);
+		Assert.Equal(
+			"",
+			RenderEventFormatter.Format(render, TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Minimal }).Details
+		);
 		Assert.DoesNotContain("0 → 1", RenderEventFormatter.Format(render, _normal).Details);
 		Assert.EndsWith(
 			"; _count: 0 → 1",
-			RenderEventFormatter.Format(render, new TrackingOptions { Verbosity = TrackingVerbosity.Verbose }).Details
+			RenderEventFormatter.Format(render, TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose }).Details
 		);
 	}
 
@@ -241,7 +244,7 @@ public class RenderEventFormatterTests
 	public void Changes_past_the_limit_are_counted_not_listed()
 	{
 		var changes = Enumerable.Range(0, 5).Select(i => new FieldChange($"_f{i}", i, i + 1)).ToList();
-		var options = new TrackingOptions { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 2 };
+		var options = TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 2 };
 
 		var view = RenderEventFormatter.Format(Renders.Create(stateChanges: changes), options);
 
@@ -307,7 +310,7 @@ public class LoggerSinkTests
 	{
 		var (sink, logs) = CreateSink();
 
-		sink.WriteWarning(Warnings.OffRendererThread(), _session, new TrackingOptions());
+		sink.WriteWarning(Warnings.OffRendererThread(), _session, TestTrackingOptions.Default);
 
 		var record = Assert.Single(logs.GetSnapshot());
 		Assert.Equal((LogLevel.Warning, 2100, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
@@ -323,9 +326,9 @@ public class LoggerSinkTests
 		sink.Write(
 			Renders.Create(RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged, Renders.Event("Click")),
 			_session,
-			new TrackingOptions()
+			TestTrackingOptions.Default
 		);
-		sink.Write(Renders.Create(), _session, new TrackingOptions());
+		sink.Write(Renders.Create(), _session, TestTrackingOptions.Default);
 
 		var records = logs.GetSnapshot();
 		Assert.Equal([LogLevel.Warning, LogLevel.Information], records.Select(r => r.Level));
@@ -338,7 +341,7 @@ public class LoggerSinkTests
 	{
 		var (sink, logs) = CreateSink();
 
-		sink.Write(Renders.Create(), _session, new TrackingOptions());
+		sink.Write(Renders.Create(), _session, TestTrackingOptions.Default);
 
 		var record = logs.LatestRecord;
 		Assert.Equal("Counter", record.GetStructuredStateValue("Component"));
@@ -352,7 +355,7 @@ public class LoggerSinkTests
 	{
 		var (sink, logs) = CreateSink(minimumLevel: LogLevel.Warning);
 
-		sink.Write(Renders.Create(), _session, new TrackingOptions());
+		sink.Write(Renders.Create(), _session, TestTrackingOptions.Default);
 
 		Assert.Empty(logs.GetSnapshot());
 	}
@@ -577,6 +580,33 @@ public class TelemetryMetricsTests
 		Assert.Equal("state_has_changed_off_renderer_thread", measurement.Tags[WhyDidYouRenderTelemetry.WarningTag]);
 	}
 
+	[Fact]
+	public void Metric_tags_have_the_documented_names_and_each_is_a_constant()
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var renders = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.RendersInstrument
+		);
+		using var warnings = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.WarningsInstrument
+		);
+		var sink = new TelemetrySink(meterFactory);
+
+		sink.Write(Renders.Create(), new FakeSession("s"), _metricsOn);
+		sink.WriteWarning(Warnings.OffRendererThread(), new FakeSession("s"), _metricsOn);
+
+		var renderTags = Assert.Single(renders.GetMeasurementSnapshot()).Tags.Keys.Order();
+		var warningTags = Assert.Single(warnings.GetMeasurementSnapshot()).Tags.Keys.Order();
+		Assert.Equal(["whydidyourender.component", "whydidyourender.trigger", "whydidyourender.verdict"], renderTags);
+		Assert.Equal(["whydidyourender.component", "whydidyourender.warning"], warningTags);
+		Assert.All(renderTags.Concat(warningTags), key => Assert.Contains(key, TelemetryTagNames.All));
+	}
+
 	[Theory]
 	[InlineData("FirstRender", false, 0, false, "first")]
 	[InlineData("Necessary", true, 0, false, "parameters")]
@@ -599,6 +629,43 @@ public class TelemetryMetricsTests
 			WhyDidYouRenderTelemetry.RendersInstrument
 		);
 		var triggers = new RenderTriggers(parametersSet, [], [], stateHasChangedCalls, lifecycle);
+
+		new TelemetrySink(meterFactory).Write(
+			Renders.Create(Enum.Parse<RenderVerdict>(verdict), triggers: triggers),
+			new FakeSession("s"),
+			_metricsOn
+		);
+
+		Assert.Equal(expected, Assert.Single(renders.GetMeasurementSnapshot()).Tags[WhyDidYouRenderTelemetry.TriggerTag]);
+	}
+
+	[Theory]
+	[InlineData("FirstRender", true, true, 1, true, true, "first")]
+	[InlineData("Necessary", true, true, 1, true, true, "intentional")]
+	[InlineData("Necessary", true, true, 1, true, false, "event")]
+	[InlineData("Necessary", true, false, 1, true, false, "state_has_changed")]
+	[InlineData("Necessary", true, false, 0, true, false, "parameters")]
+	public void When_causes_combine_the_trigger_tag_takes_the_first_in_the_documented_order(
+		string verdict,
+		bool parametersSet,
+		bool hasEvent,
+		int stateHasChangedCalls,
+		bool lifecycle,
+		bool intentional,
+		string expected
+	)
+	{
+		using var provider = CreateMeterFactory();
+		var meterFactory = provider.MeterFactory();
+		using var renders = new MetricCollector<long>(
+			meterFactory,
+			WhyDidYouRenderTelemetry.MeterName,
+			WhyDidYouRenderTelemetry.RendersInstrument
+		);
+		var triggers = new RenderTriggers(parametersSet, [], hasEvent ? ["Click"] : [], stateHasChangedCalls, lifecycle)
+		{
+			IsIntentional = intentional,
+		};
 
 		new TelemetrySink(meterFactory).Write(
 			Renders.Create(Enum.Parse<RenderVerdict>(verdict), triggers: triggers),
@@ -642,6 +709,16 @@ public class TelemetryMetricsTests
 	}
 
 	private static ServiceProvider CreateMeterFactory() => new ServiceCollection().AddMetrics().BuildServiceProvider();
+}
+
+/// <summary>The values of WhyDidYouRenderTelemetry's tag constants, found by reflection.</summary>
+internal static class TelemetryTagNames
+{
+	public static readonly IReadOnlySet<string> All = typeof(WhyDidYouRenderTelemetry)
+		.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+		.Where(field => field.IsLiteral && field.Name.EndsWith("Tag", StringComparison.Ordinal))
+		.Select(field => (string)field.GetRawConstantValue()!)
+		.ToHashSet();
 }
 
 internal static class MeterFactoryProviderExtensions
@@ -713,9 +790,40 @@ public sealed class TelemetrySpanTests : IDisposable
 		Assert.NotEqual(ambient.TraceId, span.TraceId);
 		Assert.Equal(ambient.Context, Assert.Single(span.Links).Context);
 		Assert.Equal(TimeSpan.FromMilliseconds(5), span.Duration);
-		Assert.Equal("abc", span.GetTagItem("whydidyourender.session"));
+		Assert.Equal("abc", span.GetTagItem(WhyDidYouRenderTelemetry.SessionTag));
 		Assert.Same(ambient, Activity.Current);
 		Assert.Empty(ambient.TagObjects);
+	}
+
+	[Fact]
+	public void A_span_carries_exactly_the_documented_tags()
+	{
+		Sink()
+			.Write(
+				Renders.Create(RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged, Renders.Event("Click")),
+				new FakeSession("abc"),
+				Options(TelemetrySpans.All)
+			);
+
+		var tags = Assert.Single(RenderSpans()).TagObjects.ToDictionary(tag => tag.Key, tag => tag.Value);
+		var expected = new Dictionary<string, object?>
+		{
+			["whydidyourender.component"] = "Counter",
+			["whydidyourender.trigger"] = "event",
+			["whydidyourender.verdict"] = "avoidable",
+			["whydidyourender.render_number"] = 3,
+			["whydidyourender.session"] = "abc",
+		};
+		Assert.Equal(expected.OrderBy(tag => tag.Key), tags.OrderBy(tag => tag.Key));
+	}
+
+	[Fact]
+	public void Every_span_tag_is_named_by_a_WhyDidYouRenderTelemetry_constant()
+	{
+		Sink().Write(Renders.Create(), new FakeSession("s"), Options(TelemetrySpans.All));
+
+		var keys = Assert.Single(RenderSpans()).TagObjects.Select(tag => tag.Key);
+		Assert.All(keys, key => Assert.Contains(key, TelemetryTagNames.All));
 	}
 
 	private TelemetrySink Sink() => new(_meters.MeterFactory());

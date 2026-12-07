@@ -150,16 +150,16 @@ internal sealed class TrackedFieldCatalog
 		BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
 	private static ConditionalWeakTable<Type, TrackedFieldCatalog> _catalogs = new();
+	private static ConditionalWeakTable<Type, StrongBox<int>> _reportedFailures = new();
 	private static int _generation;
 
 	private readonly ConditionalWeakTable<TrackingOptions, FieldPlan> _plansByOptions = new();
 	private readonly Dictionary<string, ParameterMember> _parametersByName;
-	private int _reportedFailures;
 
 	private TrackedFieldCatalog(Type componentType)
 	{
 		ComponentType = componentType;
-		FriendlyName = GetFriendlyName(componentType);
+		FriendlyName = TypeNames.Of(componentType);
 		IgnoresStateTracking = componentType.GetCustomAttribute<IgnoreStateTrackingAttribute>(inherit: true) is not null;
 		StateOptions = componentType.GetCustomAttribute<StateTrackingOptionsAttribute>(inherit: true);
 
@@ -200,16 +200,21 @@ internal sealed class TrackedFieldCatalog
 		// Catalogs last, and the generation after them: a new catalog asks ValueComparer what its members' types are like.
 		ValueComparer.ClearCache();
 		ParameterDiff.ClearCache();
+		Interlocked.Exchange(ref _reportedFailures, new ConditionalWeakTable<Type, StrongBox<int>>());
 		Interlocked.Exchange(ref _catalogs, new ConditionalWeakTable<Type, TrackedFieldCatalog>());
 		Interlocked.Increment(ref _generation);
 	}
 
 	public bool TryGetParameter(string name, out ParameterMember parameter) => _parametersByName.TryGetValue(name, out parameter!);
 
-	/// <summary>Returns true the first time a kind of failure is reported for this type, and false after that.</summary>
-	public bool TryMarkFailureReported(TrackingFailure failure)
+	/// <summary>
+	/// Returns true the first time a kind of failure is reported for a component type, and false after that. It doesn't
+	/// need the type's catalog, so a type whose catalog can't be built is reported once too.
+	/// </summary>
+	public static bool TryMarkFailureReported(Type componentType, TrackingFailure failure)
 	{
-		var previous = Interlocked.Or(ref _reportedFailures, (int)failure);
+		var reported = _reportedFailures.GetValue(componentType, static _ => new StrongBox<int>());
+		var previous = Interlocked.Or(ref reported.Value, (int)failure);
 		return (previous & (int)failure) == 0;
 	}
 
@@ -600,16 +605,5 @@ internal sealed class TrackedFieldCatalog
 		const string suffix = ">k__BackingField";
 		var isBackingField = fieldName.Length > suffix.Length + 1 && fieldName.EndsWith(suffix, StringComparison.Ordinal);
 		return isBackingField ? fieldName[1..^suffix.Length] : null;
-	}
-
-	private static string GetFriendlyName(Type type)
-	{
-		if (!type.IsGenericType)
-			return type.Name;
-
-		var name = type.Name;
-		var backtick = name.IndexOf('`', StringComparison.Ordinal);
-		var baseName = backtick < 0 ? name : name[..backtick];
-		return $"{baseName}<{string.Join(", ", type.GetGenericArguments().Select(GetFriendlyName))}>";
 	}
 }

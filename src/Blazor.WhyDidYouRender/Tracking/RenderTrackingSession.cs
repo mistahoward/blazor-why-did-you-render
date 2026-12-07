@@ -65,12 +65,12 @@ internal sealed class RenderTrackingSession : IRenderTrackingContext, IRenderTra
 	{
 		try
 		{
-			var component = TrackedFieldCatalog.For(componentType).FriendlyName;
-			LogMessages.TrackingFailed(_logger, component, failure, LogMessages.OutcomeOf(failure), exception);
+			// Not the catalog's name for it: building the catalog can be what failed.
+			LogMessages.TrackingFailed(_logger, TypeNames.Of(componentType), failure, LogMessages.OutcomeOf(failure), exception);
 		}
 		catch (Exception)
 		{
-			// Reading the component's type can throw too, and reporting a failure must never become a second one.
+			// Reading the type's name can throw too, and reporting a failure must never become a second one.
 		}
 	}
 

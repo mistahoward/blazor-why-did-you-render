@@ -863,7 +863,7 @@ public sealed class ComponentRenderTracker
 
 	private void ReportOnce(TrackingFailure failure, Exception exception)
 	{
-		if (!_catalog.TryMarkFailureReported(failure))
+		if (!TrackedFieldCatalog.TryMarkFailureReported(_componentType, failure))
 			return;
 
 		try

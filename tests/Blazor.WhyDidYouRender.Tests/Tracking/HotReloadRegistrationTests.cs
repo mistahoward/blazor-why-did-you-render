@@ -54,12 +54,10 @@ public class HotReloadRegistrationTests
 		var cut = bunit.Render<Shown<Probe>>(Pass);
 		cut.Render(Pass);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Shown<Probe>>().Verdict);
+		Assert.True(TrackedFieldCatalog.TryMarkFailureReported(typeof(Shown<Probe>), TrackingFailure.State));
 		var caches = TypesInStaticCaches();
-		Assert.Equal(8, caches.Count);
-		Assert.All(
-			caches,
-			cache => Assert.True(KnowsTheProbe(cache.Value), $"{cache.Key} never saw the probe: use it in the render above.")
-		);
+		Assert.Equal(9, caches.Count);
+		Assert.All(caches, cache => Assert.True(KnowsTheProbe(cache.Value), $"{cache.Key} never saw the probe: use it above."));
 
 		HotReload(typeof(Probe));
 

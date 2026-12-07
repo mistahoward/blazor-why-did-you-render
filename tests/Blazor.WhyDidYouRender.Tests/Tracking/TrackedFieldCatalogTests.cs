@@ -334,11 +334,11 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Each_failure_kind_is_reported_once_per_type()
 	{
-		var catalog = TrackedFieldCatalog.For(typeof(FailureReportingComponent));
+		var component = typeof(FailureReportingComponent);
 
-		Assert.True(catalog.TryMarkFailureReported(TrackingFailure.State));
-		Assert.False(catalog.TryMarkFailureReported(TrackingFailure.State));
-		Assert.True(catalog.TryMarkFailureReported(TrackingFailure.Render));
+		Assert.True(TrackedFieldCatalog.TryMarkFailureReported(component, TrackingFailure.State));
+		Assert.False(TrackedFieldCatalog.TryMarkFailureReported(component, TrackingFailure.State));
+		Assert.True(TrackedFieldCatalog.TryMarkFailureReported(component, TrackingFailure.Render));
 	}
 
 	private static ComparisonMode ModeOf(FieldPlan plan, string displayName) =>

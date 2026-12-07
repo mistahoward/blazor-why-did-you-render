@@ -311,7 +311,20 @@ internal static class RenderEventFormatter
 	private static bool CanBePassedAnotherWay(ParameterChange parameter) =>
 		parameter is { Previous: not null, Current: not (null or Delegate or IReadOnlyDictionary<string, object?>) }
 		&& !ParameterDiff.IsEventCallback(parameter.Current.GetType())
-		&& !ValueComparer.CannotChangeInPlace(parameter.Current.GetType());
+		&& IsKnownToChangeInPlace(parameter.Current.GetType());
+
+	/// <summary>False for a type whose fields can't be read, which can be why the parameter wasn't compared in the first place.</summary>
+	private static bool IsKnownToChangeInPlace(Type type)
+	{
+		try
+		{
+			return !ValueComparer.CannotChangeInPlace(type);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
 
 	private static string UnobservedStateTip(RenderEvent render)
 	{

@@ -151,13 +151,16 @@ internal static class ValueComparer
 	/// Whether a copy of a collection of this type shows every change to it: <see cref="Capture"/> copies it (it's
 	/// materialized, not a lazy sequence) and its elements can't change in place. The copy holds the elements
 	/// themselves, so a mutable element changed in place looks the same, and so does an element type it can't
-	/// know, as in a non-generic collection.
+	/// know, as in a non-generic collection. A type that's no sequence at all isn't copied but compared by value, so
+	/// it only has to be immutable.
 	/// </summary>
 	public static bool CollectionCopyShowsEveryChange(Type collectionType) =>
 		_caches.CopyShowsEveryChange.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
 
 	private static bool ComputeCollectionCopyShowsEveryChange(Type type)
 	{
+		if (!IsSequence(type))
+			return IsImmutable(type);
 		if (type.IsArray)
 			return IsImmutable(type.GetElementType()!);
 
@@ -170,6 +173,9 @@ internal static class ValueComparer
 		return isMaterialized && elementTypes.Count > 0 && elementTypes.All(IsImmutable);
 	}
 
+	/// <summary>Whether <see cref="ComparisonMode.Collection"/> treats a type as a collection, or a lazy sequence. A string is a value.</summary>
+	public static bool IsSequence(Type type) => typeof(IEnumerable).IsAssignableFrom(type) && type != typeof(string);
+
 	/// <summary>
 	/// Prepares a value to be kept for the next render's comparison. Only <see cref="ComparisonMode.Collection"/>
 	/// copies anything, and only from materialized collections (<see cref="ICollection"/>,
@@ -179,7 +185,8 @@ internal static class ValueComparer
 	/// <exception cref="InvalidOperationException">The collection changed while it was being copied.</exception>
 	public static object? Capture(object? value, ComparisonMode mode)
 	{
-		var readCount = mode == ComparisonMode.Collection && value is IEnumerable and not string ? CountReaderFor(value.GetType()) : null;
+		var isCopied = mode == ComparisonMode.Collection && value is not null && IsSequence(value.GetType());
+		var readCount = isCopied ? CountReaderFor(value!.GetType()) : null;
 		if (readCount is null)
 			return value;
 

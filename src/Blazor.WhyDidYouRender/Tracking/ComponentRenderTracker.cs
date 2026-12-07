@@ -723,9 +723,10 @@ public sealed class ComponentRenderTracker
 			_previousState = Array.ConvertAll(plan.Members, LastCaptured);
 			_currentState = new object?[plan.Members.Length];
 			_plan = plan;
-			_hasBaseline = false;
 		}
 
+		// With the settings, not the plan: components with nothing to compare share one plan under any settings.
+		_hasBaseline = false;
 		_planOptions = options;
 		return plan;
 	}

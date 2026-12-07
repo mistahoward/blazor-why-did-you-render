@@ -66,6 +66,12 @@ internal static class CollectedLogs
 	}
 }
 
+/// <summary>A user's value whose formatting is broken.</summary>
+internal sealed class ThrowingFormattable : IFormattable
+{
+	public string ToString(string? format, IFormatProvider? formatProvider) => throw new InvalidOperationException("user code");
+}
+
 public class RenderEventFormatterTests
 {
 	private static readonly TrackingOptions _normal = TestTrackingOptions.Default;
@@ -297,6 +303,48 @@ public class RenderEventFormatterTests
 		Assert.Equal("(Size)", RenderEventFormatter.FormatValue(new Size(1, 2)));
 	}
 
+	[Fact]
+	public void A_value_whose_own_code_throws_prints_its_short_type_name()
+	{
+		Assert.Equal("(ThrowingFormattable)", RenderEventFormatter.FormatValue(new ThrowingFormattable()));
+		Assert.Equal("(ThrowingMember)", RenderEventFormatter.FormatValue(new ThrowingMember(1)));
+		Assert.Equal("(ThrowingCollection)", RenderEventFormatter.FormatValue(new ThrowingCollection()));
+	}
+
+	[Fact]
+	public void A_value_whose_ToString_returns_null_prints_as_nothing() =>
+		Assert.Equal("", RenderEventFormatter.FormatValue(new NullFormattable()));
+
+	[Fact]
+	public void A_type_with_a_generic_ToString_overload_prints_its_own_ToString() =>
+		Assert.Equal("plain", RenderEventFormatter.FormatValue(new GenericToString()));
+
+	private sealed record ThrowingMember(int Value)
+	{
+		public int Broken => throw new InvalidOperationException("user code");
+	}
+
+	private sealed class ThrowingCollection : IReadOnlyCollection<int>
+	{
+		public int Count => throw new InvalidOperationException("user code");
+
+		public IEnumerator<int> GetEnumerator() => throw new InvalidOperationException("user code");
+
+		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+	}
+
+	private sealed class NullFormattable : IFormattable
+	{
+		public string ToString(string? format, IFormatProvider? formatProvider) => null!;
+	}
+
+	private sealed class GenericToString
+	{
+		public override string ToString() => "plain";
+
+		public string ToString<T>() => typeof(T).Name;
+	}
+
 	private sealed record Point(int X, int Y);
 
 	private sealed class Settings(string theme)
@@ -430,6 +478,22 @@ public class RenderTrackingSessionTests
 	}
 
 	[Fact]
+	public void A_value_that_cannot_be_formatted_does_not_turn_the_logger_output_off()
+	{
+		var (loggerFactory, renderLogs) = CollectedLogs.Create();
+		var (session, logs) = CreateSession(new LoggerSink(loggerFactory));
+
+		session.Publish(Renders.Create(stateChanges: [new("_amount", null, new ThrowingFormattable())]));
+		session.Publish(Renders.Create(stateChanges: [new("_count", 0, 1)]));
+
+		Assert.Equal(
+			[" — _amount changed", " — _count changed"],
+			renderLogs.GetSnapshot().Select(r => r.GetStructuredStateValue("Details"))
+		);
+		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Id.Id == 1101);
+	}
+
+	[Fact]
 	public void Outputs_the_options_turn_off_are_skipped()
 	{
 		var off = new RecordingSink("off") { Enabled = false };
@@ -491,7 +555,7 @@ public class RenderTrackingSessionTests
 		Assert.Contains(session.Id, started.Message);
 	}
 
-	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params RecordingSink[] sinks)
+	private static (RenderTrackingSession Session, FakeLogCollector Logs) CreateSession(params IRenderEventSink[] sinks)
 	{
 		var (loggerFactory, logs) = CollectedLogs.Create();
 		var services = new ServiceCollection();

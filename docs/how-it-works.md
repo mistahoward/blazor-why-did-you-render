@@ -130,7 +130,7 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A collection marked that way that can hold more than its items, like a `PagedList<T>` with a `TotalCount`. Only the
   items get copied, so a new total would go unseen. The collections in `System.Collections` and the namespaces under it
   don't count, except `BlockingCollection<T>`, which also has `IsAddingCompleted`. Neither does a class that only adds
-  methods to one of them, unless it wraps one that holds more, as a class derived from `Collection<T>` can a `PagedList<T>`.
+  methods to one of them, unless it wraps one that holds more, like a class derived from `Collection<T>` around a `PagedList<T>`.
   Any other class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET Core's `StringValues`
   included. It goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>` counts too.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
@@ -165,9 +165,9 @@ be compared either.
 To get a real verdict instead:
 
 - Use immutable records for what you show, and replace them instead of changing them.
-- Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use the
-  collections in `System.Collections` and the namespaces under it there, like `List<T>` and `Dictionary<TKey, TValue>`,
-  and keep anything else, like a page's total count, in a field or parameter of its own.
+- Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use a
+  plain collection there, like `List<T>`, `HashSet<T>` or `Dictionary<TKey, TValue>`, and keep anything else, like a
+  page's total count, in a field or parameter of its own.
 - If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
   that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
   the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.

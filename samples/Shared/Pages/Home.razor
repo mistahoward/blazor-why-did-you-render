@@ -16,15 +16,17 @@
 </p>
 
 <h2>How to read a report</h2>
-<ul>
-	<li><strong>first render</strong>: the baseline later renders are compared with.</li>
-	<li>
-		<strong>necessary</strong>: a parameter or a field the component shows changed, or the component asked for the
-		render with <code>StateHasChangedIntentionally()</code>.
-	</li>
-	<li><strong>avoidable</strong>: nothing it tracks changed, and it could see everything that could have.</li>
-	<li><strong>can't tell</strong>: it can't see inside something that might have changed, so it won't guess.</li>
-</ul>
+<div class="explain">
+	<ul>
+		<li><em>first render</em>: <em>the baseline later renders are compared with</em>.</li>
+		<li>
+			<em>necessary</em>: a parameter or a field the component shows changed, or the component asked for the render
+			with <code>StateHasChangedIntentionally()</code>.
+		</li>
+		<li><em>avoidable</em>: nothing it tracks changed, and it could see everything that could have.</li>
+		<li><em>can't tell</em>: it can't see inside something that might have changed, so it won't guess.</li>
+	</ul>
+</div>
 
 <p>Pick a page on the left, open the console, and click around.</p>
 

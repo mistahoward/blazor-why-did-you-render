@@ -189,7 +189,7 @@ treated `0` as `1` and compared the items. To compare the items, remove the `0` 
 | Render time | `wdyrl.render.duration.ms`, in milliseconds | `blazor.whydidyourender.render.duration`, in seconds |
 | Spans | [one per entry](#one-entry-per-render), on whatever trace was running | opt-in through `OpenTelemetrySpans`, each its own trace linked to the one that was running |
 | Log activities (`WhyDidYouRender.Debug` and so on) | one per library log message | none: the library logs through `ILogger` |
-| Session id | `server-` or `wasm-` and a GUID, from the request's `HttpContext` on Server | eight random hex characters, one per circuit, SSR request, WebAssembly app or MAUI WebView, from `IRenderTrackingSession.Id`. It's only for display. |
+| Session id | in WebAssembly, `wasm-` and a GUID. On Server, `server-` and a GUID kept in the HTTP session, or the request's `TraceIdentifier` when the session couldn't be used. With no request, a new GUID for every entry | eight random hex characters, one per circuit, SSR request, WebAssembly app or MAUI WebView, from `IRenderTrackingSession.Id`. It's only for display. |
 
 The meter and activity source are still called `Blazor.WhyDidYouRender`, so your OpenTelemetry registration doesn't
 change. The log line wording and the browser console layout are new too, and [output.md](output.md) shows both.

@@ -107,9 +107,40 @@ server outside the Development environment keeps the browser console off, logs o
 anyway, set `AllowBrowserConsoleOutsideDevelopment`, and mark fields users mustn't see with `[IgnoreState]` first.
 [Configuration](configuration.md#privacy) has the details.
 
+3.x called the browser's `console` functions directly. 4.0 loads a script,
+`_content/Blazor.WhyDidYouRender/whydidyourender.js`, as a JavaScript module, so two things can now stop it:
+
+- **Static web assets.** The app has to serve them, with `MapStaticAssets()` or `UseStaticFiles()`.
+- **A content security policy.** Its `script-src` has to allow that script: `'self'` does.
+
+If the script can't load, the app logs a warning that says so (event id 1102), and that session has no browser console
+output. The other outputs still work.
+
 Settings are read from configuration the same way as before - pass the section, like
 `AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"))`. On Server, 4.0 also follows the
 configuration when it reloads.
+
+## One entry per render
+
+3.x wrote an entry each time `OnInitialized`, `OnParametersSet`, `StateHasChanged` or `OnAfterRender` ran. A
+component's first render was up to three entries, and a render its parent asked for up to two. 4.0 writes one entry per
+render, so expect far fewer log lines and lower counts for the same app.
+
+- **Frequent renders:** 3.x counted those entries, and 4.0 counts renders. The same `FrequentRerenderThreshold` flags
+  a component later than it did.
+- **Render time:** 4.0 times the component's own `BuildRenderTree`, without its child components. 3.x stopped its clock
+  before the component rendered, then repeated that number on later entries. The two can't be compared, so pick new
+  limits for any alert on render time.
+
+## An event that changes nothing is avoidable now
+
+3.x never called the render after an event handler unnecessary. It only checked parameters and the component's own
+`StateHasChanged` calls. 4.0 judges every render after the first, so a click whose handler changes nothing is avoidable,
+when 4.0 can see everything the component holds. If you mean to render anyway, call `StateHasChangedIntentionally()` in
+the handler.
+
+3.x also logged every render as information. 4.0 logs avoidable and frequent ones as warnings, so an app that alerts on
+warnings may start to.
 
 ## A parent re-rendering a child with the same values is avoidable now
 
@@ -133,16 +164,30 @@ asked for the render, expect "can't tell" when nothing 4.0 compares changed and 
 [How it works](how-it-works.md#what-makes-it-say-cant-tell) lists every case, plus how to get a verdict instead:
 immutable records, collection tracking, and `[IgnoreState]` on whatever doesn't change what the component shows.
 
+## `[TrackState]` on a collection parameter
+
+In 3.x, `[TrackState]` alone on a collection parameter compared the items when the parent passed a new collection. In
+4.0, ask for that with `[TrackState(TrackCollectionContents = true)]`. Without it, a new list with the same items is a
+change, and the render is necessary. With it, the same items only count as unchanged when their type is immutable and
+the collection holds nothing else. Otherwise the render is
+["can't tell"](how-it-works.md#what-makes-it-say-cant-tell).
+
+`MaxComparisonDepth = 0` now means "by reference", even with `TrackCollectionContents = true`. For collections, 3.x
+treated `0` as `1` and compared the items. To compare the items, remove the `0` and set
+`TrackCollectionContents = true`.
+
 ## Output names and formats changed
 
 | What | 3.x | 4.0 |
 | --- | --- | --- |
 | Log category for renders | `Blazor.WhyDidYouRender.Logging.ServerWhyDidYouRenderLogger` | `Blazor.WhyDidYouRender.Renders` |
+| Log level of a render | information | warning when it's avoidable or frequent, information otherwise |
+| Browser console group | open for an unnecessary render, with a `console.warn` in it; collapsed for the rest, with a `console.warn` when frequent | always collapsed, or one line at `Minimal` verbosity. An avoidable or frequent one has a `console.warn` in it, so [the console's level filter](output.md#browser-console) finds it |
 | Log category for the library's own problems | the same as renders | `Blazor.WhyDidYouRender` |
 | Render counter | `wdyrl.renders` | `blazor.whydidyourender.renders`, tagged with the verdict |
 | Unnecessary render counter | `wdyrl.rerenders.unnecessary` | none: filter `blazor.whydidyourender.renders` on `whydidyourender.verdict` = `avoidable` |
 | Render time | `wdyrl.render.duration.ms`, in milliseconds | `blazor.whydidyourender.render.duration`, in seconds |
-| Spans | one per render, on whatever trace was running | opt-in through `OpenTelemetrySpans`, each its own trace linked to the one that was running |
+| Spans | [one per entry](#one-entry-per-render), on whatever trace was running | opt-in through `OpenTelemetrySpans`, each its own trace linked to the one that was running |
 | Log activities (`WhyDidYouRender.Debug` and so on) | one per library log message | none: the library logs through `ILogger` |
 | Session id | `server-` or `wasm-` and a GUID, from the request's `HttpContext` on Server | eight random hex characters, one per circuit, SSR request, WebAssembly app or MAUI WebView, from `IRenderTrackingSession.Id`. It's only for display. |
 
@@ -198,7 +243,7 @@ something other than its default, the app logs one warning at startup that names
 | `MaxStateComparisonDepth` | Nothing. [What it compares](how-it-works.md#what-it-compares) says how each kind of field is compared. |
 | `EnableCollectionContentTracking` | Put `[TrackState(TrackCollectionContents = true)]` on each collection field. |
 | `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents` | Nothing. Each component keeps its own state, which goes away when the component does. |
-| `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. |
+| `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. That only filters `ILogger`, not OpenTelemetry or the browser console, where renders go by default in WebAssembly. To see less there, use the level filter in the browser's developer tools, or leave `BrowserConsole` out of `Output`. |
 | `EnableStructuredLogging`, `EnableCorrelationIds` | Nothing. Logs are structured, and the session id ties a user's renders together. |
 | `ComponentWhitelist` | Use `IncludeComponents`. |
 | `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode` | Nothing. 4.0 never looks up who the user is or what their browser is. It does print your components' values, which can hold user data, so a server outside Development keeps them out of the browser console: see [Privacy](configuration.md#privacy). |

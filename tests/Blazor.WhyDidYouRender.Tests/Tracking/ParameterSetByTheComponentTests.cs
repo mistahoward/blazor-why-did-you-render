@@ -31,6 +31,30 @@ public class ParameterSetByTheComponentTests
 	}
 
 	[Fact]
+	public void An_equal_record_the_component_never_touched_is_avoidable_beside_an_unchanged_parameter()
+	{
+		using var child = new TrackedChild<Child>(c => (c.Range, c.Label) = (new(0, 10), "same"));
+		child.PassWithoutRendering(nameof(Child.Label), "same");
+
+		var render = child.Pass(nameof(Child.Range), new Range(0, 10));
+
+		AssertParametersUnchanged(render);
+		Assert.Equal(ParameterChangeKind.EqualValue, KindOf(render, nameof(Child.Range)));
+		Assert.Equal(ParameterChangeKind.Unchanged, KindOf(render, nameof(Child.Label)));
+	}
+
+	[Fact]
+	public void A_record_the_component_sets_and_sets_back_has_not_changed_since_the_last_render()
+	{
+		using var child = new TrackedChild<Child>(c => c.Range = new(0, 10));
+
+		child.Assign(c => c.Range = new(5, 10));
+		child.Assign(c => c.Range = new(0, 10));
+
+		AssertParametersUnchanged(child.Pass(nameof(Child.Range), new Range(0, 10)));
+	}
+
+	[Fact]
 	public void A_record_the_component_replaces_in_OnParametersSet_is_set_by_the_component()
 	{
 		using var child = new TrackedChild<Child>(c => c.Range = new(0, 10));
@@ -40,6 +64,18 @@ public class ParameterSetByTheComponentTests
 
 		Assert.Equal(ParameterChangeKind.EqualValue, KindOf(render, nameof(Child.Range)));
 		AssertSetByTheComponent(render, nameof(Child.Range), new Range(0, 10), new Range(5, 10));
+	}
+
+	[Fact]
+	public void A_change_the_parent_rejects_is_a_parameter_change()
+	{
+		// Parameters are compared with what the component had, and it had its own new value.
+		using var child = new TrackedChild<Child>(c => c.Range = new(0, 10));
+		child.Assign(c => c.Range = new(5, 10));
+
+		var render = child.Pass(nameof(Child.Range), new Range(0, 10));
+
+		AssertChangedByTheParent(render, nameof(Child.Range));
 	}
 
 	[Fact]
@@ -58,6 +94,44 @@ public class ParameterSetByTheComponentTests
 		AssertSetByTheComponent(render, nameof(Child.Range), new Range(0, 10), new Range(5, 10));
 	}
 
+	[Fact]
+	public void A_mutable_object_the_component_sets_and_the_parent_passes_back_cannot_be_compared()
+	{
+		using var child = new TrackedChild<ObjectChild>(c => c.Anything = new List<int>());
+		var replacement = new List<int>();
+		child.Assign(c => c.Anything = replacement);
+
+		AssertCannotCompare(child.Pass(nameof(ObjectChild.Anything), replacement), nameof(ObjectChild.Anything));
+	}
+
+	[Fact]
+	public void A_new_lambda_in_an_object_parameter_is_not_blamed_on_the_component()
+	{
+		using var child = new TrackedChild<ObjectChild>(c => c.Anything = () => 1);
+
+		AssertCannotCompare(child.Pass(nameof(ObjectChild.Anything), () => 2), nameof(ObjectChild.Anything));
+	}
+
+	[Fact]
+	public void In_reference_mode_an_equal_record_passed_back_is_the_parents_change()
+	{
+		using var child = new TrackedChild<Child>(c => c.ByReference = new(0, 10));
+		child.Assign(c => c.ByReference = new(5, 10));
+
+		AssertChangedByTheParent(child.Pass(nameof(Child.ByReference), new Range(5, 10)), nameof(Child.ByReference));
+	}
+
+	[Fact]
+	public void A_collection_tracked_parameter_passed_back_with_the_same_items_is_necessary()
+	{
+		// Its items are compared with the ones the parent passed last time, so the parent's new list is the change.
+		using var child = new TrackedChild<Child>(c => c.Items = ["a"]);
+		child.Pass(nameof(Child.Items), new List<string> { "a" });
+		child.Assign(c => c.Items = ["a", "b"]);
+
+		AssertChangedByTheParent(child.Pass(nameof(Child.Items), new List<string> { "a", "b" }), nameof(Child.Items));
+	}
+
 	private static ParameterChangeKind KindOf(RenderEvent render, string name) =>
 		Assert.Single(render.Triggers.Parameters, p => p.Name == name).Kind;
 
@@ -65,6 +139,26 @@ public class ParameterSetByTheComponentTests
 	{
 		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
 		Assert.Equal(new FieldChange(name, previous, current, IsParameter: true), Assert.Single(render.StateChanges));
+	}
+
+	private static void AssertChangedByTheParent(RenderEvent render, string name)
+	{
+		Assert.Equal(RenderVerdict.Necessary, render.Verdict);
+		Assert.Contains(render.Triggers.Parameters, p => p.Name == name && p.Kind == ParameterChangeKind.Changed);
+		Assert.Empty(render.StateChanges);
+	}
+
+	private static void AssertParametersUnchanged(RenderEvent render)
+	{
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.ParametersUnchanged), (render.Verdict, render.Reason));
+		Assert.Empty(render.StateChanges);
+	}
+
+	private static void AssertCannotCompare(RenderEvent render, string name)
+	{
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		Assert.Equal(ParameterChangeKind.CannotCompare, KindOf(render, name));
+		Assert.Empty(render.StateChanges);
 	}
 
 	internal sealed record Range(int Start, int End);
@@ -113,6 +207,15 @@ public class ParameterSetByTheComponentTests
 		[Parameter]
 		public Range? Range { get; set; }
 
+		[Parameter, TrackState(MaxComparisonDepth = 0)]
+		public Range? ByReference { get; set; }
+
+		[Parameter, TrackState(TrackCollectionContents = true)]
+		public List<string>? Items { get; set; }
+
+		[Parameter]
+		public string? Label { get; set; }
+
 		[IgnoreState]
 		public Action? WhenParametersAreSet { get; set; }
 
@@ -122,6 +225,13 @@ public class ParameterSetByTheComponentTests
 		protected override void OnParametersSet() => WhenParametersAreSet?.Invoke();
 
 		protected override bool ShouldRender() => !SkipsRenders;
+	}
+
+	/// <summary>Its parameter can hold a mutable object, so no render of it is ever avoidable.</summary>
+	private sealed class ObjectChild : Child
+	{
+		[Parameter]
+		public object? Anything { get; set; }
 	}
 
 	/// <summary><c>&lt;RangePicker Value="@(new Range(_start, _end))" ValueChanged="OnRange" /></c></summary>

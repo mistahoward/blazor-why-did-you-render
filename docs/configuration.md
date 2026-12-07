@@ -115,7 +115,8 @@ record with the same values isn't a change.
   something that isn't a collection, like a record or a string, it does nothing: the value is compared as if it weren't
   set. Only the items get copied, so a collection that can hold more than those, like a page with a total count, is
   "can't tell" when its items didn't change. Use a collection from `System.Collections` or a namespace under it (any but
-  `BlockingCollection<T>`), and keep the total in a field of the component.
+  `BlockingCollection<T>`), and keep the total in a field of the component. The items have to be immutable too. A record
+  in a list or set doesn't have to be `sealed` for that, but one that's a dictionary's value does.
 - `Description` is a note for whoever reads the code. WhyDidYouRender doesn't show it.
 
 It also works on a computed property with no backing field (it reads the getter), and on a `[Parameter]`.

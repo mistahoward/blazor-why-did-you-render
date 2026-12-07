@@ -46,7 +46,10 @@ internal sealed record CollectionSnapshot(object?[] Items, int Count)
 	/// <summary>Whether the collection can hold more than its items, like a page's total count, which this has no copy of.</summary>
 	public bool HasOtherState { get; init; }
 
-	public bool ShowsEveryChange => !IsTruncated && !HasOtherState;
+	/// <summary>Whether an item can change in place. This holds the item itself, so it would look the same.</summary>
+	public bool HasMutableItems { get; init; }
+
+	public bool ShowsEveryChange => !IsTruncated && !HasOtherState && !HasMutableItems;
 }
 
 /// <summary>
@@ -71,7 +74,7 @@ internal static class ValueComparer
 		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> FieldsToCompare = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> CountReader = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> WrappedCollections = new();
-		public readonly ConditionalWeakTable<Type, StrongBox<bool>> IsImmutable = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<(bool AsDeclared, bool ForCertain)>> IsImmutable = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<bool>> CopyShowsEveryChange = new();
 	}
 
@@ -98,18 +101,41 @@ internal static class ValueComparer
 	}
 
 	/// <summary>
-	/// Whether a value of this type can't change without being replaced, so comparing it by reference sees
-	/// every change. True for simple types, delegates, <see cref="Type"/>, <see cref="Uri"/>,
-	/// <see cref="Version"/>, references to elements and asynchronous ones to JavaScript objects, the
-	/// System.Collections.Immutable collections, and types whose fields are all immutable and (for classes)
-	/// readonly, such as a positional record of simple values. A record or class
-	/// with a settable member, an array or <see cref="object"/> is mutable: it can change in place, and
-	/// nothing short of a deep copy would see it.
+	/// Whether a value of this type can't change without being replaced, as far as the types its members are declared as
+	/// say. One declared as a class that isn't sealed can hold an object that changes in place, so only
+	/// <see cref="CannotChangeInPlace"/> is enough to call a render avoidable. True for simple types, delegates,
+	/// <see cref="Type"/>, <see cref="Uri"/>, <see cref="Version"/>, references to elements and asynchronous ones to
+	/// JavaScript objects, the System.Collections.Immutable collections, and types whose fields are all immutable and (for
+	/// classes) readonly, such as a positional record of simple values. A record or class with a settable member, an array
+	/// or <see cref="object"/> is mutable: it can change in place, and nothing short of a deep copy would see it.
 	/// </summary>
-	public static bool IsImmutable(Type type) => _caches.IsImmutable.GetValue(type, static t => new(ComputeIsImmutable(t, []))).Value;
+	public static bool IsImmutable(Type type) => Immutability(type).AsDeclared;
 
-	private static bool ComputeIsImmutable(Type type, HashSet<Type> visiting)
+	/// <summary>
+	/// Whether an object of exactly this type can't change without being replaced: it's <see cref="IsImmutable"/>, and
+	/// nothing it holds is declared as a class something mutable could derive from. Pass the object's own type. A member's
+	/// declared type only settles it if <see cref="CanBeDerivedFrom"/> is false.
+	/// </summary>
+	public static bool CannotChangeInPlace(Type runtimeType) => Immutability(runtimeType).ForCertain;
+
+	/// <summary>Whether a value declared as this type can be of another class, which can change in place even if this one can't.</summary>
+	public static bool CanBeDerivedFrom(Type declaredType) =>
+		declaredType.IsClass && !declaredType.IsSealed && !IsKnownImmutable(declaredType);
+
+	private static (bool AsDeclared, bool ForCertain) Immutability(Type type) =>
+		_caches
+			.IsImmutable.GetValue(
+				type,
+				static t =>
+					new((ComputeIsImmutable(t, trustsDeclaredTypes: true, []), ComputeIsImmutable(t, trustsDeclaredTypes: false, [])))
+			)
+			.Value;
+
+	private static bool ComputeIsImmutable(Type type, bool trustsDeclaredTypes, HashSet<Type> visiting)
 	{
+		bool IsHeldImmutable(Type declaredType) =>
+			(trustsDeclaredTypes || !CanBeDerivedFrom(declaredType)) && ComputeIsImmutable(declaredType, trustsDeclaredTypes, visiting);
+
 		// Builders and enumerators report their outer type's namespace, and they change in place.
 		var isImmutableCollectionInternals = type.IsNested && type.Namespace == ImmutableCollectionsNamespace;
 		if (isImmutableCollectionInternals)
@@ -117,8 +143,13 @@ internal static class ValueComparer
 
 		if (IsKnownImmutable(type))
 		{
-			// An immutable list can still hold objects that change in place.
-			return !type.IsGenericType || type.GetGenericArguments().All(argument => ComputeIsImmutable(argument, visiting));
+			// An immutable list can still hold objects that change in place. A delegate only takes or returns them.
+			var isDelegate = typeof(Delegate).IsAssignableFrom(type);
+			return !type.IsGenericType
+				|| type.GetGenericArguments()
+					.All(argument =>
+						isDelegate ? ComputeIsImmutable(argument, trustsDeclaredTypes: true, [.. visiting]) : IsHeldImmutable(argument)
+					);
 		}
 
 		var couldHoldAnything =
@@ -134,7 +165,7 @@ internal static class ValueComparer
 		{
 			// A struct is copied when it's captured, so its own fields can be settable; a class's can't.
 			var canBeReassignedInPlace = !type.IsValueType && !field.IsInitOnly;
-			if (canBeReassignedInPlace || !ComputeIsImmutable(field.FieldType, visiting))
+			if (canBeReassignedInPlace || !IsHeldImmutable(field.FieldType))
 				return false;
 		}
 
@@ -179,9 +210,10 @@ internal static class ValueComparer
 	/// Whether a copy of a collection of this type shows every change to it: <see cref="Capture"/> copies it (it's
 	/// materialized, not a lazy sequence) and its elements can't change in place. The copy holds the elements
 	/// themselves, so a mutable element changed in place looks the same, and so does an element type it can't
-	/// know, as in a non-generic collection. The object at hand can be of a type that holds more than its items, and
-	/// then its copy says so (<see cref="CollectionSnapshot.HasOtherState"/>). A type that's no sequence at all isn't
-	/// copied but compared by value, so it only has to be immutable.
+	/// know, as in a non-generic collection. The collection at hand can hold more than its items, and an item can be of a
+	/// mutable class derived from the element type. The copy says so then
+	/// (<see cref="CollectionSnapshot.ShowsEveryChange"/>). A type that's no sequence at all isn't copied but compared by
+	/// value, so it only has to be immutable.
 	/// </summary>
 	public static bool CollectionCopyShowsEveryChange(Type collectionType) =>
 		_caches.CopyShowsEveryChange.GetValue(collectionType, static t => new(ComputeCollectionCopyShowsEveryChange(t))).Value;
@@ -189,9 +221,9 @@ internal static class ValueComparer
 	private static bool ComputeCollectionCopyShowsEveryChange(Type type)
 	{
 		if (!IsSequence(type))
-			return IsImmutable(type);
+			return CannotChangeInPlace(type);
 		if (type.IsArray)
-			return IsImmutable(type.GetElementType()!);
+			return CannotChangeInPlace(type.GetElementType()!);
 
 		var genericInterfaces = type.GetInterfaces().Append(type).Where(t => t.IsGenericType).ToList();
 		bool IsA(Type candidate, Type definition) => candidate.GetGenericTypeDefinition() == definition;
@@ -199,7 +231,7 @@ internal static class ValueComparer
 			typeof(ICollection).IsAssignableFrom(type)
 			|| genericInterfaces.Any(t => IsA(t, typeof(ICollection<>)) || IsA(t, typeof(IReadOnlyCollection<>)));
 		var elementTypes = genericInterfaces.Where(t => IsA(t, typeof(IEnumerable<>))).Select(t => t.GetGenericArguments()[0]).ToList();
-		return isMaterialized && elementTypes.Count > 0 && elementTypes.All(IsImmutable);
+		return isMaterialized && elementTypes.Count > 0 && elementTypes.All(CannotChangeInPlace);
 	}
 
 	/// <summary>Whether <see cref="ComparisonMode.Collection"/> treats a type as a collection, or a lazy sequence. A string is a value.</summary>
@@ -220,6 +252,7 @@ internal static class ValueComparer
 			return value;
 
 		var hasOtherState = HasStateBesidesItsItems(value!);
+		var hasMutableItems = false;
 		var items = new List<object?>();
 		foreach (var item in (IEnumerable)value!)
 		{
@@ -232,9 +265,10 @@ internal static class ValueComparer
 					HasOtherState = hasOtherState,
 				};
 			items.Add(item);
+			hasMutableItems = hasMutableItems || (item is not null && !CannotChangeInPlace(item.GetType()));
 		}
 
-		return new CollectionSnapshot([.. items], items.Count) { HasOtherState = hasOtherState };
+		return new CollectionSnapshot([.. items], items.Count) { HasOtherState = hasOtherState, HasMutableItems = hasMutableItems };
 	}
 
 	/// <summary>

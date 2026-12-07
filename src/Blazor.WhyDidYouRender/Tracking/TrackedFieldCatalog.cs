@@ -68,6 +68,9 @@ internal sealed record TrackedMember(
 		&& TrackedFieldCatalog.IsDotNetObjectReference(ValueType)
 		&& ValueType.GetGenericArguments()[0] == DeclaringType;
 
+	/// <summary>Whether what it holds can be of another class than it's declared as, so only the object itself says if it can change.</summary>
+	public bool CanHoldASubclass { get; } = ValueComparer.CanBeDerivedFrom(ValueType);
+
 	public object? Read(object component) => Field is not null ? Field.GetValue(component) : Property!.GetValue(component);
 }
 
@@ -84,9 +87,15 @@ internal sealed record ParameterMember(
 }
 
 /// <summary>The members one component type tracks under one set of options, in the order they're compared.</summary>
-internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes, string[] unobservedFields, string[] unobservedServices)
+internal sealed class FieldPlan(
+	TrackedMember[] members,
+	ComparisonMode[] modes,
+	string[] unobservedFields,
+	string[] unobservedServices,
+	TrackedMember[] trustedMembers
+)
 {
-	public static FieldPlan Empty { get; } = new([], [], [], []);
+	public static FieldPlan Empty { get; } = new([], [], [], [], []);
 
 	public TrackedMember[] Members { get; } = members;
 
@@ -101,7 +110,11 @@ internal sealed class FieldPlan(TrackedMember[] members, ComparisonMode[] modes,
 	/// <summary>Injected services that could hold what the component shows. They count like <see cref="UnobservedFields"/>.</summary>
 	public string[] UnobservedServices { get; } = unobservedServices;
 
-	public bool HasUnobservedMembers => UnobservedFields.Length > 0 || UnobservedServices.Length > 0;
+	/// <summary>
+	/// Readonly fields and services that aren't compared, because the type they're declared as can't change. A class that
+	/// derives from it can, so the tracker looks at what they hold.
+	/// </summary>
+	public TrackedMember[] TrustedMembers { get; } = trustedMembers;
 
 	public bool IsEmpty => Members.Length == 0;
 }
@@ -188,10 +201,7 @@ internal sealed class TrackedFieldCatalog
 		var candidates = Members.Where(m => m.Ignore is null && !NeverHoldsWhatItShows(m.ValueType)).ToList();
 		var stateMembers = candidates.Where(m => m.Kind == MemberKind.State).ToList();
 		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && CouldHoldWhatItShows(m)).ToList();
-		var services = candidates
-			.Where(m => m.Kind == MemberKind.InjectedService && !ValueComparer.IsImmutable(m.ValueType))
-			.Select(m => m.DisplayName)
-			.ToArray();
+		var services = candidates.Where(m => m.Kind == MemberKind.InjectedService).ToLookup(CanBeTrusted);
 
 		// A component can assign its own parameters, as two-way binding does, so they're compared between renders like state.
 		var watchedParameters = options.TrackParameterChanges
@@ -201,16 +211,22 @@ internal sealed class TrackedFieldCatalog
 
 		// Only an immutable type, or a copy of a collection of them, shows every change; anything else can change in place.
 		var fullyObserved = kept.Where(k => IsFullyObserved(k.Member, k.Mode)).Select(k => k.Member).ToHashSet();
-		var unobserved = stateMembers
-			.Concat(parameters)
-			.Where(m => !fullyObserved.Contains(m) && !IsImmutableAndNeverReassigned(m))
-			.Select(m => m.DisplayName)
-			.ToArray();
+		var others = stateMembers.Concat(parameters).Where(m => !fullyObserved.Contains(m)).ToLookup(IsImmutableAndNeverReassigned);
+		var unobserved = others[false].Select(m => m.DisplayName).ToArray();
+		var unobservedServices = services[false].Select(m => m.DisplayName).ToArray();
+		var trusted = others[true].Concat(services[true]).Where(m => m.CanHoldASubclass).ToArray();
 
-		return kept.Length == 0 && unobserved.Length == 0 && services.Length == 0
+		return kept.Length == 0 && unobserved.Length == 0 && unobservedServices.Length == 0 && trusted.Length == 0
 			? FieldPlan.Empty
-			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved, services);
+			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved, unobservedServices, trusted);
 	}
+
+	/// <summary>
+	/// Whether a service's declared type can't change. The tracker checks the service itself for a class that can, except
+	/// one read through a property (<c>OwningComponentBase</c>'s), which looking would create.
+	/// </summary>
+	private static bool CanBeTrusted(TrackedMember service) =>
+		ValueComparer.CannotChangeInPlace(service.ValueType) && (service.Field is not null || !service.CanHoldASubclass);
 
 	private List<(TrackedMember Member, ComparisonMode Mode)> TrackedState(TrackingOptions options, List<TrackedMember> stateMembers)
 	{
@@ -310,16 +326,17 @@ internal sealed class TrackedFieldCatalog
 
 	/// <summary>
 	/// Whether comparing a member this way sees every change to it. A collection copy holds the elements, not
-	/// copies of them, so it only sees changes when the elements can't change in place.
+	/// copies of them, so it only sees changes when the elements can't change in place. This goes by the declared type;
+	/// the tracker looks at the value as well when it can be of another class.
 	/// </summary>
 	private static bool IsFullyObserved(TrackedMember member, ComparisonMode mode) =>
 		mode == ComparisonMode.Collection
 			? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
-			: ValueComparer.IsImmutable(member.ValueType) || member.IsReferenceToItsOwnType;
+			: ValueComparer.CannotChangeInPlace(member.ValueType) || member.IsReferenceToItsOwnType;
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
 	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>
-		member.IsReadOnly && ValueComparer.IsImmutable(member.ValueType);
+		member.IsReadOnly && ValueComparer.CannotChangeInPlace(member.ValueType);
 
 	private static ComparisonMode ModeFor(TrackStateAttribute track) =>
 		track.MaxComparisonDepth == 0 ? ComparisonMode.Reference

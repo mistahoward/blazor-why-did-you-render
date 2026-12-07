@@ -485,10 +485,18 @@ public sealed class ComponentRenderTracker
 
 		var triggers = TakeTriggers();
 		stateChanges.RemoveAll(change => IsExplainedByTheParent(change, triggers, unseen));
+		var unseenServices = new List<string>();
+		foreach (var member in plan.TrustedMembers)
+		{
+			if (CanChangeInPlace(member.Read(_component), ComparisonMode.Reference))
+				(member.Kind == MemberKind.InjectedService ? unseenServices : unseen).Add(member.DisplayName);
+		}
+
 		var unobservedFields = unseen.Count == 0 ? plan.UnobservedFields : [.. plan.UnobservedFields.Union(unseen)];
+		var unobservedServices = unseenServices.Count == 0 ? plan.UnobservedServices : [.. plan.UnobservedServices, .. unseenServices];
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
-			: Judge(options, plan.HasUnobservedMembers || unseen.Count > 0, triggers, stateChanges);
+			: Judge(options, unobservedFields.Length > 0 || unobservedServices.Length > 0, triggers, stateChanges);
 		var rendersInLastSecond = CountRendersInLastSecond();
 
 		return new PendingRender(
@@ -499,6 +507,7 @@ public sealed class ComponentRenderTracker
 			stateChanges,
 			plan,
 			unobservedFields,
+			unobservedServices,
 			rendersInLastSecond,
 			options.FrequentRenderThreshold > 0 && rendersInLastSecond > options.FrequentRenderThreshold
 		);
@@ -590,8 +599,8 @@ public sealed class ComponentRenderTracker
 	/// <param name="compare">Whether to compare with the previous render's values.</param>
 	/// <param name="unseen">
 	/// Members a change could have gone unseen in this time: ones that couldn't be read now or at the last render, ones
-	/// that couldn't be compared, references that have just been set or are to another component, and collections that
-	/// are too long to copy whole or hold more than their items.
+	/// that couldn't be compared, references that have just been set or are to another component, objects of a mutable
+	/// class derived from the declared one, and collections that are too long to copy whole or hold more than their items.
 	/// </param>
 	private List<FieldChange> CaptureState(FieldPlan plan, bool compare, out List<string> unseen)
 	{
@@ -610,7 +619,8 @@ public sealed class ComponentRenderTracker
 			var isToSomethingElse = member.IsReferenceToItsOwnType && !isMissingAValue && !IsNullOrToThisComponent(captured);
 			var canMissAChange =
 				captured is CollectionSnapshot { ShowsEveryChange: false }
-				|| (compare && previous is CollectionSnapshot { ShowsEveryChange: false });
+				|| (compare && previous is CollectionSnapshot { ShowsEveryChange: false })
+				|| (member.CanHoldASubclass && !isMissingAValue && CanChangeInPlace(captured, mode));
 			if (isMissingAValue || isToSomethingElse || canMissAChange)
 				unseen.Add(member.DisplayName);
 			if (!compare || isMissingAValue || AreEqualOrUnseen(member.DisplayName, previous, captured, mode, unseen))
@@ -627,6 +637,16 @@ public sealed class ComponentRenderTracker
 		(_previousState, _currentState) = (_currentState, _previousState);
 		return changes;
 	}
+
+	/// <summary>Whether a value can change without being replaced, by its own type instead of the one its member is declared as.</summary>
+	private static bool CanChangeInPlace(object? value, ComparisonMode mode) =>
+		value switch
+		{
+			// A copy says it itself.
+			null or CollectionSnapshot => false,
+			_ when mode == ComparisonMode.Collection => !ValueComparer.CollectionCopyShowsEveryChange(value.GetType()),
+			_ => !ValueComparer.CannotChangeInPlace(value.GetType()),
+		};
 
 	/// <summary>Whether a <c>DotNetObjectReference</c> hands out nothing but this component, whose state is tracked already.</summary>
 	private bool IsNullOrToThisComponent(object? reference)
@@ -771,6 +791,7 @@ public sealed class ComponentRenderTracker
 		List<FieldChange> StateChanges,
 		FieldPlan Plan,
 		string[] UnobservedFields,
+		string[] UnobservedServices,
 		int RendersInLastSecond,
 		bool IsFrequent
 	)
@@ -796,7 +817,7 @@ public sealed class ComponentRenderTracker
 			)
 			{
 				IsInteractive = renderer.IsInteractive,
-				UnobservedServices = Plan.UnobservedServices,
+				UnobservedServices = UnobservedServices,
 			};
 		}
 	}

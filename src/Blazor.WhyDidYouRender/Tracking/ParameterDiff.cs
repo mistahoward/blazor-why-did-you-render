@@ -159,7 +159,7 @@ internal static class ParameterDiff
 		if (isSameInstance)
 		{
 			// The parent may have changed it in place before passing it again, unless its type can't change.
-			return ValueComparer.IsImmutable(current.GetType()) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+			return ValueComparer.CannotChangeInPlace(current.GetType()) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
 
 		if (!ValueComparer.AreEqual(previous, current, mode))
@@ -167,7 +167,7 @@ internal static class ParameterDiff
 
 		// Equal says nothing about what it holds: a record or tuple holding a list compares the list by
 		// reference, and an entity may compare only its Id. Only a type that can't change sees every change.
-		if (!ValueComparer.IsImmutable(current.GetType()))
+		if (!ValueComparer.CannotChangeInPlace(current.GetType()))
 			return ParameterChangeKind.CannotCompare;
 
 		return current.GetType().IsValueType || ValueComparer.IsSimpleType(current.GetType())

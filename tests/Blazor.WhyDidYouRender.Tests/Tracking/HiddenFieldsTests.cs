@@ -66,6 +66,14 @@ public class HiddenFieldsTests
 		Assert.Equal(FieldsHiddenEventId, Assert.Single(EntriesOf(provider)).Id.Id);
 	}
 
+	/// <summary>The check itself is asked too, because where there's dynamic code, as here, the property never gets to it.</summary>
+	[Fact]
+	public void Fields_are_visible_in_a_normal_run()
+	{
+		Assert.False(FieldVisibility.IsAChangedObjectCalledImmutable());
+		Assert.False(FieldVisibility.AreFieldsHidden);
+	}
+
 	private void Register(IServiceCollection services)
 	{
 		services.AddFakeLogging();

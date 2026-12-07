@@ -1,13 +1,25 @@
+using System.ComponentModel;
+
 namespace Blazor.WhyDidYouRender.Attributes;
 
 // 3.x properties, kept so 3.x code still compiles. Removed in 5.0.
 public sealed partial class StateTrackingOptionsAttribute
 {
 	/// <summary>Does nothing in 4.0: the app's <c>Verbosity</c> setting decides how much each render shows.</summary>
-	[Obsolete(ObsoleteMessages.AttributePropertyDoesNothing)]
+	[Obsolete(
+		ObsoleteMessages.AttributePropertyDoesNothing,
+		DiagnosticId = ObsoleteMessages.DiagnosticId,
+		UrlFormat = ObsoleteMessages.UrlFormat
+	)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogStateChanges { get; set; } = true;
 
 	/// <summary>Does nothing in 4.0: values are compared one level deep.</summary>
-	[Obsolete(ObsoleteMessages.AttributePropertyDoesNothing)]
+	[Obsolete(
+		ObsoleteMessages.AttributePropertyDoesNothing,
+		DiagnosticId = ObsoleteMessages.DiagnosticId,
+		UrlFormat = ObsoleteMessages.UrlFormat
+	)]
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxComparisonDepth { get; set; } = -1;
 }

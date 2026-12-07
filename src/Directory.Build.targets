@@ -1,0 +1,38 @@
+<Project>
+  <!--
+    The [Obsolete] messages link to the migration guide as of this build's own release tag, so a shipped binary's
+    links keep working after main moves on (5.0 removes the guide). Releases are tagged v<Version> (publish.yml builds
+    v4.0.0-rc.1 as 4.0.0-rc.1). A local -dev build has no tag, so it links to main. Attribute arguments have to be
+    constants, so the ref goes into a generated const, GuideRef.Name, in each project's root namespace.
+  -->
+  <Target Name="WriteGuideRef" BeforeTargets="CoreCompile">
+    <Error
+      Condition="'$(Version)' == ''"
+      Text="Version is empty, so the [Obsolete] messages can't link to a release tag. Set it in src/Directory.Build.props or with -p:Version."
+    />
+    <PropertyGroup>
+      <_GuideRef>v$(Version)</_GuideRef>
+      <_GuideRef Condition="$(Version.EndsWith('-dev'))">main</_GuideRef>
+      <_GuideRefFile>$(IntermediateOutputPath)GuideRef.g.cs</_GuideRefFile>
+      <_GuideRefSource>
+// &lt;auto-generated/&gt;
+namespace $(RootNamespace)%3B
+
+internal static class GuideRef
+{
+	public const string Name = "$(_GuideRef)"%3B
+}
+      </_GuideRefSource>
+    </PropertyGroup>
+    <WriteLinesToFile
+      File="$(_GuideRefFile)"
+      Lines="$(_GuideRefSource)"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true"
+    />
+    <ItemGroup>
+      <Compile Include="$(_GuideRefFile)" />
+      <FileWrites Include="$(_GuideRefFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

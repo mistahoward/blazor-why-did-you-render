@@ -16,7 +16,8 @@ internal interface IRenderTrackingContext
 
 	/// <summary>
 	/// Reports a failure inside tracking. The tracker calls this at most once per component type and kind of
-	/// failure, and has already stopped tracking that instance.
+	/// failure. Depending on the failure it has either stopped tracking that instance or carried on without the
+	/// piece it couldn't get (one unreadable field, a handler's name, a sink that threw).
 	/// </summary>
 	void ReportFailure(TrackingFailure failure, Type componentType, Exception exception);
 }

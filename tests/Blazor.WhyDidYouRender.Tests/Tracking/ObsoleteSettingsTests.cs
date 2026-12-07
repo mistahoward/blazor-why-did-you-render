@@ -1,5 +1,5 @@
 // These tests use the 3.x settings on purpose, to check they keep working as documented until 5.0.
-#pragma warning disable CS0618
+#pragma warning disable WDYR001
 
 using System.Reflection;
 using System.Text;

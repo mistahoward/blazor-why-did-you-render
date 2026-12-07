@@ -9,8 +9,6 @@ namespace Blazor.WhyDidYouRender.E2E;
 /// </summary>
 public sealed class RenderModeTests(E2EAppFixture app) : E2ETest(app)
 {
-	public static TheoryData<string> InteractiveModes => ["server", "wasm", "auto"];
-
 	[Fact]
 	public async Task Static_counter_renders_on_the_server_without_interactivity()
 	{

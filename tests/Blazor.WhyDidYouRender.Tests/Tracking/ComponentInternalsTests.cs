@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Components.Rendering;
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
 /// <summary>
-/// The tracker reaches into three private Blazor fields and re-implements <see cref="IComponent"/>.
+/// The tracker reaches into four private Blazor fields and re-implements <see cref="IComponent"/>.
 /// These tests fail first, on every target framework, if a Blazor release breaks either.
 /// </summary>
 public class ComponentInternalsTests

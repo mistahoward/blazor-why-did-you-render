@@ -5,7 +5,7 @@
 			"label": "build",
 			"command": "dotnet",
 			"type": "process",
-			"args": ["build", "${workspaceFolder}/BlazorRenderTracker.sln", "/property:GenerateFullPaths=true", "/consoleloggerparameters:NoSummary;ForceNoAlign"],
+			"args": ["build", "${workspaceFolder}/Blazor.WhyDidYouRender.sln", "/property:GenerateFullPaths=true", "/consoleloggerparameters:NoSummary;ForceNoAlign"],
 			"problemMatcher": "$msCompile",
 			"group": { "kind": "build", "isDefault": true }
 		},

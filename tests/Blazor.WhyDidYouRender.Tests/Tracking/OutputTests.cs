@@ -782,7 +782,11 @@ public class RenderTrackingSessionTests
 			.AddSingleton<IRenderEventSink>(new RecordingSink("failing") { Throws = true })
 			.AddSingleton<IRenderEventSink>(working)
 			.BuildServiceProvider();
-		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), CollectedLogs.Create().Factory);
+		var holder = new WhyDidYouRenderOptionsHolder(
+			new TestOptionsMonitor(new WhyDidYouRenderConfig()),
+			[],
+			CollectedLogs.Create().Factory
+		);
 		var session = new RenderTrackingSession(holder, services, new BrokenLoggerFactory());
 
 		session.Publish(Renders.Create());
@@ -924,7 +928,7 @@ public class RenderTrackingSessionTests
 		var services = new ServiceCollection();
 		foreach (var sink in sinks)
 			services.AddSingleton<IRenderEventSink>(sink);
-		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), loggerFactory);
+		var holder = new WhyDidYouRenderOptionsHolder(new TestOptionsMonitor(new WhyDidYouRenderConfig()), [], loggerFactory);
 		return new RenderTrackingSession(holder, services.BuildServiceProvider(), loggerFactory);
 	}
 

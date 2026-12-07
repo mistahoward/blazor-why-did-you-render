@@ -62,6 +62,7 @@ public class SettingsLogGuardTests
 
 		using var holder = new WhyDidYouRenderOptionsHolder(
 			new TestOptionsMonitor(new WhyDidYouRenderConfig()),
+			[],
 			loggerFactory,
 			new HostingEnvironment { EnvironmentName = Environments.Production }
 		);
@@ -75,7 +76,7 @@ public class SettingsLogGuardTests
 		var monitor = new TestOptionsMonitor(new WhyDidYouRenderConfig { MaxTrackedFieldsPerComponent = -1 });
 		using var loggerFactory = RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Error);
 
-		using var holder = new WhyDidYouRenderOptionsHolder(monitor, loggerFactory);
+		using var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], loggerFactory);
 		Assert.False(holder.Current.Enabled);
 
 		monitor.Change(new WhyDidYouRenderConfig());
@@ -87,7 +88,7 @@ public class SettingsLogGuardTests
 	{
 		var monitor = new TestOptionsMonitor(new WhyDidYouRenderConfig());
 		using var loggerFactory = RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Warning);
-		using var holder = new WhyDidYouRenderOptionsHolder(monitor, loggerFactory);
+		using var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], loggerFactory);
 
 		var thrown = Record.Exception(() => monitor.Change(new WhyDidYouRenderConfig { EnableStateTracking = false }));
 
@@ -100,7 +101,7 @@ public class SettingsLogGuardTests
 	{
 		var monitor = new TestOptionsMonitor(new WhyDidYouRenderConfig());
 		using var loggerFactory = RenderTrackingSessionTests.LoggerFactoryThrowingFrom(LogLevel.Warning);
-		using var holder = new WhyDidYouRenderOptionsHolder(monitor, loggerFactory);
+		using var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], loggerFactory);
 		var before = holder.Current;
 
 		var thrown = Record.Exception(() => monitor.Change(new WhyDidYouRenderConfig { MaxTrackedFieldsPerComponent = -1 }));

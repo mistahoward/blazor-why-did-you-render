@@ -54,6 +54,9 @@ event in a component that hosts its own tracker.
   draws whatever its parent's state is now.
 - Handlers and `EventCallback`s are unchanged when they call the same method on the same object. A new lambda can't
   be compared - it could capture anything.
+- The same element (`ElementReference`) or `IJSObjectReference` passed again is unchanged. The same
+  `IJSInProcessObjectReference` or `DotNetObjectReference<T>` can't be compared, since the component can read something
+  else through it.
 - An expression, like the `ValueExpression` that `@bind-Value` passes, can't be compared. Razor builds a new one on
   every parent render.
 - Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above. One that can't be
@@ -119,8 +122,9 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance. An error
   boundary's `CurrentException` is one, so a boundary never gets "avoidable".
 - A field the component can read something else through: a component's `@ref` (`@_child.Count`), an
-  `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`, unless it's to the
-  component itself and not `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
+  `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`. That last one
+  doesn't count when it refers to the component itself, `T` is the class that declares the field, and the field isn't
+  `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
 - A collection marked that way whose items are mutable objects, since the copy holds the same objects.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
@@ -173,8 +177,8 @@ avoidable when it wasn't. That covers:
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
 - JavaScript called through a cast while rendering: an injected `IJSRuntime` cast to `IJSInProcessRuntime`, or a field
-  declared `IJSObjectReference` cast to `IJSInProcessObjectReference`. Keep it in a field declared as the in-process
-  type and it counts;
+  or parameter declared `IJSObjectReference` cast to `IJSInProcessObjectReference`. Keep it in a field declared as the
+  in-process type and it counts;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
 - what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or

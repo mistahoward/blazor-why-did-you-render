@@ -22,8 +22,8 @@ look at the console.
   re-renders when its parent does, even though the parameter never changes.
 - **What the tracker can see:** a plain list, a list marked `[TrackState(TrackCollectionContents = true)]`, and a record.
 - **State changed after a render ([#8](https://github.com/mistahoward/blazor-why-did-you-render/issues/8)).**
-- **A timer ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)):** renders from a background
-  thread through `InvokeAsync`.
+- **A timer ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)):** renders a timer
+  asks for through `InvokeAsync`.
 - **Intentional renders ([#2](https://github.com/mistahoward/blazor-why-did-you-render/issues/2)):**
   `StateHasChangedIntentionally()`.
 - **StateHasChanged from another thread ([#6](https://github.com/mistahoward/blazor-why-did-you-render/issues/6)):** the

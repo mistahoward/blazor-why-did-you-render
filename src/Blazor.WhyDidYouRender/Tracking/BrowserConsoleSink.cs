@@ -81,7 +81,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	/// The start of the SHA-256 of whydidyourender.ts. Change the script and <c>BrowserScriptContractTests</c> fails with
 	/// the new value to put here. A constant, so trimming can't break it the way it could reading the assembly's version.
 	/// </summary>
-	public const string ScriptVersion = "60abde4abbe1";
+	public const string ScriptVersion = "da2e394a2061";
 
 	/// <summary>
 	/// Where the Razor SDK serves the script from this package. The version makes the address new whenever the script
@@ -234,18 +234,15 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		);
 	}
 
-	private static BrowserRenderDetails ToDetails(RenderEventView view, string footer)
-	{
-		var changesNotListed = view.ChangesNotListed;
-		return new(
+	private static BrowserRenderDetails ToDetails(RenderEventView view, string footer) =>
+		new(
 			view.Headline,
 			view.Triggers.Count == 0 ? null : new(RenderEventFormatter.TriggersLabel, string.Join(", ", view.Triggers)),
 			[.. view.Changes.Select(c => new BrowserChange(c.Kind, c.Name, c.Previous, c.Current, c.Note))],
-			changesNotListed == 0 ? null : RenderEventFormatter.FormatMoreChanges(changesNotListed),
+			RenderEventFormatter.FormatMoreChanges(view),
 			view.Tip is { } tip ? new(RenderEventFormatter.TipLabel, tip) : null,
 			footer
 		);
-	}
 
 	private async Task DrainAsync()
 	{

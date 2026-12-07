@@ -112,7 +112,18 @@ internal static class RenderEventFormatter
 		return parts.Count == 0 ? null : $"({string.Join(", ", parts)})";
 	}
 
-	public static string FormatMoreChanges(int count) => $"…and {count} more";
+	/// <summary>What the browser console shows under the table, or instead of it when the limit is 0. Null when every change is listed.</summary>
+	public static string? FormatMoreChanges(RenderEventView view) =>
+		view.ChangesNotListed switch
+		{
+			0 => null,
+			var count when view.Changes.Count == 0 => FormatNoneListed(count),
+			var count => $"…and {count} more",
+		};
+
+	/// <summary>Doesn't call them changes: an unchanged parameter and one that can't be compared have a row too.</summary>
+	private static string FormatNoneListed(int count) =>
+		count == 1 ? "1 parameter or field not listed" : $"{count} parameters or fields not listed";
 
 	public static string FormatSession(string sessionId, string? rendererName) =>
 		string.IsNullOrEmpty(rendererName) ? $"session {sessionId}" : $"session {sessionId} · {rendererName}";
@@ -373,12 +384,18 @@ internal static class RenderEventFormatter
 		if (view.Frequency is not null)
 			parts.Add($" {view.Frequency}");
 
-		var showsChanges = verbosity == TrackingVerbosity.Verbose && view.Changes.Count > 0;
-		if (showsChanges)
+		if (verbosity != TrackingVerbosity.Verbose)
+			return string.Concat(parts);
+
+		if (view.Changes.Count > 0)
 		{
 			var listed = view.Changes.Select(c => $"{c.Name}: {c.Previous} → {c.Current}{(c.Note is null ? "" : $" ({c.Note})")}");
 			var more = view.ChangesNotListed > 0 ? $" and {view.ChangesNotListed} more" : "";
 			parts.Add($"; {string.Join(", ", listed)}{more}");
+		}
+		else if (view.ChangesNotListed > 0)
+		{
+			parts.Add($"; {FormatNoneListed(view.ChangesNotListed)}");
 		}
 
 		return string.Concat(parts);

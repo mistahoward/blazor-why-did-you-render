@@ -6,9 +6,13 @@
 <h1>WhyDidYouRender samples</h1>
 
 <p>
-	Every page here inherits <code>TrackedComponentBase</code>, so each of its renders is reported: in the browser
-	console as a collapsed group, and through <code>ILogger</code>. Each report says whether the render was needed, why,
-	and what asked for it.
+	Every page here inherits <code>TrackedComponentBase</code>, so each of its renders is reported, with whether it was
+	needed, why, and what asked for it. Look for a collapsed group per render in the browser console.
+</p>
+<p>
+	On Interactive Server and in MAUI Hybrid, each render is logged through <code>ILogger</code> too. In WebAssembly
+	<code>ILogger</code> writes to the same browser console, so you only get the group. When you load a
+	page of the Blazor Web App sample, the server renders it once first, and that render is only in the server's log.
 </p>
 
 <h2>How to read a report</h2>

@@ -526,8 +526,21 @@ public sealed class ComponentRenderTracker
 	private static bool IsExplainedByTheParent(FieldChange change, RenderTriggers triggers) =>
 		change.IsParameter
 		&& triggers.Parameters.Any(p =>
-			p.Kind != ParameterChangeKind.Unchanged && string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase)
+			string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase) && IsExplainedBy(p.Kind, change)
 		);
+
+	/// <summary>
+	/// A new instance equal to the one it replaced explains a new reference, never a new value. If the value differs
+	/// from the last render's, the component assigned it, before the parent passed its own or after (in
+	/// <c>OnParametersSet</c>, say).
+	/// </summary>
+	private static bool IsExplainedBy(ParameterChangeKind kind, FieldChange change) =>
+		kind switch
+		{
+			ParameterChangeKind.Unchanged => false,
+			ParameterChangeKind.EqualValue => ValueComparer.AreEqual(change.Previous, change.Current, ComparisonMode.Value),
+			_ => true,
+		};
 
 	private FieldPlan PlanFor(TrackingOptions options)
 	{

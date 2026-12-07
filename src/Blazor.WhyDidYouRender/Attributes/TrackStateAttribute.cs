@@ -2,7 +2,7 @@ namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
 /// Always compares this field or property between renders, ahead of <c>MaxTrackedFieldsPerComponent</c> and even with
-/// <c>AutoTrackSimpleTypes</c> off. It's compared by value, with the type's own <c>Equals</c>, so a new record with the
+/// <c>AutoTrackFields</c> off. It's compared by value, with the type's own <c>Equals</c>, so a new record with the
 /// same values isn't a change.
 /// </summary>
 /// <remarks>

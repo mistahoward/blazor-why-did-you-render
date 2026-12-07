@@ -16,6 +16,8 @@ Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.LogExclusion.get 
 Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.LogExclusion.set -> void
 Blazor.WhyDidYouRender.Attributes.IgnoreStateTrackingAttribute.Reason.get -> string?
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackFields.get -> bool
+Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackFields.set -> void
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackSimpleTypes.get -> bool
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.AutoTrackSimpleTypes.set -> void
 Blazor.WhyDidYouRender.Attributes.StateTrackingOptionsAttribute.Description.get -> string?
@@ -74,10 +76,14 @@ Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AllowBrowserConsoleOu
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AllowBrowserConsoleOutsideDevelopment.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoDetectEnvironment.get -> bool
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoDetectEnvironment.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackFields.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackFields.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackSimpleTypes.get -> bool
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.AutoTrackSimpleTypes.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ComponentWhitelist.get -> System.Collections.Generic.HashSet<string!>?
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.ComponentWhitelist.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.DetectAvoidableRenders.get -> bool
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.DetectAvoidableRenders.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.DetectUnnecessaryRerenders.get -> bool
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.DetectUnnecessaryRerenders.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.EnableCollectionContentTracking.get -> bool
@@ -135,6 +141,8 @@ Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogOnlyWhenParameters
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogOnlyWhenParametersChange.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogStateChanges.get -> bool
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.LogStateChanges.set -> void
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxChangesListed.get -> int
+Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxChangesListed.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxConcurrentSessions.get -> int
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxConcurrentSessions.set -> void
 Blazor.WhyDidYouRender.Configuration.WhyDidYouRenderConfig.MaxErrorHistorySize.get -> int

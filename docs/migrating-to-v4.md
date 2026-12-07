@@ -232,6 +232,21 @@ to before or after the call. It also adds its source and meter to the tracing an
 For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumentation()` adds WhyDidYouRender to a
 `TracerProviderBuilder` or a `MeterProviderBuilder`.
 
+## Namespaces that are gone
+
+Nothing public is left in these 3.x namespaces, so a `using` line for one stops the build with `CS0234`, even in a file
+that uses nothing from it. Delete those lines, and the `@using` ones in `.razor` files. Check `_Imports.razor` too.
+
+- `Blazor.WhyDidYouRender.Abstractions`
+- `Blazor.WhyDidYouRender.Core.StateTracking`
+- `Blazor.WhyDidYouRender.Helpers`
+- `Blazor.WhyDidYouRender.Records`
+- `Blazor.WhyDidYouRender.Records.StateTracking`
+- `Blazor.WhyDidYouRender.Services`
+
+`Blazor.WhyDidYouRender.Core` and `Blazor.WhyDidYouRender.Logging` still compile, but only because each holds one
+obsolete type. They're gone in 5.0, so delete those lines as well.
+
 ## Removed types
 
 These public types were internal plumbing, so 4.0 removes them without an obsolete step first.

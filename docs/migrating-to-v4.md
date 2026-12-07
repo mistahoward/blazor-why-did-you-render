@@ -149,6 +149,40 @@ immutable records, collection tracking, and `[IgnoreState]` on whatever doesn't 
 The meter and activity source are still called `Blazor.WhyDidYouRender`, so your OpenTelemetry registration doesn't
 change. The log line wording and the browser console layout are new too, and [output.md](output.md) shows both.
 
+### Telemetry tags and log fields
+
+No 3.x metric, tag or log field keeps its name, so a dashboard or alert that isn't updated finds nothing, and
+doesn't say so. On metrics, the 3.x tags had no prefix (`component`). On spans and in log scopes they had one
+(`wdyrl.component`). In 4.0 the log fields are on the entry itself: `Component`, `RenderNumber`, `Verdict`, `Details`
+and `SessionId`.
+
+| 3.x | Was on | 4.0 metrics and spans | 4.0 log entries |
+| --- | --- | --- | --- |
+| `component` | metrics, spans, logs | `whydidyourender.component`, now with generic arguments | `Component` |
+| `method` | metrics, spans, logs | `whydidyourender.trigger`: what asked for the render, not which method ran | in `Details` |
+| `unnecessary` | metrics, spans, logs | `whydidyourender.verdict` = `avoidable` | `Verdict` = `avoidable` |
+| `frequent` | metrics, spans, logs | none: use the rate of `blazor.whydidyourender.renders` | in `Details` |
+| `reason` | metrics, spans, logs | none | in `Details` |
+| `batched` | metrics, spans | none | in `Details`: `3 StateHasChanged → 1 render` |
+| `statehaschanged.call.count` | spans | none | in `Details` |
+| `first_render` | spans | `whydidyourender.verdict` = `first_render` | `Verdict` = `first render` |
+| `duration.ms` | spans, logs | `blazor.whydidyourender.render.duration`, and the span's own duration | in `Details` |
+| `component.type` | spans | none: the namespace isn't recorded | none |
+| `state.change.count` | spans | none | none: `Verbose` lists the changes in `Details` |
+| `correlationId` | spans, logs | `whydidyourender.session`, on spans. It isn't the id you set with `SetCorrelationId`. | `SessionId` |
+| `event` | spans, logs | none: the span is still called `WhyDidYouRender.Render` | event id 2000 |
+| `timestamp` | logs | none | the entry's own time |
+
+`Details` is text to read, not to filter on, and it's empty at `Minimal` verbosity. [output.md](output.md#opentelemetry)
+lists every value the 4.0 tags can have.
+
+In a dashboard or alert:
+
+- **Metrics:** change the names and the tags. For unnecessary renders, count `blazor.whydidyourender.renders` where
+  `whydidyourender.verdict` is `avoidable`. Render time is in seconds.
+- **Logs:** change the category, and filter on `Verdict` instead of `wdyrl.unnecessary`.
+- **Traces:** set `OpenTelemetrySpans` first, or there are no spans at all.
+
 ## Settings that do nothing
 
 These 3.x settings still load from code and configuration files, but 4.0 doesn't read them. If any of them is set to

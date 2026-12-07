@@ -1,0 +1,1 @@
+-   **The [migration guide](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/migrating-to-v4.md#telemetry-tags-and-log-fields) says what replaces each 3.x telemetry tag and log field,** and which have no replacement. Dashboards and alerts built on the 3.x names find nothing until you change them.

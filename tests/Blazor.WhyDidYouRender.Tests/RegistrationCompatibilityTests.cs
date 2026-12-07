@@ -7,8 +7,8 @@ using Microsoft.Extensions.Options;
 namespace Blazor.WhyDidYouRender.Tests;
 
 /// <summary>
-/// The ways a 3.x app could call <c>AddWhyDidYouRender</c> still compile without a warning, and do what they did. 3.x
-/// took <c>(IConfiguration? configuration = null)</c> or <c>(Action&lt;WhyDidYouRenderConfig&gt; configureOptions)</c>.
+/// The two parts of 3.x's <c>AddWhyDidYouRender</c> signatures that are easy to break: <c>configuration</c> can be null,
+/// which means the default settings, and the callback is named <c>configureOptions</c>.
 /// </summary>
 public class RegistrationCompatibilityTests
 {
@@ -59,7 +59,6 @@ public class RegistrationCompatibilityTests
 			{
 				public static IServiceCollection Register(
 					IServiceCollection services,
-					IConfiguration configuration,
 					IConfiguration? maybeConfiguration,
 					Action<WhyDidYouRenderConfig> configure
 				) => {{call}};

@@ -1,0 +1,46 @@
+@page "/frequent-renders"
+@inherits TrackedComponentBase
+@implements IDisposable
+
+<PageTitle>Frequent renders</PageTitle>
+
+<h1>Frequent renders</h1>
+
+<p>Stopwatch: <strong>@(_tenths / 10).@(_tenths % 10)</strong> s</p>
+<button @onclick="StartOrStop">@(_isRunning ? "Stop" : "Start")</button>
+
+<div class="explain">
+	<p>
+		The stopwatch renders about ten times a second. Every tick is <em>necessary</em>, <em>_tenths changed</em>, but
+		more than 5 renders in a second get flagged. After the first few, the report also says something like
+		<em>frequent: 6 renders in the last second</em>, and it's a warning.
+	</p>
+	<p>
+		Ask whether anyone needs to see that many updates. Showing whole seconds and ticking once a second isn't flagged.
+		If they do, raise the <code>FrequentRerenderThreshold</code> setting, which is where the 5 comes from.
+	</p>
+</div>
+
+@code {
+	private int _tenths;
+	private bool _isRunning;
+
+	// The page doesn't show the timer, so the tracker leaves it out.
+	[IgnoreState]
+	private Timer? _timer;
+
+	private void StartOrStop()
+	{
+		_isRunning = !_isRunning;
+		_timer?.Dispose();
+		_timer = _isRunning ? new Timer(_ => _ = InvokeAsync(Tick), null, 100, 100) : null;
+	}
+
+	private void Tick()
+	{
+		_tenths++;
+		StateHasChanged();
+	}
+
+	public void Dispose() => _timer?.Dispose();
+}

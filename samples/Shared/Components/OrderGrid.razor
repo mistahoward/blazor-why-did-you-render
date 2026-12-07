@@ -1,0 +1,33 @@
+@using Blazor.WhyDidYouRender.Tracking
+@inherits LibraryComponentBase
+
+<div class="@Class">
+	<h3>OrderGrid</h3>
+	<p>Page @_page of 2</p>
+	<button @onclick="NextPage">Next page</button>
+	<button @onclick="Refresh">Refresh</button>
+</div>
+
+@code {
+	private readonly ComponentRenderTracker _tracker;
+	private int _page = 1;
+
+	[Inject]
+	private IServiceProvider Services { get; set; } = default!;
+
+	public OrderGrid() => _tracker = ComponentRenderTracker.Attach(this);
+
+	public override Task SetParametersAsync(ParameterView parameters)
+	{
+		_tracker.OnSetParameters(parameters, Services);
+		return base.SetParametersAsync(parameters);
+	}
+
+	private void NextPage() => _page = Math.Min(_page + 1, 2);
+
+	private void Refresh()
+	{
+		_tracker.BeforeStateHasChanged();
+		StateHasChanged();
+	}
+}

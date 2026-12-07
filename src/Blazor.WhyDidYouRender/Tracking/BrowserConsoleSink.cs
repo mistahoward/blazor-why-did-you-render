@@ -82,7 +82,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	internal BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory, int capacity, int maxBatch, TimeSpan callTimeout)
 	{
 		_services = services;
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		_maxBatch = maxBatch;
 		_callTimeout = callTimeout;
 		_queue = Channel.CreateBounded<object>(
@@ -97,6 +97,9 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	}
 
 	public string Name => "browser console";
+
+	/// <summary>The loop that drains the queue, so tests can wait for it to end. Nothing else waits on it.</summary>
+	internal Task Loop { get; private set; } = Task.CompletedTask;
 
 	public bool IsEnabled(TrackingOptions options) => options.WritesToBrowserConsole && Volatile.Read(ref _isOff) == 0;
 
@@ -126,7 +129,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		_queue.Writer.TryWrite(entry);
 
 		if (Interlocked.Exchange(ref _isLoopStarted, 1) == 0)
-			_ = DrainAsync();
+			Loop = DrainAsync();
 	}
 
 	public async ValueTask DisposeAsync()
@@ -210,7 +213,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		}
 	}
 
-	/// <returns>False once browser output has turned itself off for good.</returns>
+	/// <returns>False once the session has ended, or browser output has turned itself off for good.</returns>
 	private async Task<bool> SendAsync(List<object> batch)
 	{
 		var droppedBefore = Interlocked.Exchange(ref _dropped, 0);
@@ -219,7 +222,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
 			timeout.CancelAfter(_callTimeout);
 
-			var module = _module ??= await ImportAsync(timeout.Token);
+			var module = Volatile.Read(ref _module) ?? await ImportAsync(timeout.Token);
 			if (module is null)
 				return false;
 
@@ -231,7 +234,12 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			Interlocked.Exchange(ref _isPaused, 0);
 			return true;
 		}
-		catch (Exception exception) when (IsBrowserUnreachable(exception))
+		catch (Exception) when (_stop.IsCancellationRequested)
+		{
+			// The session ended mid-call (a closed tab, a paused circuit), so however the call failed, nothing is wrong.
+			return false;
+		}
+		catch (Exception exception) when (exception is JSDisconnectedException or OperationCanceledException)
 		{
 			Interlocked.Add(ref _dropped, droppedBefore + batch.Count);
 			if (Interlocked.Exchange(ref _isPaused, 1) == 0)
@@ -248,7 +256,19 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 	private async Task<IJSObjectReference?> ImportAsync(CancellationToken cancellationToken)
 	{
-		var jsRuntime = _services.GetService<IJSRuntime>();
+		IJSRuntime? jsRuntime;
+		try
+		{
+			jsRuntime = _services.GetService<IJSRuntime>();
+		}
+		catch (ObjectDisposedException) when (!_stop.IsCancellationRequested)
+		{
+			// The scope is ending: it stops handing out services before it disposes the ones it made, this sink included.
+			TurnOff();
+			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "its scope has ended");
+			return null;
+		}
+
 		if (jsRuntime is null)
 		{
 			TurnOff();
@@ -258,7 +278,8 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 
 		try
 		{
-			return await jsRuntime.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
+			var module = await jsRuntime.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
+			return await KeepUnlessStoppedAsync(module);
 		}
 		catch (InvalidOperationException) when (!_stop.IsCancellationRequested)
 		{
@@ -267,7 +288,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			LogMessages.BrowserConsoleUnavailable(_logger, _sessionId, "this scope renders statically");
 			return null;
 		}
-		catch (JSException exception)
+		catch (JSException exception) when (!_stop.IsCancellationRequested)
 		{
 			TurnOff();
 			LogMessages.BrowserScriptFailed(_logger, ModulePath, _sessionId, exception);
@@ -275,8 +296,20 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		}
 	}
 
-	private bool IsBrowserUnreachable(Exception exception) =>
-		exception is JSDisconnectedException || (exception is OperationCanceledException && !_stop.IsCancellationRequested);
+	/// <summary>
+	/// Keeps the module for later batches, unless the session ended while it was loading. Disposing cancels
+	/// <see cref="_stop"/> and then takes the module; this stores the module and then checks <see cref="_stop"/>. So
+	/// whichever runs last sees the other, and <see cref="ReleaseModuleAsync"/> hands the module to only one of them.
+	/// </summary>
+	private async Task<IJSObjectReference?> KeepUnlessStoppedAsync(IJSObjectReference module)
+	{
+		Interlocked.Exchange(ref _module, module);
+		if (!_stop.IsCancellationRequested)
+			return module;
+
+		await ReleaseModuleAsync();
+		return null;
+	}
 
 	private void TurnOff()
 	{

@@ -93,9 +93,9 @@ internal sealed record TrackingOptions
 		{
 			Enabled = config.Enabled,
 			TrackParameterChanges = config.TrackParameterChanges,
-			DetectAvoidableRenders = config.DetectUnnecessaryRerenders,
+			DetectAvoidableRenders = config.DetectAvoidableRenders,
 			EnableStateTracking = config.EnableStateTracking,
-			AutoTrackFields = config.AutoTrackSimpleTypes,
+			AutoTrackFields = config.AutoTrackFields,
 			TrackInheritedFields = config.TrackInheritedFields,
 			MaxTrackedFieldsPerComponent = config.MaxTrackedFieldsPerComponent,
 			TrackRenderDuration = config.TrackPerformance,
@@ -112,7 +112,7 @@ internal sealed record TrackingOptions
 				namePatternsMatchFullNames: true
 			),
 			Verbosity = config.Verbosity,
-			MaxChangesListed = config.MaxParameterChangesToLog,
+			MaxChangesListed = config.MaxChangesListed,
 			WritesToLogger =
 				(config.Output.HasFlag(TrackingOutput.Console) || config.AsksForLoggerTheOldWay) && !isLoggerDuplicateOfBrowserConsole,
 			WritesToBrowserConsole = writesToBrowserConsole,

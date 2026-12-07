@@ -43,7 +43,7 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. Takes a few seconds. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
-| `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs the library, creates a new Blazor Web App and sets it up with the README's own code, so the README's setup is known to build. Needs nuget.org. About 30 seconds. |
+| `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs both libraries, then builds and runs six new apps set up with the docs' own code, two each on .NET 8, 9 and 10. Needs nuget.org and the .NET 8 and 9 ASP.NET Core runtimes. One to two minutes. |
 | `dotnet tool restore && dotnet csharpier format .` | Formats the code. CI runs `dotnet csharpier check .` |
 | `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
 

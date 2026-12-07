@@ -205,7 +205,7 @@ internal sealed class TrackedFieldCatalog
 			return [];
 
 		// [StateTrackingOptions] values win when the attribute is present: a bool attribute property can't say "not set".
-		var autoTrackFields = StateOptions?.AutoTrackSimpleTypes ?? options.AutoTrackFields;
+		var autoTrackFields = StateOptions?.AutoTrackFields ?? options.AutoTrackFields;
 		var trackInheritedFields = StateOptions?.TrackInheritedFields ?? options.TrackInheritedFields;
 		var maxFields = StateOptions is { MaxFields: >= 0 } ? StateOptions.MaxFields : options.MaxTrackedFieldsPerComponent;
 

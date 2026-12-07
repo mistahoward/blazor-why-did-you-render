@@ -39,10 +39,10 @@ internal sealed record BrowserWarning(string Title, string Advice, string Footer
 internal sealed record BrowserEntry(BrowserRenderMessage? Render, BrowserWarning? Warning);
 
 /// <summary>
-/// What one <c>logBatch</c> call sends: the renders and warnings in the order they happened, and a note if any were
-/// dropped since the last batch got through.
+/// What one <c>logBatch</c> call sends: the renders and warnings in the order they happened, a note if any were dropped
+/// since the last batch got through, and the note the script shows for one it can't draw.
 /// </summary>
-internal sealed record BrowserBatch(BrowserEntry[] Entries, string? DroppedNote);
+internal sealed record BrowserBatch(BrowserEntry[] Entries, string? DroppedNote, string FailureNote);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(BrowserBatch))]
@@ -68,8 +68,17 @@ internal sealed partial class BrowserConsoleJsonContext : JsonSerializerContext;
 /// </remarks>
 internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, IDisposable
 {
-	/// <summary>Where the Razor SDK serves the script from this package.</summary>
-	public const string ModulePath = "./_content/Blazor.WhyDidYouRender/whydidyourender.js";
+	/// <summary>
+	/// The start of the SHA-256 of whydidyourender.ts. Change the script and <c>BrowserScriptContractTests</c> fails with
+	/// the new value to put here. A constant, so trimming can't break it the way it could reading the assembly's version.
+	/// </summary>
+	public const string ScriptVersion = "566957d4595a";
+
+	/// <summary>
+	/// Where the Razor SDK serves the script from this package. The version makes the address new whenever the script
+	/// changes, so a browser never runs one it cached before an upgrade, which wouldn't understand what this sends.
+	/// </summary>
+	public const string ModulePath = $"./_content/Blazor.WhyDidYouRender/whydidyourender.js?v={ScriptVersion}";
 
 	private readonly IServiceProvider _services;
 	private readonly ILogger _logger;
@@ -235,7 +244,11 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 				return false;
 
 			var json = JsonSerializer.Serialize(
-				new BrowserBatch([.. batch], droppedBefore == 0 ? null : RenderEventFormatter.FormatDropped(droppedBefore)),
+				new BrowserBatch(
+					[.. batch],
+					droppedBefore == 0 ? null : RenderEventFormatter.FormatDropped(droppedBefore),
+					RenderEventFormatter.FailureNote
+				),
 				BrowserConsoleJsonContext.Default.BrowserBatch
 			);
 			await module.InvokeVoidAsync("logBatch", timeout.Token, json);

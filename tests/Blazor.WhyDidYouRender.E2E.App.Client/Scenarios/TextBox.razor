@@ -1,0 +1,18 @@
+@* Sets its own Value before telling the parent, so the parent passes the same value back. *@
+@inherits TrackedComponentBase
+
+<input data-testid="text" value="@Value" @oninput="OnInput" />
+
+@code {
+	[Parameter]
+	public string Value { get; set; } = "";
+
+	[Parameter]
+	public EventCallback<string> ValueChanged { get; set; }
+
+	private Task OnInput(ChangeEventArgs args)
+	{
+		Value = args.Value?.ToString() ?? "";
+		return ValueChanged.InvokeAsync(Value);
+	}
+}

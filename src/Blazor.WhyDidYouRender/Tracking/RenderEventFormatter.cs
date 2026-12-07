@@ -46,6 +46,9 @@ internal static class RenderEventFormatter
 	/// <summary>In the browser console, what comes before a tip.</summary>
 	public const string TipLabel = "Tip:";
 
+	/// <summary>In the browser console, what comes before the error when the script couldn't draw something.</summary>
+	public const string FailureNote = "A render or warning couldn't be shown in full:";
+
 	private const int MaxValueLength = 80;
 
 	public static RenderEventView Format(RenderEvent render, TrackingOptions options)

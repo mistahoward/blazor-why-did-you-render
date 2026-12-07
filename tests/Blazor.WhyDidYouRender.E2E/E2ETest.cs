@@ -83,12 +83,12 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	/// Opens a scenario page, waits until Blazor has made it interactive (or rendered it statically),
 	/// and checks the renderer that drew it is the one the mode asked for.
 	/// </summary>
-	protected async Task<ILocator> OpenScenarioAsync(string mode, string scenario)
+	protected async Task<ILocator> OpenScenarioAsync(string mode, string scenario, string query = "")
 	{
 		var isAutoCached = mode == "auto-cached";
 		if (isAutoCached)
 			await CacheWebAssemblyAsync();
-		await Page.GotoAsync($"/e2e/{(isAutoCached ? "auto" : mode)}/{scenario}");
+		await Page.GotoAsync($"/e2e/{(isAutoCached ? "auto" : mode)}/{scenario}{query}");
 		var isStatic = mode == "static";
 		var frame = Page.Locator($"[data-scenario='{scenario}'][data-interactive='{(isStatic ? "false" : "true")}']");
 		await Assertions.Expect(frame).ToBeVisibleAsync();
@@ -185,7 +185,7 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 				shown = await ShowAsync(messages);
 				var start = shown.FindIndex(m => IsGroup(m, title));
 				var end = start < 0 ? -1 : shown.FindIndex(start, m => m.Type == "endGroup");
-				group = end >= 0 ? new(shown[start].Text, shown[(start + 1)..end]) : null;
+				group = end >= 0 ? new(shown[start], shown[(start + 1)..end]) : null;
 				return group is not null;
 			},
 			() =>

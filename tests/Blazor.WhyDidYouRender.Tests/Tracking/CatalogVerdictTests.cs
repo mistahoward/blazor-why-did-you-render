@@ -1,0 +1,198 @@
+using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Blazor.WhyDidYouRender.Tests.Tracking;
+
+/// <summary>What the tracker decides to compare, seen through the verdicts of real components.</summary>
+public class CatalogVerdictTests
+{
+	[Fact]
+	public void A_layout_whose_page_changed_is_never_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedLayout>(p => p.Add(l => l.Body, "Orders"));
+
+		cut.Render(p => p.Add(l => l.Body, "Customers"));
+
+		Assert.Contains("Customers", cut.Markup);
+		var render = tracking.LastFor<HostedLayout>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		Assert.Equal("Body", Assert.Single(render.Triggers.Parameters).Name);
+	}
+
+	[Fact]
+	public void An_error_boundary_that_changes_its_exception_in_place_is_never_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedBoundary>(p => p.AddChildContent<Thrower>());
+
+		cut.InvokeAsync(() => cut.Instance.AddNote("seen by support"));
+
+		Assert.Contains("seen by support", cut.Markup);
+		var render = tracking.LastFor<HostedBoundary>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["CurrentException"], render.UnobservedFields);
+
+		// Catching it was a change the tracker does see.
+		var caught = tracking.EventsFor<HostedBoundary>()[^2];
+		Assert.Equal(RenderVerdict.Necessary, caught.Verdict);
+		Assert.Equal("CurrentException", Assert.Single(caught.StateChanges).Name);
+	}
+
+	[Fact]
+	public void A_component_that_changes_the_service_it_owns_is_never_called_avoidable()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Services.AddScoped<Cart>();
+		var cut = bunit.Render<HostedCartOwner>();
+
+		cut.InvokeAsync(() => cut.Instance.AddToCart());
+
+		Assert.Equal("1", cut.Markup);
+		var render = tracking.LastFor<HostedCartOwner>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["Service"], render.UnobservedServices);
+		Assert.Empty(render.UnobservedFields);
+	}
+
+	[Fact]
+	public void A_parameter_the_component_reads_itself_cannot_be_compared()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<ParentOfReader>();
+
+		cut.Render();
+
+		var render = tracking.LastFor<ParameterReader>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared), (render.Verdict, render.Reason));
+		var parameter = Assert.Single(render.Triggers.Parameters);
+		Assert.Equal(("Words", false, ParameterChangeKind.CannotCompare), (parameter.Name, parameter.IsCascading, parameter.Kind));
+	}
+
+	private sealed class HostedLayout : LayoutComponentBase
+	{
+		private readonly ComponentRenderTracker _tracker;
+
+		public HostedLayout() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Inject, IgnoreState]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Body);
+	}
+
+	private sealed class Thrower : ComponentBase
+	{
+		protected override void OnInitialized() => throw new InvalidOperationException("no orders");
+	}
+
+	private sealed class HostedBoundary : ErrorBoundaryBase
+	{
+		private readonly ComponentRenderTracker _tracker;
+
+		public HostedBoundary() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Inject, IgnoreState]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public void AddNote(string note)
+		{
+			CurrentException!.Data["note"] = note;
+			_tracker.BeforeStateHasChanged();
+			StateHasChanged();
+		}
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
+
+		protected override Task OnErrorAsync(Exception exception) => Task.CompletedTask;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			if (CurrentException is null)
+				builder.AddContent(0, ChildContent);
+			else
+				builder.AddContent(1, $"{CurrentException.Message} {CurrentException.Data["note"]}");
+		}
+	}
+
+	private sealed class Cart
+	{
+		public int Count { get; set; }
+	}
+
+	private sealed class HostedCartOwner : OwningComponentBase<Cart>
+	{
+		private readonly ComponentRenderTracker _tracker;
+
+		public HostedCartOwner() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Inject, IgnoreState]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public void AddToCart()
+		{
+			Service.Count++;
+			_tracker.BeforeStateHasChanged();
+			StateHasChanged();
+		}
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Service.Count);
+	}
+
+	private sealed class ParentOfReader : ComponentBase
+	{
+		private readonly string[] _words = ["hello", "there"];
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<ParameterReader>(0);
+			builder.AddComponentParameter(1, "Words", _words);
+			builder.CloseComponent();
+		}
+	}
+
+	/// <summary>Has no [Parameter] property: it takes its words out of the ParameterView.</summary>
+	private sealed class ParameterReader : ComponentBase
+	{
+		private readonly ComponentRenderTracker _tracker;
+		private string? _text;
+
+		public ParameterReader() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Inject, IgnoreState]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			_text = string.Join(" ", parameters.GetValueOrDefault<string[]>("Words") ?? []);
+			return base.SetParametersAsync(ParameterView.Empty);
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _text);
+	}
+}

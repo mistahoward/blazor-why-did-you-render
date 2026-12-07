@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
@@ -29,6 +31,19 @@ public class BrowserScriptContractTests
 			onlyInDotnet.Count + onlyInTheScript.Count == 0,
 			$"Only in .NET: {string.Join("; ", onlyInDotnet)}. Only in the script: {string.Join("; ", onlyInTheScript)}."
 		);
+	}
+
+	[Fact]
+	public void The_scripts_address_changes_whenever_the_script_does()
+	{
+		var withoutCarriageReturns = _script.Replace("\r", "");
+		var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(withoutCarriageReturns)))[..12].ToLowerInvariant();
+
+		Assert.True(
+			BrowserConsoleSink.ScriptVersion == hash,
+			$"whydidyourender.ts changed, so set BrowserConsoleSink.ScriptVersion to \"{hash}\"."
+		);
+		Assert.EndsWith($"/whydidyourender.js?v={hash}", BrowserConsoleSink.ModulePath);
 	}
 
 	/// <summary>Each property as <c>Interface.name: type</c> and each enum as <c>Enum = "A" | "B"</c>, so a failure shows which line to change.</summary>

@@ -255,7 +255,7 @@ jobs:
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
-      PUBLISH_TEST_FRAMEWORKS: ${{ github.event_name == 'schedule' && 'net8.0 net9.0 net10.0' || 'net10.0' }}
+      PUBLISH_TEST_FRAMEWORKS: net8.0 net9.0 net10.0
     steps:
       - uses: actions/checkout@v7
         with:

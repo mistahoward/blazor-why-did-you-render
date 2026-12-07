@@ -1,0 +1,2 @@
+-   The Blazor Web App sample shows its Not Found page for a mistyped address instead of a blank 404, its launch profile supports WebAssembly debugging, and a comment says what `AddServiceDefaults` is for.
+-   A test checks that .NET Hot Reload can find and call the library's handler.

@@ -163,8 +163,74 @@ public class TrackerBehaviorTests
 		var renders = tracking.EventsFor<NoBaseCalls>();
 		Assert.False(renders[1].IsFrequent);
 		Assert.True(renders[^1].IsFrequent);
-		Assert.Equal(3, renders[^1].RendersInLastSecond);
+		Assert.Equal(4, renders[^1].RendersInLastSecond);
 	}
+
+	[Fact]
+	public void A_frequent_render_says_how_many_there_really_were_in_the_last_second()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var (cut, clock) = RenderWithClock(bunit);
+
+		RefreshRepeatedly(cut, clock, times: 250, millisecondsApart: 10);
+		Assert.Equal(100, tracking.LastFor<ClockedComponent>().RendersInLastSecond);
+
+		// 990 ms later, only the render before the wait is still within the second.
+		RefreshRepeatedly(cut, clock, times: 1, millisecondsApart: 990);
+		Assert.Equal(2, tracking.LastFor<ClockedComponent>().RendersInLastSecond);
+	}
+
+	[Fact]
+	public void A_threshold_of_a_thousand_or_more_flags_the_renders_above_it()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { FrequentRenderThreshold = 1_500 });
+		using var _ = bunit;
+		var (cut, clock) = RenderWithClock(bunit);
+
+		RefreshRepeatedly(cut, clock, times: 1_500, millisecondsApart: 0);
+
+		var renders = tracking.EventsFor<ClockedComponent>();
+		Assert.Equal((1_500, false), (renders[^2].RendersInLastSecond, renders[^2].IsFrequent));
+		Assert.Equal((1_501, true), (renders[^1].RendersInLastSecond, renders[^1].IsFrequent));
+	}
+
+	[Fact]
+	public void Counting_renders_keeps_one_entry_per_millisecond_of_the_last_second_however_many_there_are()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var (cut, clock) = RenderWithClock(bunit);
+
+		for (var millisecond = 0; millisecond < 1_200; millisecond++)
+		{
+			RefreshRepeatedly(cut, clock, times: 1, millisecondsApart: 1);
+			RefreshRepeatedly(cut, clock, times: 2, millisecondsApart: 0);
+		}
+
+		Assert.Equal(3_000, tracking.LastFor<ClockedComponent>().RendersInLastSecond);
+		Assert.Equal(1_000, RendersByMillisecond(cut.Instance.Tracker).Count);
+	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_rendersByMillisecond")]
+	private static extern ref Queue<(long Millisecond, int RendersBefore)> RendersByMillisecond(ComponentRenderTracker tracker);
+
+	private static (IRenderedComponent<ClockedComponent> Cut, ManualClock Clock) RenderWithClock(BunitContext bunit)
+	{
+		var clock = new ManualClock();
+		bunit.ComponentFactories.Add(type => type == typeof(ClockedComponent), _ => new ClockedComponent(clock));
+		return (bunit.Render<ClockedComponent>(), clock);
+	}
+
+	private static void RefreshRepeatedly(IRenderedComponent<ClockedComponent> cut, ManualClock clock, int times, int millisecondsApart) =>
+		cut.InvokeAsync(() =>
+		{
+			for (var i = 0; i < times; i++)
+			{
+				clock.Milliseconds += millisecondsApart;
+				cut.Instance.Refresh();
+			}
+		});
 
 	[Fact]
 	public void Render_duration_is_measured_only_when_asked_for()
@@ -298,6 +364,34 @@ public class TrackerBehaviorTests
 			builder.AddAttribute(5, "id", "nothing");
 			builder.AddAttribute(6, "onclick", EventCallback.Factory.Create(this, () => { }));
 			builder.CloseElement();
+		}
+	}
+
+	/// <summary>A clock that only moves when a test moves it.</summary>
+	private sealed class ManualClock : TimeProvider
+	{
+		public long Milliseconds { get; set; } = 5_000;
+
+		public override long TimestampFrequency => 1_000_000;
+
+		public override long GetTimestamp() => Milliseconds * 1_000;
+	}
+
+	private sealed class ClockedComponent : ComponentBase
+	{
+		public ClockedComponent(TimeProvider clock) => Tracker = ComponentRenderTracker.Attach(this, clock);
+
+		public ComponentRenderTracker Tracker { get; }
+
+		[Inject]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public void Refresh() => StateHasChanged();
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			Tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
 		}
 	}
 

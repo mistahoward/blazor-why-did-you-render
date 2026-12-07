@@ -34,7 +34,7 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one
 /// render, and it's judged like any other the parent asks for: avoidable only if nothing changed and the tracker can
 /// see everything the component holds.
-/// Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to have them counted.
+/// Call <see cref="BeforeStateHasChanged"/> right before your own <c>StateHasChanged</c> calls to have them counted.
 /// </para>
 /// </remarks>
 public sealed class ComponentRenderTracker
@@ -142,11 +142,15 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
-	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread. Called from anywhere but the
-	/// component's renderer thread, it isn't counted: Blazor throws there, or ignores the call when a render is
-	/// already queued, so it asks for nothing. It's reported instead, once per component.
+	/// Records an explicit <c>StateHasChanged</c> request. Call it right before your own <c>StateHasChanged()</c>: if you
+	/// call it after, the render may already have run, and the request is counted on the next render instead.
 	/// </summary>
-	public void OnStateHasChanged() => RecordStateHasChanged(isIntentional: false);
+	/// <remarks>
+	/// Safe to call from any thread. Called from anywhere but the component's renderer thread, it isn't counted: Blazor
+	/// throws there, or ignores the call when a render is already queued, so it asks for nothing. It's reported instead,
+	/// once per component.
+	/// </remarks>
+	public void BeforeStateHasChanged() => RecordStateHasChanged(isIntentional: false);
 
 	/// <summary>Whether WhyDidYouRender's services were found, so there's a point in marking <c>InvokeAsync</c> work.</summary>
 	internal bool IsConnected => Volatile.Read(ref _context) is not null;
@@ -171,12 +175,13 @@ public sealed class ComponentRenderTracker
 	/// <summary>
 	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
 	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
-	/// avoidable. Call it just before <c>StateHasChanged</c>. Safe to call from any thread.
+	/// avoidable. Call it right before your own <c>StateHasChanged()</c>: if you call it after, the render may already
+	/// have run without the mark, and the next render gets it instead. Safe to call from any thread.
 	/// </summary>
-	public void OnStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
+	public void BeforeStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
 
 	/// <summary>
-	/// <see cref="OnStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
+	/// <see cref="BeforeStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
 	/// connected tracker: only then may <see cref="AfterStateHasChangedIntentionally"/> follow.
 	/// </summary>
 	internal bool MarkStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);

@@ -130,17 +130,21 @@ public abstract class E2ETest(E2EAppFixture app) : IAsyncLifetime
 	/// error UI never shown, and nothing at Warning or above from the library in WebAssembly's console log or, when
 	/// the log can be read, in the server log.
 	/// </summary>
-	protected async Task AssertNoErrorsAsync()
+	protected Task AssertNoErrorsAsync() => AssertNoErrorsAsync(isExpected: _ => false);
+
+	/// <summary>The same checks, for a test that breaks something on purpose and knows the console messages that causes.</summary>
+	protected async Task AssertNoErrorsAsync(Func<ConsoleEntry, bool> isExpected)
 	{
 		foreach (var page in _pages)
 			await Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
 		Assert.Empty(_pageErrors);
 
+		var consoleMessages = AllConsoleMessages.Where(m => !isExpected(m)).ToList();
 		// Materialized so a failure prints what went wrong, not just that something did.
-		var consoleErrors = AllConsoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
+		var consoleErrors = consoleMessages.Where(m => m.Type == "error").Select(m => $"{m.Text} ({m.Location})").ToList();
 		Assert.Empty(consoleErrors);
 
-		var consoleLibraryProblems = AllConsoleMessages
+		var consoleLibraryProblems = consoleMessages
 			.Select(m => WebAssemblyLogLine.Match(m.Text))
 			.Where(match => match.Success && IsLibraryProblem(match.Groups["category"].Value))
 			.Select(match => match.Value)

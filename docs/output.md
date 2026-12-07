@@ -36,7 +36,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | 1000 | Debug | `Blazor.WhyDidYouRender` | A session started. |
 | 1100 | Warning | `Blazor.WhyDidYouRender` | Tracking failed for a component instance, and stopped for it alone. |
 | 1101 | Warning | `Blazor.WhyDidYouRender` | An output failed, and is off for that session. |
-| 1102 | Warning | `Blazor.WhyDidYouRender` | The browser console script couldn't load. |
+| 1102 | Warning | `Blazor.WhyDidYouRender` | The browser console script couldn't load, so that output is off for that session. See [below](#when-the-browser-console-script-cant-load). |
 | 1103 | Warning | `Blazor.WhyDidYouRender` | The browser console output failed, and is off for that session. |
 | 1104 | Debug | `Blazor.WhyDidYouRender` | The browser couldn't be reached, so browser output paused. |
 | 1105 | Debug | `Blazor.WhyDidYouRender` | A session has no browser console output, and why. |
@@ -213,6 +213,17 @@ avoidable or frequent:
   ```
 
 Pausing and resuming an Interactive Server circuit starts a new session, with a new id.
+
+### When the browser console script can't load
+
+The browser console output needs a script from the package. If it can't load (static files aren't served, the base path
+is wrong, or a content security policy blocks it), that output turns off for the session and logs a warning with event
+id 1102. The other outputs carry on.
+
+In WebAssembly, `Both` normally leaves `ILogger` out, because it writes to the browser console too. Once the browser
+console output has turned itself off, for this or any other reason, renders and warnings go to `ILogger` instead, as
+[log lines](#log-lines). The ones from before it turned off, usually each component's first render, aren't shown
+anywhere. With `BrowserConsole` alone, renders never go to `ILogger`.
 
 ## OpenTelemetry
 

@@ -90,6 +90,83 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	}
 
 	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_render_it_cannot_judge_has_its_own_color_and_says_what_it_cannot_see(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "cart-badge");
+		var session = await frame.GetAttributeAsync("data-session-id");
+		var renderer = await frame.GetAttributeAsync("data-renderer");
+
+		await frame.GetByTestId("add").ClickAsync();
+		var group = await WaitForGroupAsync("CartBadge render #2");
+
+		Assert.Matches(@"^\[WhyDidYouRender\] CartBadge render #2 can't tell" + DurationSuffix, group.Title);
+		Assert.Contains("color: #2563eb; font-weight: bold", (await group.Start.Entry.ArgumentsAsync()).Select(a => a.GetString()));
+		Assert.Equal(
+			[
+				("log", "it can't see inside Cart"),
+				("log", "Asked for by: event: AddToCart"),
+				("info", "Tip: If an injected service doesn't change what this component shows, declare it with [Inject, IgnoreState]."),
+				("log", $"session {session} · {renderer}"),
+			],
+			group.Body.Select(m => (m.Type, m.Text))
+		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task Changes_past_the_limit_are_counted_under_the_table(string mode)
+	{
+		var frame = await OpenScenarioAsync(mode, "many-changes");
+
+		await frame.GetByTestId("change-all").ClickAsync();
+		var group = await WaitForGroupAsync("ManyChanges render #2");
+
+		Assert.Equal(10, (await group.TableRowsAsync()).Count);
+		Assert.Equal(["log", "log", "table", "log", "log"], group.Types);
+		Assert.Equal("…and 2 more", group.Body[3].Text);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
+	[MemberData(nameof(ServerAndWebAssemblyModes))]
+	public async Task A_parameter_the_component_set_itself_is_marked_in_the_table(string mode)
+	{
+		await OpenScenarioAsync(mode, "text-box");
+
+		await Page.GetByTestId("text").FillAsync("ab");
+		var group = await WaitForGroupAsync("TextBox render #2");
+
+		Assert.Matches(@"^\[WhyDidYouRender\] TextBox render #2 necessary" + DurationSuffix, group.Title);
+		Assert.Equal("Value changed", group.Body[0].Text);
+		Assert.Equal("Asked for by: parameters set (2), event: OnInput", group.Body[1].Text);
+		Assert.Equal(
+			[
+				("parameter", "Value", "\"a\"", "\"ab\"", "set by the component"),
+				("parameter", "ValueChanged", "(EventCallback<String>)", "(EventCallback<String>)", "unchanged"),
+			],
+			await group.TableRowsAsync()
+		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Fact]
+	public async Task At_Minimal_verbosity_each_render_is_one_line_and_an_avoidable_one_is_a_warning()
+	{
+		var frame = await OpenScenarioAsync("wasm", "avoidable", "?verbosity=Minimal");
+
+		await frame.GetByTestId("rerender-parent").ClickAsync();
+		await WaitUntilAsync(() => ConsoleMessages.Any(m => m.Text.Contains("AvoidableChild render #2")), "the child's render");
+
+		var shown = (await ShowAsync(ConsoleMessages)).Where(m => m.Text.StartsWith(ConsolePrefix, StringComparison.Ordinal)).ToList();
+		Assert.Equal(["log", "log", "log", "warning"], shown.Select(m => m.Type));
+		Assert.Matches(@"^\[WhyDidYouRender\] AvoidableParent render #2 necessary" + DurationSuffix, shown[2].Text);
+		Assert.Matches(@"^\[WhyDidYouRender\] AvoidableChild render #2 avoidable" + DurationSuffix, shown[3].Text);
+		await AssertNoErrorsAsync();
+	}
+
+	[Theory]
 	[MemberData(nameof(InteractiveModes))]
 	public async Task Three_StateHasChanged_calls_in_one_handler_show_as_one_render(string mode)
 	{

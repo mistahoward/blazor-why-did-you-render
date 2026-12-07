@@ -171,12 +171,12 @@ A text box that set its own `Value` before calling `ValueChanged`, so the parent
     session 1a2b3c4d · Server
 ```
 
-A render asked for with `StateHasChangedIntentionally()`:
+A click whose handler calls `StateHasChangedIntentionally()`:
 
 ```text
 ▶ [WhyDidYouRender] TaskBoard render #3 necessary (0.1 ms)
     asked for with StateHasChangedIntentionally, so it isn't judged
-    Asked for by: StateHasChanged, marked intentional
+    Asked for by: event: RefreshBoard, StateHasChanged, marked intentional
     session 1a2b3c4d · Server
 ```
 

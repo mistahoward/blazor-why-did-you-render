@@ -1,0 +1,13 @@
+@* Changes 12 fields at once: more than MaxChangesListed's 10. *@
+@inherits TrackedComponentBase
+
+<ScenarioFrame Name="many-changes">
+	<p>Sum: <output data-testid="sum">@(_a + _b + _c + _d + _e + _f + _g + _h + _i + _j + _k + _l)</output></p>
+	<button data-testid="change-all" @onclick="ChangeAll">Change all</button>
+</ScenarioFrame>
+
+@code {
+	private int _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+
+	private void ChangeAll() => _a = _b = _c = _d = _e = _f = _g = _h = _i = _j = _k = _l = 1;
+}

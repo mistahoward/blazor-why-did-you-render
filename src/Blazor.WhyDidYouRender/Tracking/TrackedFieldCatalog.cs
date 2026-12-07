@@ -127,6 +127,12 @@ internal sealed class FieldPlan(
 	/// </summary>
 	public TrackedMember[] TrustedMembers { get; } = trustedMembers;
 
+	/// <summary>Members marked <c>[IgnoreState]</c> that are compared all the same, for what the parent passes.</summary>
+	public string[] IgnoredNames { get; } = [.. members.Where(m => m.Ignore is not null).Select(m => m.DisplayName)];
+
+	/// <summary>Whether any member is compared by its items. Only then can a parameter have copies to settle it by.</summary>
+	public bool HasCollections { get; } = modes.Contains(ComparisonMode.Collection);
+
 	public bool IsEmpty => Members.Length == 0;
 }
 

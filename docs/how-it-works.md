@@ -164,8 +164,8 @@ avoidable when it wasn't. That covers:
 
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
-- JavaScript called through a cast while rendering: an injected `IJSRuntime` cast to `IJSInProcessRuntime`. Inject
-  `IJSInProcessRuntime` itself and it counts;
+- JavaScript called through a cast while rendering: an injected `IJSRuntime` cast to `IJSInProcessRuntime`. Keep
+  it in a field declared `IJSInProcessRuntime` and it counts;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
 - what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or

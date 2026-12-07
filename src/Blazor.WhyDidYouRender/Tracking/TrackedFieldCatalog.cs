@@ -261,7 +261,8 @@ internal sealed class TrackedFieldCatalog
 
 	/// <summary>
 	/// Services that never hold what a component shows, so a component that has one can still be judged.
-	/// Matched by name, so the library doesn't need their packages.
+	/// Matched by name, so the library doesn't need their packages. <c>IJSInProcessRuntime</c> isn't one of them: a
+	/// component can show what its <c>Invoke</c> returns.
 	/// </summary>
 	private static readonly HashSet<string> _statelessServiceNames =
 	[

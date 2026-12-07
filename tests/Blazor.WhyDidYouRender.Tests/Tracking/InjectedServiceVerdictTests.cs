@@ -128,6 +128,24 @@ public class InjectedServiceVerdictTests
 		Assert.Equal(["JS"], render.UnobservedServices);
 	}
 
+	[Fact]
+	public void An_in_process_runtime_kept_in_a_field_counts_too()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var browser = new Browser { Width = 800 };
+		bunit.Services.AddSingleton<IJSRuntime>(browser);
+		var cut = bunit.Render<WindowWidthFromAField>();
+
+		browser.Width = 1024;
+		cut.InvokeAsync(cut.Instance.OnResize);
+
+		Assert.Equal("1024", cut.Markup);
+		var render = tracking.LastFor<WindowWidthFromAField>();
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+		Assert.Equal(["_browser"], render.UnobservedFields);
+	}
+
 	internal sealed class Cart
 	{
 		public int Count { get; set; }
@@ -198,6 +216,20 @@ public class InjectedServiceVerdictTests
 		public void OnResize() => StateHasChanged();
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, JS.Invoke<int>("getWidth"));
+	}
+
+	private sealed class WindowWidthFromAField : TrackedComponentBase
+	{
+		private IJSInProcessRuntime _browser = default!;
+
+		[Inject]
+		private IJSRuntime JS { get; set; } = default!;
+
+		public void OnResize() => StateHasChanged();
+
+		protected override void OnInitialized() => _browser = (IJSInProcessRuntime)JS;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _browser.Invoke<int>("getWidth"));
 	}
 
 	private sealed class Browser : IJSInProcessRuntime

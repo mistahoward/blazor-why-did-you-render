@@ -130,9 +130,9 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A collection marked that way that can hold more than its items, like a `PagedList<T>` with a `TotalCount`. Only the
   items get copied, so a new total would go unseen. The collections in `System.Collections` and the namespaces under it
   don't count, except `BlockingCollection<T>`, which also has `IsAddingCompleted`. Neither does a class that only adds
-  methods to one of them. Any other class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET
-  Core's `StringValues` included. It goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>`
-  counts too.
+  methods to one of them, unless it wraps one that holds more, as a class derived from `Collection<T>` can a `PagedList<T>`.
+  Any other class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET Core's `StringValues`
+  included. It goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>` counts too.
 - A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
   so a change past them would go unseen.
 - A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was

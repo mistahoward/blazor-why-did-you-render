@@ -64,7 +64,8 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 
 **Parameters again, between renders.** A component can set its own parameter, like a text box does before it calls
 `ValueChanged`. The tracker compares parameters from one render to the next too, so that shows up as a change, marked
-"set by the component", even when the parent then passes the same value right back.
+"set by the component", even when the parent then passes the same value right back, or a new instance equal to it. If
+what comes back can't be compared, like a mutable object, the verdict is "can't tell" instead.
 
 **Injected services** aren't compared. The tracker can't see inside a service, so a component that has one never gets
 told its own renders were avoidable. See [What makes it say "can't tell"](#what-makes-it-say-cant-tell).

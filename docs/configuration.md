@@ -49,7 +49,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `DetectAvoidableRenders` | `true` | Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell", with the reason "avoidable-render detection is off". |
 | `FrequentRerenderThreshold` | `5` | Renders per second, per component, above which a render gets flagged as frequent: it logs as a warning and says how many renders there were in the last second. `0` turns the flag off. |
 | `TrackPerformance` | `true` | Times each render's `BuildRenderTree`. With it off, renders have no time, and there's no render-time metric. |
-| `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". |
+| `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". `0` lists none and only counts them: "3 parameters or fields not listed". |
 | `OpenTelemetrySpans` | `None` | Which renders get a span when `Output` includes `OpenTelemetry`: `None`, `Avoidable` or `All`. Each span is its own trace, linked to whatever was running when the render happened. |
 | `EnableOtelMetrics` | `true` | Records the render metrics when `Output` includes `OpenTelemetry`. Turn it off if you only want spans. |
 

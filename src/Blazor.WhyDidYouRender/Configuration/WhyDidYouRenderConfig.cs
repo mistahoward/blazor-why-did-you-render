@@ -74,7 +74,8 @@ public partial class WhyDidYouRenderConfig
 	}
 
 	/// <summary>
-	/// How many changes, parameters and fields together, each render lists. The rest are counted. Default: <c>10</c>.
+	/// How many changes, parameters and fields together, each render lists. The rest are counted, and <c>0</c> lists
+	/// none and only counts them. Default: <c>10</c>.
 	/// </summary>
 	public int MaxChangesListed { get; set; } = 10;
 

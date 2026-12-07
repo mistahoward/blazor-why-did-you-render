@@ -241,7 +241,10 @@ It adds WhyDidYouRender if the app hasn't already, and turns its OpenTelemetry o
 to before or after the call. It also adds its source and meter to the tracing and metrics the app sets up with
 `services.AddOpenTelemetry()`, the way the Aspire service defaults do. Spans are opt-in in 4.0, so set `OpenTelemetrySpans` to `Avoidable` or `All` to get them.
 For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumentation()` adds WhyDidYouRender to a
-`TracerProviderBuilder` or a `MeterProviderBuilder`.
+`TracerProviderBuilder` or a `MeterProviderBuilder`. Nothing is recorded there unless you also set
+`Output |= TrackingOutput.OpenTelemetry`. The
+[package's README](../src/Blazor.WhyDidYouRender.Aspire/README.md#your-own-opentelemetry-setup) has the code and the
+packages it needs.
 
 ## Namespaces that are gone
 

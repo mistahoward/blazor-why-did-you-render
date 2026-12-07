@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <!--
     The MAUI Hybrid sample (#13): the shared pages in a BlazorWebView. Windows only, unpackaged, so it runs with a plain
-    `dotnet run`. It needs the MAUI workload, so it's not in BlazorRenderTracker.sln; .github/workflows/maui.yml builds it.
+    `dotnet run`. It needs the MAUI workload, so it's not in Blazor.WhyDidYouRender.sln; .github/workflows/maui.yml builds it.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>

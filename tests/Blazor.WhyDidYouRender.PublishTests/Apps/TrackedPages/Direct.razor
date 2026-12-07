@@ -1,0 +1,10 @@
+@page "/Direct"
+@inherits TrackedComponentBase
+
+<button @onclick="Increment">Count: @_count</button>
+
+@code {
+	private int _count;
+
+	private void Increment() => _count++;
+}

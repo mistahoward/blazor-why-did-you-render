@@ -11,16 +11,30 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 	public static TheoryData<string> Frameworks =>
 		[.. (Environment.GetEnvironmentVariable("PUBLISH_TEST_FRAMEWORKS") ?? "net10.0").Split(' ')];
 
+	/// <summary>What CI keeps when the job fails: each publish's log, what the app printed, and a trace of a page that failed.</summary>
+	public static string LogPath(string name) =>
+		Path.Combine(Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "publish-logs")).FullName, name);
+
+	public static string NameOf(string app, string framework, string[] options) =>
+		$"{app}-{framework}{string.Concat(options).Replace("-p:", "-").Replace('=', '-')}";
+
 	/// <returns>The folder a copy of the app was published to, so nothing is built in the repository.</returns>
 	public static async Task<string> PublishAsync(PackedLibraries packages, string app, string framework, params string[] options)
 	{
 		var source = Path.Combine(packages.Root, "tests", "Blazor.WhyDidYouRender.PublishTests", "Apps", app);
 		var project = Directory.CreateDirectory(Path.Combine(packages.Work, Guid.NewGuid().ToString("N"))).FullName;
 		string[] shared = ["Directory.Build.props", "Directory.Packages.props"];
-		foreach (var file in Directory.EnumerateFiles(source).Concat(shared.Select(name => Path.Combine(packages.Root, name))))
-			File.Copy(file, Path.Combine(project, Path.GetFileName(file)));
+		foreach (var name in shared)
+			File.Copy(Path.Combine(packages.Root, name), Path.Combine(project, name));
+		foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+		{
+			var copy = Path.Combine(project, Path.GetRelativePath(source, file));
+			Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+			File.Copy(file, copy);
+		}
 		string[] versions = [$"-p:AppFramework={framework}", $"-p:LibraryVersion={packages.Version}"];
-		await PackedLibraries.DotnetAsync(project, ["publish", "-c", "Release", "-o", "published", .. versions, .. options]);
+		var log = $"-flp:LogFile={LogPath(NameOf(app, framework, options))}.publish.log;Verbosity=normal";
+		await PackedLibraries.DotnetAsync(project, ["publish", "-c", "Release", "-o", "published", log, .. versions, .. options]);
 		return Path.Combine(project, "published");
 	}
 

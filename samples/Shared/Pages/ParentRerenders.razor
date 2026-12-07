@@ -16,13 +16,13 @@
 
 <div class="explain">
 	<p>
-		The parent passes each child the same object every time. Blazor re-renders a child whenever its parent renders
-		if any parameter is an object, so every click re-renders all three, and each says so differently:
+		The parent passes each child the same object every time. When a parent renders, Blazor re-renders each child that
+		has an object for a parameter, unless the child's <code>ShouldRender</code> says no. So on every click:
 	</p>
 	<ul>
 		<li><strong>RecordChild</strong> takes an immutable record, so the tracker can compare it: <em>avoidable</em>, with a tip.</li>
 		<li><strong>MutableChild</strong> takes a mutable class. The same instance could have changed inside: <em>can't tell</em>.</li>
-		<li><strong>GuardedChild</strong> overrides <code>ShouldRender</code>, so it doesn't render at all after the first time.</li>
+		<li><strong>GuardedChild</strong> overrides <code>ShouldRender</code>, so it doesn't render, and there's no report.</li>
 	</ul>
 </div>
 

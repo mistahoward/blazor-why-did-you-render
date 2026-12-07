@@ -1,6 +1,8 @@
 using System.Collections;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ValuePair = (object Previous, object Current);
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -10,7 +12,10 @@ internal enum ComparisonMode
 	/// <summary>Same instance or not. The default for reference types: a new instance is a change.</summary>
 	Reference,
 
-	/// <summary>Equal by value: <see cref="IEquatable{T}"/>, records, or an <c>Equals</c> override.</summary>
+	/// <summary>
+	/// Equal by value: <see cref="IEquatable{T}"/>, records, or an <c>Equals</c> override. An immutable type must
+	/// also hold the same in every field, since its <c>Equals</c> may compare fewer.
+	/// </summary>
 	Value,
 
 	/// <summary>Element by element. The elements are copied when the value is captured, so in-place changes show up.</summary>
@@ -39,6 +44,7 @@ internal static class ValueComparer
 	private const string ImmutableCollectionsNamespace = "System.Collections.Immutable";
 
 	private static readonly ConditionalWeakTable<Type, Func<object, object, bool>> _valueEqualityByType = new();
+	private static readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> _fieldsToCompareByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> _countReaderByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _isImmutableByType = new();
 	private static readonly ConditionalWeakTable<Type, StrongBox<bool>> _copyShowsEveryChangeByType = new();
@@ -79,14 +85,7 @@ internal static class ValueComparer
 		if (isImmutableCollectionInternals)
 			return false;
 
-		var isKnownImmutable =
-			IsSimpleType(type)
-			|| typeof(Delegate).IsAssignableFrom(type)
-			|| typeof(Type).IsAssignableFrom(type)
-			|| type == typeof(Uri)
-			|| type == typeof(Version)
-			|| IsImmutableCollection(type);
-		if (isKnownImmutable)
+		if (IsKnownImmutable(type))
 		{
 			// An immutable list can still hold objects that change in place.
 			return !type.IsGenericType || type.GetGenericArguments().All(argument => ComputeIsImmutable(argument, visiting));
@@ -101,26 +100,37 @@ internal static class ValueComparer
 		if (!visiting.Add(type))
 			return true;
 
-		for (
-			var current = type;
-			current is not null && current != typeof(object) && current != typeof(ValueType);
-			current = current.BaseType
-		)
+		foreach (var field in InstanceFields(type))
 		{
-			foreach (
-				var field in current.GetFields(
-					BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
-				)
-			)
-			{
-				// A struct is copied when it's captured, so its own fields can be settable; a class's can't.
-				var canBeReassignedInPlace = !type.IsValueType && !field.IsInitOnly;
-				if (canBeReassignedInPlace || !ComputeIsImmutable(field.FieldType, visiting))
-					return false;
-			}
+			// A struct is copied when it's captured, so its own fields can be settable; a class's can't.
+			var canBeReassignedInPlace = !type.IsValueType && !field.IsInitOnly;
+			if (canBeReassignedInPlace || !ComputeIsImmutable(field.FieldType, visiting))
+				return false;
 		}
 
 		return true;
+	}
+
+	/// <summary>Immutable types judged by what they are, not by their fields.</summary>
+	private static bool IsKnownImmutable(Type type) =>
+		IsSimpleType(type)
+		|| typeof(Delegate).IsAssignableFrom(type)
+		|| typeof(Type).IsAssignableFrom(type)
+		|| type == typeof(Uri)
+		|| type == typeof(Version)
+		|| type == typeof(Half)
+		|| IsImmutableCollection(type);
+
+	/// <summary>Every instance field of a type and its base types, private ones included.</summary>
+	private static IEnumerable<FieldInfo> InstanceFields(Type type)
+	{
+		const BindingFlags declaredFields =
+			BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+		for (var current = type; current is not null; current = current.BaseType)
+		{
+			foreach (var field in current.GetFields(declaredFields))
+				yield return field;
+		}
 	}
 
 	private static bool IsImmutableCollection(Type type) => type.Namespace == ImmutableCollectionsNamespace && !type.IsInterface;
@@ -191,8 +201,86 @@ internal static class ValueComparer
 		if (mode == ComparisonMode.Reference && !isValueType)
 			return false;
 
-		return previous.GetType() == current.GetType() && HasValueEquality(previous, current);
+		if (previous.GetType() != current.GetType() || !HasValueEquality(previous, current))
+			return false;
+
+		// Equals may compare fewer members than the component shows, and a record's generated one asks each member's
+		// own Equals. A mutable type isn't looked into, so equal stays equal here: for a parameter, ParameterDiff then
+		// says it can't be compared; tracked state and collections are judged by their declared type instead.
+		var canCompareFields = FieldsToCompare(previous.GetType()) is not null && IsImmutable(previous.GetType());
+		return !canCompareFields || HoldTheSame(previous, current);
 	}
+
+	/// <summary>
+	/// Whether two equal values hold the same in every field, all the way down. It keeps its own stack, and compares
+	/// each pair once, so neither a long chain nor objects that refer back to each other can overflow the real one.
+	/// </summary>
+	private static bool HoldTheSame(object previous, object current)
+	{
+		FieldWalk? walk = null;
+		ValuePair pair = (previous, current);
+		do
+		{
+			if (!FieldsHoldTheSame(pair.Previous, pair.Current, ref walk))
+				return false;
+		} while (walk is not null && walk.Pending.TryPop(out pair));
+
+		return true;
+	}
+
+	private static bool FieldsHoldTheSame(object previous, object current, ref FieldWalk? walk)
+	{
+		foreach (var field in FieldsToCompare(previous.GetType())!)
+		{
+			var previousValue = field.GetValue(previous);
+			var currentValue = field.GetValue(current);
+			if (ReferenceEquals(previousValue, currentValue))
+				continue;
+			if (previousValue is null || currentValue is null || previousValue.GetType() != currentValue.GetType())
+				return false;
+
+			var type = previousValue.GetType();
+			var isSettledByItsOwnEquality = FieldsToCompare(type) is null;
+			if (!isSettledByItsOwnEquality && !type.IsValueType)
+			{
+				walk ??= new();
+				if (walk.Seen.Add((previousValue, currentValue)))
+					walk.Pending.Push((previousValue, currentValue));
+				continue;
+			}
+
+			// A struct can't contain itself, so this only recurses as deep as the types nest.
+			var isSame = isSettledByItsOwnEquality
+				? HasValueEquality(previousValue, currentValue)
+				: FieldsHoldTheSame(previousValue, currentValue, ref walk);
+			if (!isSame)
+				return false;
+		}
+
+		return true;
+	}
+
+	/// <summary>The nested objects still to compare. Most values have none, so it's only created for one that does.</summary>
+	private sealed class FieldWalk
+	{
+		private static readonly IEqualityComparer<ValuePair> _sameInstances = EqualityComparer<ValuePair>.Create(
+			static (x, y) => ReferenceEquals(x.Previous, y.Previous) && ReferenceEquals(x.Current, y.Current),
+			static pair => HashCode.Combine(RuntimeHelpers.GetHashCode(pair.Previous), RuntimeHelpers.GetHashCode(pair.Current))
+		);
+
+		public HashSet<ValuePair> Seen { get; } = new(_sameInstances);
+
+		public Stack<ValuePair> Pending { get; } = new();
+	}
+
+	/// <summary>
+	/// The fields to compare a type by, or null for one its own equality settles: a known immutable type, or one
+	/// with no value equality, where only the same instance is equal.
+	/// </summary>
+	private static FieldInfo[]? FieldsToCompare(Type type) =>
+		_fieldsToCompareByType
+			.GetValue(type, static t => new(IsKnownImmutable(t) || !DefinesValueEquality(t) ? null : [.. InstanceFields(t)]))
+			.Value;
 
 	private static bool AreSameElements(CollectionSnapshot previous, CollectionSnapshot current)
 	{
@@ -212,22 +300,49 @@ internal static class ValueComparer
 		_valueEqualityByType.GetValue(previous.GetType(), CreateValueEquality)(previous, current);
 
 	/// <summary>
-	/// Builds the equality check for a type once, so comparing never goes through reflection.
-	/// <see cref="IEquatable{T}"/> wins, then an <c>Equals</c> override, then reference equality.
+	/// Builds the equality check for a type once, so calling it never goes through reflection.
+	/// <see cref="IEquatable{T}"/> wins, then an <c>Equals</c> override, then reference equality. The types whose
+	/// <c>Equals</c> ignores something they print are compared exactly instead.
 	/// </summary>
 	private static Func<object, object, bool> CreateValueEquality(Type type)
 	{
-		var implementsEquatable = typeof(IEquatable<>).MakeGenericType(type).IsAssignableFrom(type);
-		if (implementsEquatable)
+		// A decimal's bits hold its scale, which tells 1.5 from 1.50.
+		if (type == typeof(decimal))
+			return static (a, b) => Unsafe.BitCast<decimal, UInt128>((decimal)a) == Unsafe.BitCast<decimal, UInt128>((decimal)b);
+		if (type == typeof(double))
+			return AreSameNumber<double>;
+		if (type == typeof(float))
+			return AreSameNumber<float>;
+		if (type == typeof(Half))
+			return AreSameNumber<Half>;
+		if (type == typeof(DateTime))
+			return static (a, b) => (DateTime)a == (DateTime)b && ((DateTime)a).Kind == ((DateTime)b).Kind;
+		if (type == typeof(DateTimeOffset))
+			return static (a, b) => ((DateTimeOffset)a).EqualsExact((DateTimeOffset)b);
+		if (type == typeof(Uri))
+			return static (a, b) => a.Equals(b) && ((Uri)a).OriginalString == ((Uri)b).OriginalString;
+
+		if (ImplementsEquatable(type))
 		{
 			var create = typeof(ValueComparer).GetMethod(nameof(CreateEquatableEquality), BindingFlags.NonPublic | BindingFlags.Static)!;
 			return (Func<object, object, bool>)create.MakeGenericMethod(type).Invoke(null, null)!;
 		}
 
-		var overridesEquals =
-			type.GetMethod(nameof(Equals), [typeof(object)])?.DeclaringType is { } declaringType && declaringType != typeof(object);
-		return overridesEquals ? static (a, b) => a.Equals(b) : static (a, b) => ReferenceEquals(a, b);
+		return DefinesValueEquality(type) ? static (a, b) => a.Equals(b) : static (a, b) => ReferenceEquals(a, b);
 	}
+
+	/// <summary>Tells 0 from -0. Every NaN is the same: they all print alike.</summary>
+	private static bool AreSameNumber<T>(object previous, object current)
+		where T : IFloatingPointIeee754<T>
+	{
+		var (a, b) = ((T)previous, (T)current);
+		return a.Equals(b) && (T.IsNaN(a) || T.IsNegative(a) == T.IsNegative(b));
+	}
+
+	private static bool DefinesValueEquality(Type type) =>
+		ImplementsEquatable(type) || type.GetMethod(nameof(Equals), [typeof(object)])?.DeclaringType != typeof(object);
+
+	private static bool ImplementsEquatable(Type type) => typeof(IEquatable<>).MakeGenericType(type).IsAssignableFrom(type);
 
 	private static Func<object, object, bool> CreateEquatableEquality<T>()
 	{

@@ -75,6 +75,7 @@ public class BrowserConsoleSinkTests
 
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
 		Assert.Equal((RenderVerdict.Necessary, "necessary"), (message.Verdict, message.VerdictText));
+		Assert.Equal(RenderSeverity.Info, message.Severity);
 		Assert.Equal("_count changed", message.Headline);
 		Assert.Equal(new("Asked for by:", "event: IncrementCount"), message.Triggers);
 		Assert.Equal(("_count", "0", "1"), (message.Changes[0].Name, message.Changes[0].Previous, message.Changes[0].Current));
@@ -102,6 +103,7 @@ public class BrowserConsoleSinkTests
 		sink.Write(render, _session, options);
 
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal(RenderSeverity.Warning, message.Severity);
 		Assert.Equal("(1.5 ms, frequent: 9 renders in the last second)", message.Timing);
 		Assert.Equal("…and 2 more", message.MoreChanges);
 		Assert.Equal("Tip:", message.Tip?.Label);

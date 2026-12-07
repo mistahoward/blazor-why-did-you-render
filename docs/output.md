@@ -87,6 +87,10 @@ verdict, colored by verdict, and how long it took. Inside, in this order:
 The table lists real changes first, then parameters it can't compare, new instances with an equal value, and unchanged
 parameters. `Verbose` log lines use the same order, so a long list is cut from the least useful end.
 
+Avoidable and frequent renders are warnings: the first line inside their group is a `console.warn`. A group has no level
+of its own, but browsers with Chromium's dev tools show it when something inside it matches the level filter. So set the
+console to show only warnings to hide every other render. Other warnings, your app's included, still show.
+
 Clicking a counter, in Interactive Server:
 
 ```text
@@ -114,6 +118,14 @@ A child whose parent rendered it again with the same object parameter:
     └─────────┴───────────┴──────────┴─────────────────┴─────────────────┴───────────┘
     Tip: Blazor re-renders a child whenever its parent renders if any parameter is an object, EventCallback or RenderFragment. If this render is expensive, override ShouldRender.
     session 1a2b3c4d · Server
+```
+
+A render that's one of many in a second says so after the time:
+
+```text
+▶ [WhyDidYouRender] SearchBox render #8 necessary (0.1 ms, frequent: 7 renders in the last second)
+    _text changed
+    ...
 ```
 
 Three `StateHasChanged` calls in one click handler, which Blazor renders just once:
@@ -176,7 +188,8 @@ The background-thread warning is its own `console.warn`, not a group:
   session 1a2b3c4d · Server
 ```
 
-At `Minimal` verbosity, each render is one line instead of a group:
+At `Minimal` verbosity, each render is one line instead of a group, and the line itself is the warning when the render is
+avoidable or frequent:
 
 ```text
 [WhyDidYouRender] Counter render #2 necessary (0.1 ms)

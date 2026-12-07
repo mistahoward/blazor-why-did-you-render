@@ -25,11 +25,15 @@ interface BrowserLabeledText {
 /** The names of .NET's RenderVerdict enum. They pick a color and are never shown. */
 type RenderVerdict = "FirstRender" | "Necessary" | "Avoidable" | "Undetermined";
 
+/** The names of .NET's RenderSeverity enum: a Warning is an avoidable or frequent render. */
+type RenderSeverity = "Info" | "Warning";
+
 /** One render, already worded by .NET. */
 interface BrowserRenderMessage {
 	title: string;
 	verdict: RenderVerdict;
 	verdictText: string;
+	severity: RenderSeverity;
 	timing: string | null;
 	headline: string;
 	triggers: BrowserLabeledText | null;
@@ -117,14 +121,17 @@ function draw(renderEvent: BrowserRenderMessage): void {
 		renderEvent.timing ? ` ${renderEvent.timing}` : "",
 	];
 
+	// A console group has no level of its own. A browser that filters by level shows a group when something inside it
+	// matches, so one warning inside is enough to keep the whole group.
+	const writeAtSeverity = renderEvent.severity === "Warning" ? console.warn : console.log;
 	if (renderEvent.minimal) {
-		console.log(...titleArguments);
+		writeAtSeverity(...titleArguments);
 		return;
 	}
 
 	console.groupCollapsed(...titleArguments);
 	try {
-		console.log("%s", renderEvent.headline);
+		writeAtSeverity("%s", renderEvent.headline);
 		if (renderEvent.triggers) {
 			console.log("%c%s%c %s", detailStyle, renderEvent.triggers.label, resetStyle, renderEvent.triggers.text);
 		}

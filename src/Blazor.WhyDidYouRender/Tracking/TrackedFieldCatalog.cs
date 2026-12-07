@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
@@ -238,17 +239,20 @@ internal sealed class TrackedFieldCatalog
 
 	/// <summary>
 	/// Handlers and render fragments are left to the parameter diff: Blazor hands a component a new instance of
-	/// them whenever its parent renders. So are unmatched attributes, which Blazor builds afresh on every call.
+	/// them whenever its parent renders. So is the expression a bound input gets, which names its field and shows
+	/// nothing unless the component compiles and runs it. So are unmatched attributes, which Blazor builds afresh on
+	/// every call.
 	/// </summary>
 	private bool CouldHoldWhatItShows(TrackedMember parameter)
 	{
 		var type = parameter.ValueType;
-		var isHandlerOrFragment =
+		var isCodeToRun =
 			typeof(Delegate).IsAssignableFrom(type)
+			|| typeof(Expression).IsAssignableFrom(type)
 			|| type == typeof(EventCallback)
 			|| (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EventCallback<>));
 		var isUnmatchedValues = string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
-		return !isHandlerOrFragment && !isUnmatchedValues;
+		return !isCodeToRun && !isUnmatchedValues;
 	}
 
 	/// <summary>

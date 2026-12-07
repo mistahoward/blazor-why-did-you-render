@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
@@ -189,6 +190,44 @@ public class CatalogVerdictTests
 		{
 			Button(builder, this, 0, "raise", () => _price = new(_price.Amount + 1));
 			builder.AddContent(10, _price.Amount);
+		}
+	}
+
+	[Fact]
+	public void A_bound_inputs_expression_does_not_stop_an_avoidable_verdict()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var name = "Ada";
+		var cut = bunit.Render<NameInput>(p => p.Bind(i => i.Value, name, value => name = value, () => name));
+
+		cut.Find("#nothing").Click();
+
+		Assert.NotNull(cut.Instance.ValueExpression);
+		var render = tracking.LastFor<NameInput>();
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+		Assert.Empty(render.UnobservedFields);
+	}
+
+	private sealed class NameInput : TrackedComponentBase
+	{
+		[Parameter]
+		public string Value { get; set; } = "";
+
+		[Parameter]
+		public EventCallback<string> ValueChanged { get; set; }
+
+		[Parameter]
+		public Expression<Func<string>>? ValueExpression { get; set; }
+
+		/// <summary>What a validation message takes: any kind of expression is left out, not just a typed one.</summary>
+		[Parameter]
+		public LambdaExpression? For { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "nothing", () => { });
+			builder.AddContent(10, Value);
 		}
 	}
 

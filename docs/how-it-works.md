@@ -111,7 +111,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
   or not marked `[TrackState]` with `AutoTrackSimpleTypes` off.
 - A parameter that holds a mutable object, which the component could change in place.
-- Any parameter but a handler or a `RenderFragment`, when `TrackParameterChanges` is off.
+- Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
+  `TrackParameterChanges` is off.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
   what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `IJSInProcessRuntime`,
   `IServiceProvider`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own
@@ -147,7 +148,10 @@ avoidable when it wasn't. That covers:
 - static fields and properties, the component's own or another class's;
 - the clock, `Random` and anything else read fresh in `BuildRenderTree`;
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
-  straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts.
+  straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts;
+- what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or
+  an expression it compiles. The tracker compares the parameter when the parent passes it, not what it gives back
+  when the component renders on its own.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
 all.

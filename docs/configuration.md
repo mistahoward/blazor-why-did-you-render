@@ -24,7 +24,8 @@ builder.Services.AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouR
 ```
 
 On Server, settings read from configuration follow along when it reloads, so you can turn tracking off or change the
-output without a restart. WebAssembly and MAUI read their settings once, at startup.
+output without a restart. A reload that leaves WhyDidYouRender's settings as they were, because another key in the
+file changed, changes nothing. WebAssembly and MAUI read their settings once, at startup.
 
 ## Settings
 
@@ -79,12 +80,13 @@ list and an exclude list, the exclusion wins.
 A negative `MaxTrackedFieldsPerComponent` or `MaxParameterChangesToLog`, a `FrequentRerenderThreshold` below zero or
 not a number, and an `OpenTelemetrySpans`, `Verbosity` or `Output` value that doesn't exist are all errors. A Server
 app with one of them stops at startup and tells you which. In WebAssembly and MAUI, tracking switches off and logs
-why. If a reload brings one
-in, the previous settings stay put.
+why. If a reload brings one in, the previous settings stay put. With `Enabled` set to `false`, none of that happens:
+the app starts, tracking stays off, and the errors are logged as a warning, so you can fix them before turning it on.
 
-Settings that are allowed but probably not what you meant get one warning at startup: tracking on with nothing
-written anywhere (`Output` set to `None`, say), `OpenTelemetry` output with `EnableOtelMetrics` off and
-`OpenTelemetrySpans` set to `None`, and `EnableStateTracking` off.
+Settings that are allowed but probably not what you meant get a warning: tracking on with nothing written anywhere
+(`Output` set to `None`, say), `OpenTelemetry` output with `EnableOtelMetrics` off and `OpenTelemetrySpans` set to
+`None`, and `EnableStateTracking` off. Each one is logged once at startup (in WebAssembly and MAUI, when the first
+tracked component renders), and a reload logs only the ones that are new.
 
 3.x settings still load, but most of them don't do anything anymore. The
 [migration guide](migrating-to-v4.md#settings-that-do-nothing) lists them.

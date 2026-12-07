@@ -57,7 +57,7 @@ internal static class Warnings
 
 public class RenderEventFormatterTests
 {
-	private static readonly TrackingOptions _normal = new();
+	private static readonly TrackingOptions _normal = TestTrackingOptions.Default;
 
 	[Fact]
 	public void A_necessary_render_names_what_changed_and_what_asked_for_it()
@@ -229,11 +229,14 @@ public class RenderEventFormatterTests
 	{
 		var render = Renders.Create(triggers: Renders.Event("Increment"), stateChanges: [new("_count", 0, 1)]);
 
-		Assert.Equal("", RenderEventFormatter.Format(render, new TrackingOptions { Verbosity = TrackingVerbosity.Minimal }).Details);
+		Assert.Equal(
+			"",
+			RenderEventFormatter.Format(render, TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Minimal }).Details
+		);
 		Assert.DoesNotContain("0 → 1", RenderEventFormatter.Format(render, _normal).Details);
 		Assert.EndsWith(
 			"; _count: 0 → 1",
-			RenderEventFormatter.Format(render, new TrackingOptions { Verbosity = TrackingVerbosity.Verbose }).Details
+			RenderEventFormatter.Format(render, TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose }).Details
 		);
 	}
 
@@ -241,7 +244,7 @@ public class RenderEventFormatterTests
 	public void Changes_past_the_limit_are_counted_not_listed()
 	{
 		var changes = Enumerable.Range(0, 5).Select(i => new FieldChange($"_f{i}", i, i + 1)).ToList();
-		var options = new TrackingOptions { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 2 };
+		var options = TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 2 };
 
 		var view = RenderEventFormatter.Format(Renders.Create(stateChanges: changes), options);
 
@@ -307,7 +310,7 @@ public class LoggerSinkTests
 	{
 		var (sink, logs) = CreateSink();
 
-		sink.WriteWarning(Warnings.OffRendererThread(), _session, new TrackingOptions());
+		sink.WriteWarning(Warnings.OffRendererThread(), _session, TestTrackingOptions.Default);
 
 		var record = Assert.Single(logs.GetSnapshot());
 		Assert.Equal((LogLevel.Warning, 2100, LogCategories.Renders), (record.Level, record.Id.Id, record.Category));
@@ -323,9 +326,9 @@ public class LoggerSinkTests
 		sink.Write(
 			Renders.Create(RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged, Renders.Event("Click")),
 			_session,
-			new TrackingOptions()
+			TestTrackingOptions.Default
 		);
-		sink.Write(Renders.Create(), _session, new TrackingOptions());
+		sink.Write(Renders.Create(), _session, TestTrackingOptions.Default);
 
 		var records = logs.GetSnapshot();
 		Assert.Equal([LogLevel.Warning, LogLevel.Information], records.Select(r => r.Level));
@@ -338,7 +341,7 @@ public class LoggerSinkTests
 	{
 		var (sink, logs) = CreateSink();
 
-		sink.Write(Renders.Create(), _session, new TrackingOptions());
+		sink.Write(Renders.Create(), _session, TestTrackingOptions.Default);
 
 		var record = logs.LatestRecord;
 		Assert.Equal("Counter", record.GetStructuredStateValue("Component"));
@@ -352,7 +355,7 @@ public class LoggerSinkTests
 	{
 		var (sink, logs) = CreateSink(minimumLevel: LogLevel.Warning);
 
-		sink.Write(Renders.Create(), _session, new TrackingOptions());
+		sink.Write(Renders.Create(), _session, TestTrackingOptions.Default);
 
 		Assert.Empty(logs.GetSnapshot());
 	}

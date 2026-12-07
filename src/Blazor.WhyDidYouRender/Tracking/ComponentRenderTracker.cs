@@ -34,7 +34,8 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one
 /// render, and it's judged like any other the parent asks for: avoidable only if nothing changed and the tracker can
 /// see everything the component holds.
-/// Call <see cref="BeforeStateHasChanged"/> right before your own <c>StateHasChanged</c> calls to have them counted.
+/// Call <see cref="BeforeStateHasChanged"/> right before your own <c>StateHasChanged</c> calls to have them counted, and
+/// <see cref="AfterStateHasChanged"/> right after them if the component overrides <c>ShouldRender</c>.
 /// </para>
 /// </remarks>
 public sealed class ComponentRenderTracker
@@ -179,26 +180,23 @@ public sealed class ComponentRenderTracker
 	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
 	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
 	/// avoidable. Call it right before your own <c>StateHasChanged()</c>: if you call it after, the render may already
-	/// have run without the mark, and the next render gets it instead. Safe to call from any thread.
+	/// have run without the mark, and the next render gets it instead.
 	/// </summary>
+	/// <remarks>
+	/// Safe to call from any thread. Called from anywhere but the component's renderer thread, it marks and counts nothing,
+	/// like <see cref="BeforeStateHasChanged"/>: it's only reported, once per component.
+	/// </remarks>
 	public void BeforeStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
 
-	/// <summary>
-	/// <see cref="BeforeStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
-	/// connected tracker: only then may <see cref="AfterStateHasChangedIntentionally"/> follow.
-	/// </summary>
-	internal bool MarkStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
-
-	/// <returns>Whether the request was recorded on the renderer's thread of a connected tracker.</returns>
-	private bool RecordStateHasChanged(bool isIntentional)
+	private void RecordStateHasChanged(bool isIntentional)
 	{
 		Dispatcher? dispatcher = null;
-		var isConnected = Volatile.Read(ref _context) is not null;
+		var isConnected = IsConnected;
 		var isOffRendererThread = isConnected && IsOnRendererThread(out dispatcher) == false;
 		if (isOffRendererThread)
 		{
 			WarnAboutRendererThread(dispatcher);
-			return false;
+			return;
 		}
 
 		if (isIntentional)
@@ -206,24 +204,41 @@ public sealed class ComponentRenderTracker
 		Interlocked.Increment(ref _stateHasChangedCalls);
 		if (isConnected && _invokeAsyncDepth > 0)
 			Interlocked.Increment(ref _stateHasChangedViaInvokeAsync);
-		return isConnected;
 	}
 
 	/// <summary>
-	/// Called right after <c>StateHasChanged</c> for an intentional request, on the renderer's thread only (it reads
-	/// Blazor's own field). If no render ran and none is queued, <c>ShouldRender</c> said no, so the mark is dropped
-	/// instead of landing on some later, unrelated render.
+	/// Takes back the request recorded right before a <c>StateHasChanged</c> call if <c>ShouldRender</c> said no to it, so
+	/// it isn't counted on some later, unrelated render. Call it right after your own <c>StateHasChanged()</c> when the
+	/// component, or a class it inherits from, overrides <c>ShouldRender</c>.
 	/// </summary>
-	internal void AfterStateHasChangedIntentionally()
+	/// <remarks>
+	/// It pairs with both <see cref="BeforeStateHasChanged"/> and <see cref="BeforeStateHasChangedIntentionally"/>. A request
+	/// whose render has run or is still queued stays counted on that render. Safe to call from any thread, and does nothing
+	/// anywhere but the component's renderer thread.
+	/// </remarks>
+	public void AfterStateHasChanged()
 	{
+		// Blazor's own field and the counts belong to the renderer's thread.
+		if (!IsConnected || IsOnRendererThread(out _) != true)
+			return;
+
 		try
 		{
-			if (!ComponentInternals.HasPendingQueuedRender(_component))
+			// A render that ran has already taken the count.
+			var isDeclined = !ComponentInternals.HasPendingQueuedRender(_component) && Volatile.Read(ref _stateHasChangedCalls) > 0;
+			if (!isDeclined)
+				return;
+
+			// Only this call's share: ShouldRender can run inside another call that's still being decided.
+			if (_invokeAsyncDepth > 0 && Volatile.Read(ref _stateHasChangedViaInvokeAsync) > 0)
+				Interlocked.Decrement(ref _stateHasChangedViaInvokeAsync);
+			var isLastRequest = Interlocked.Decrement(ref _stateHasChangedCalls) == 0;
+			if (isLastRequest)
 				Interlocked.Exchange(ref _isIntentional, 0);
 		}
 		catch (Exception)
 		{
-			// Without the field, a declined render's mark carries over to the next render. That's all.
+			// Without the field, a declined call carries over to the next render. That's all.
 		}
 	}
 

@@ -25,7 +25,8 @@ Between two renders, the tracker collects what asked for the next one:
 - **Parameters set:** the parent rendered and passed parameters, and each one gets compared to what the component had.
 - **An event:** a handler ran, named by its method: `event: IncrementCount`.
 - **`StateHasChanged`:** counted, since Blazor folds several calls into one render: `3 StateHasChanged → 1 render`.
-  Calls made through `InvokeAsync` say so: `StateHasChanged (via InvokeAsync)`.
+  Calls made through `InvokeAsync` say so: `StateHasChanged (via InvokeAsync)`. A call that `ShouldRender` says no to
+  isn't counted. (A component that hosts its own tracker has to call `AfterStateHasChanged()` for that.)
 - **Marked intentional:** the component called `StateHasChangedIntentionally()`.
 - **Async lifecycle:** the render happened while `OnInitializedAsync` or `OnParametersSetAsync` was still running,
   around an `await`.

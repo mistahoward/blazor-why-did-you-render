@@ -18,7 +18,8 @@
 	</p>
 	<p>
 		That's Blazor, not a bug: when a parent renders, it passes its children their parameters again, and a child
-		whose parameters include an object always renders. The child's report says exactly that:
+		that has an object for a parameter renders too, unless its <code>ShouldRender</code> says no. This one doesn't
+		override it, so its report says:
 		<em>avoidable — the parent re-rendered and passed the same values</em>, asked for by
 		<em>parameters set (1)</em>, with <code>Settings</code> marked <em>unchanged</em>, and a tip to override
 		<code>ShouldRender</code> if the render is expensive.

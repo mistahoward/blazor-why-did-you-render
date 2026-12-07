@@ -1,0 +1,35 @@
+@page "/batched-calls"
+@inherits TrackedComponentBase
+
+<PageTitle>Several StateHasChanged calls, one render</PageTitle>
+
+<h1>Several StateHasChanged calls, one render</h1>
+
+<p>Tickets: <strong>@_tickets</strong>. Total: <strong>@_total</strong> euros. Points: <strong>@_points</strong>.</p>
+<button @onclick="AddTicket">Add a ticket</button>
+
+<div class="explain">
+	<p>
+		The handler calls <code>StateHasChanged</code> after each of the three fields it changes. Blazor waits until the
+		handler is done and renders once, so there's one report: <em>necessary</em>,
+		<em>_tickets, _total and _points changed</em>, asked for by
+		<em>event: AddTicket, 3 StateHasChanged → 1 render</em>.
+	</p>
+	<p>You can leave all three calls out here: Blazor renders after an event handler without them.</p>
+</div>
+
+@code {
+	private int _tickets;
+	private int _total;
+	private int _points;
+
+	private void AddTicket()
+	{
+		_tickets++;
+		StateHasChanged();
+		_total = _tickets * 12;
+		StateHasChanged();
+		_points = _total * 10;
+		StateHasChanged();
+	}
+}

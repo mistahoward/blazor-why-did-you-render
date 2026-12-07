@@ -99,7 +99,8 @@ They're in `Blazor.WhyDidYouRender.Attributes`, so add `@using Blazor.WhyDidYouR
 ### `[TrackState]`
 
 On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponent`, even with `AutoTrackSimpleTypes`
-off. It's compared by value, using the type's own `Equals`, so a new record with the same values isn't a change.
+off. It's compared by value, using the type's own `Equals` and, for an immutable type, every field as well. So a new
+record with the same values isn't a change.
 
 - `MaxComparisonDepth = 0` compares it by reference instead, so only a new instance is a change.
 - `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so

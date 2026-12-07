@@ -49,7 +49,7 @@ public partial class WhyDidYouRenderConfig
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public bool LogDetailedStateChanges { get; set; }
 
-	/// <summary>Does nothing in 4.0: values are compared one level deep.</summary>
+	/// <summary>Does nothing in 4.0: how a field is compared depends on its type and on <c>[TrackState]</c>, not on a depth.</summary>
 	[Obsolete(ObsoleteMessages.SettingDoesNothing, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public int MaxStateComparisonDepth { get; set; } = 3;

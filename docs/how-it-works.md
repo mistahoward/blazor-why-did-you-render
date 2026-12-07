@@ -58,8 +58,8 @@ event in a component that hosts its own tracker.
 **Fields,** from one render to the next. That's every instance field and auto-property of the component and its base
 classes, up to `TrackedComponentBase`, except parameters and injected services:
 
-- Simple values by value.
-- Everything else by reference, so a new instance is a change.
+- Simple values and structs, tuples included, by value.
+- Other objects by reference, so a new instance is a change.
 - `[TrackState]` members by value, every field of an immutable type included, and
   `[TrackState(TrackCollectionContents = true)]` collections by their elements.
   [Configuration](configuration.md#attributes) has the details.

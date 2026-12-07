@@ -129,6 +129,9 @@ To get a real verdict instead:
 
 - Use immutable records for what you show, and replace them instead of changing them.
 - Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable.
+- If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
+  that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
+  the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.
 - Mark anything that doesn't change what the component shows with `[IgnoreState]`: a cache, a cancellation token
   source, a service that only does work (one that saves an order, say). An `@inject` directive can't take an
   attribute, so declare the service in `@code` as `[Inject, IgnoreState]`. A primary constructor's parameter can take

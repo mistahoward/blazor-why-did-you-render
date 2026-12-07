@@ -96,6 +96,102 @@ public class CatalogVerdictTests
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<CapturedValues>().Verdict);
 	}
 
+	[Fact]
+	public void TrackState_on_a_hand_written_parameters_field_compares_it_by_value()
+	{
+		// What the docs advise: the new but equal instance isn't a change, and the component's own change still shows.
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<PriceTag>(p => p.Add(t => t.Price, new Price(5)));
+
+		cut.Render(p => p.Add(t => t.Price, new Price(5)));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceTag>().Verdict);
+
+		cut.Find("#raise").Click();
+		var raised = tracking.LastFor<PriceTag>();
+		Assert.Equal(RenderVerdict.Necessary, raised.Verdict);
+		Assert.Equal("_price", Assert.Single(raised.StateChanges).Name);
+	}
+
+	[Fact]
+	public void A_hand_written_parameters_mutable_field_changed_in_place_is_never_called_avoidable()
+	{
+		AssertCannotTellAfterAdding<UnmarkedItems>();
+		AssertCannotTellAfterAdding<TrackedItems>();
+
+		static void AssertCannotTellAfterAdding<TItems>()
+			where TItems : ItemsBase
+		{
+			var (bunit, tracking) = RecordingTrackingContext.Create();
+			using var _ = bunit;
+			var cut = bunit.Render<TItems>();
+
+			cut.Find("#add").Click();
+
+			Assert.Contains("1 items", cut.Markup);
+			var render = tracking.LastFor<TItems>();
+			Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
+			Assert.Equal(["_items"], render.UnobservedFields);
+		}
+	}
+
+	private abstract class ItemsBase : TrackedComponentBase
+	{
+		public abstract List<string> Items { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "add", () => Items.Add("x"));
+			builder.AddContent(10, $"{Items.Count} items");
+		}
+	}
+
+	private sealed class UnmarkedItems : ItemsBase
+	{
+		private List<string> _items = [];
+
+		[Parameter]
+		public override List<string> Items
+		{
+			get => _items;
+			set => _items = value;
+		}
+	}
+
+	private sealed class TrackedItems : ItemsBase
+	{
+		[TrackState]
+		private List<string> _items = [];
+
+		[Parameter]
+		public override List<string> Items
+		{
+			get => _items;
+			set => _items = value;
+		}
+	}
+
+	private sealed record Price(int Amount);
+
+	private sealed class PriceTag : TrackedComponentBase
+	{
+		[TrackState]
+		private Price _price = new(0);
+
+		[Parameter]
+		public Price Price
+		{
+			get => _price;
+			set => _price = value;
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			Button(builder, this, 0, "raise", () => _price = new(_price.Amount + 1));
+			builder.AddContent(10, _price.Amount);
+		}
+	}
+
 	private sealed class CapturedValues(int count, string label) : TrackedComponentBase
 	{
 		public CapturedValues()

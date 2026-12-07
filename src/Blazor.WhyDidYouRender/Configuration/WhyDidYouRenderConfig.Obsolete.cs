@@ -195,8 +195,6 @@ public partial class WhyDidYouRenderConfig
 #pragma warning disable WDYR001 // Reads the 3.x settings: the moved ones to forward them, all of them to say which are in use.
 	internal bool AsksForOpenTelemetryTheOldWay => EnableOpenTelemetry;
 
-	internal bool AsksForAllSpansTheOldWay => EnableOtelTraces;
-
 	internal bool AsksForLoggerTheOldWay => Output.HasFlag(TrackingOutput.Logger);
 
 	/// <summary>The 3.x settings that still work, but have a replacement, that are in use.</summary>

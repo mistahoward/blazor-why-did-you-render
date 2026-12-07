@@ -27,6 +27,7 @@ public class TrackingOptionsTests
 			[nameof(TrackingOptions.MaxChangesListed)] = 10,
 			[nameof(TrackingOptions.WritesToLogger)] = true,
 			[nameof(TrackingOptions.WritesToBrowserConsole)] = true,
+			[nameof(TrackingOptions.FallsBackToLogger)] = false,
 			[nameof(TrackingOptions.IsBrowserConsoleHeldBack)] = false,
 			[nameof(TrackingOptions.WritesTelemetryMetrics)] = false,
 			[nameof(TrackingOptions.TelemetrySpans)] = TelemetrySpans.None,

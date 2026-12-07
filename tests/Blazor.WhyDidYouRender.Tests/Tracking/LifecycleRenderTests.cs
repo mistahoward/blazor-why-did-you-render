@@ -79,6 +79,24 @@ public class LifecycleRenderTests
 		AssertListsTheClickAndTheLifecycle(tracking.LastFor<RatesPage>());
 	}
 
+	[Fact]
+	public async Task A_hosted_tracker_cannot_see_the_lifecycle()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<HostedPage>(p => p.Add(c => c.Title, "a"));
+
+		cut.Render(p => p.Add(c => c.Title, "a"));
+		var parentRender = tracking.LastFor<HostedPage>();
+		await cut.InvokeAsync(cut.Instance.Loading.SetResult);
+		var continuation = tracking.LastFor<HostedPage>();
+
+		Assert.False(parentRender.Triggers.IsLifecycleContinuation);
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.ParametersUnchanged), (parentRender.Verdict, parentRender.Reason));
+		Assert.NotSame(parentRender, continuation);
+		Assert.Equal((RenderVerdict.Undetermined, RenderReason.NoObservedTrigger), (continuation.Verdict, continuation.Reason));
+	}
+
 	private static void AssertListsTheClickAndTheLifecycle(RenderEvent render)
 	{
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.LifecycleContinuation), (render.Verdict, render.Reason));
@@ -114,6 +132,32 @@ public class LifecycleRenderTests
 			Button(builder, this, 10, "finish", Order.SetResult);
 			builder.AddContent(20, Title);
 		}
+	}
+
+	private sealed class HostedPage : ComponentBase
+	{
+		private readonly ComponentRenderTracker _tracker;
+
+		public HostedPage() => _tracker = ComponentRenderTracker.Attach(this);
+
+		[Parameter]
+		public string Title { get; set; } = "";
+
+		[IgnoreState]
+		public TaskCompletionSource Loading { get; } = new();
+
+		[Inject, IgnoreState]
+		private IServiceProvider Services { get; set; } = default!;
+
+		public override Task SetParametersAsync(ParameterView parameters)
+		{
+			_tracker.OnSetParameters(parameters, Services);
+			return base.SetParametersAsync(parameters);
+		}
+
+		protected override Task OnInitializedAsync() => Loading.Task;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Title);
 	}
 
 	/// <summary>Shows a static, which the tracker can't see.</summary>

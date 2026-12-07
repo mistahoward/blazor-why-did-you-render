@@ -89,6 +89,9 @@ internal static class RenderEventFormatter
 
 	private const int MaxValueLength = 80;
 
+	private const string ComparableValues =
+		"simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)]";
+
 	/// <summary>On its own, so an output can tell whether anyone will see a render before it formats it.</summary>
 	public static RenderSeverity SeverityOf(RenderEvent render) =>
 		render.Verdict == RenderVerdict.Avoidable || render.IsFrequent ? RenderSeverity.Warning : RenderSeverity.Info;
@@ -289,20 +292,32 @@ internal static class RenderEventFormatter
 			_ => null,
 		};
 
-	private static string UncomparableParameterTip(RenderEvent render)
+	private static string? UncomparableParameterTip(RenderEvent render)
 	{
-		var uncomparable = render.Triggers.Parameters.Where(p => p.Kind == ParameterChangeKind.CannotCompare);
-		return uncomparable.All(p => p.Current is Expression)
-			? "An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it."
-			: "Pass immutable values (records) so WhyDidYouRender can compare them. A RenderFragment or a new lambda can't be compared.";
+		var uncomparable = render.Triggers.Parameters.Where(p => p.Kind == ParameterChangeKind.CannotCompare).ToList();
+		if (uncomparable.All(p => p.Current is Expression))
+			return "An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.";
+
+		// One that can't be passed another way keeps the verdict at "can't tell", whatever is done about the others.
+		return uncomparable.All(p => p.Current is Expression || CanBePassedAnotherWay(p))
+			? $"Pass what this component shows as {ComparableValues}."
+			: null;
 	}
+
+	/// <summary>
+	/// Not for a fragment, a handler or captured attributes, which mostly hold handlers. Nor where the type isn't the
+	/// problem: there's no previous value when no property holds the parameter, and an immutable one's <c>Equals</c> threw.
+	/// </summary>
+	private static bool CanBePassedAnotherWay(ParameterChange parameter) =>
+		parameter is { Previous: not null, Current: not (null or Delegate or IReadOnlyDictionary<string, object?>) }
+		&& !ParameterDiff.IsEventCallback(parameter.Current.GetType())
+		&& !ValueComparer.CannotChangeInPlace(parameter.Current.GetType());
 
 	private static string UnobservedStateTip(RenderEvent render)
 	{
 		const string MarkIt = "doesn't change what this component shows, mark it [IgnoreState]";
 		const string OnAService = "on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.";
-		const string ShowInstead =
-			"Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
+		const string ShowInstead = $"Keep what the component shows in {ComparableValues}.";
 		var ownedService = OwnsAService(render.ComponentType)
 			? " For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field."
 			: "";

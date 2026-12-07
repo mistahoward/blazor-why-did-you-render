@@ -4,9 +4,9 @@ using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.CompilerServices;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -15,25 +15,22 @@ public class TipTests
 {
 	private const string ParentRenderedTip =
 		"When a parent renders, Blazor re-renders a child unless it can tell that no parameter changed, and it only can for strings, numbers and a few other types. If this render is expensive, override ShouldRender.";
-
 	private const string FieldTip =
-		"If a field or property doesn't change what this component shows, mark it [IgnoreState]. Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
-
+		"If a field or property doesn't change what this component shows, mark it [IgnoreState]. Keep what the component shows in simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)].";
+	private const string ParameterTip =
+		"Pass what this component shows as simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)].";
 	private const string ServiceTip =
 		"If a service doesn't change what this component shows, mark it [IgnoreState], on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.";
-
 	private const string FieldAndServiceTip =
-		"If a field, property or service doesn't change what this component shows, mark it [IgnoreState], a service on its [Inject] property (an @inject line can't take it) or its primary constructor parameter. Mark collections [TrackState(TrackCollectionContents = true)] or use immutable records, so WhyDidYouRender can see changes inside them.";
-
+		"If a field, property or service doesn't change what this component shows, mark it [IgnoreState], a service on its [Inject] property (an @inject line can't take it) or its primary constructor parameter. Keep what the component shows in simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)].";
 	private const string OwnedServiceTip =
 		"For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field.";
-
 	private const string ExpressionTip =
 		"An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.";
 
 	[Fact]
 	public void A_child_rendered_again_with_the_same_values_is_told_why_and_what_to_do() =>
-		Assert.Equal(ParentRenderedTip, TipAfterTheParentRenders(() => new Address("Main Street")));
+		Assert.Equal(ParentRenderedTip, TipAfterPassing(() => new Address("Main Street")));
 
 	/// <summary>What <see cref="ParentRenderedTip"/> says about Blazor, on a child the tracker has no part in.</summary>
 	[Theory]
@@ -59,9 +56,9 @@ public class TipTests
 			"record" => () => address,
 			"RenderFragment" => () => fragment,
 			"EventCallback with the same method" => () => EventCallback.Factory.Create(this, Save),
-			_ => CallbackWithANewLambda,
+			_ => () => CallbackWithANewLambda(),
 		};
-		var parent = bunit.Render<Parent<PlainChild>>(p => p.Add(c => c.Pass, pass));
+		var parent = bunit.Render<Parent>(p => p.Add(c => c.Pass, pass));
 
 		parent.Render();
 
@@ -69,36 +66,60 @@ public class TipTests
 	}
 
 	[Fact]
-	public void An_injected_service_can_be_marked_where_it_is_declared() => Assert.Equal(ServiceTip, TipAfterASecondRender<InjectsCart>());
-
-	[Fact]
-	public void A_service_from_a_primary_constructor_can_be_marked_there() =>
-		Assert.Equal(ServiceTip, TipAfterASecondRender(() => new CapturesCart(new Cart())));
-
-	[Fact]
-	public void A_service_a_constructor_puts_in_a_field_can_be_marked_on_the_field() =>
-		Assert.Equal(FieldTip, TipAfterASecondRender(() => new KeepsCart(new Cart())));
-
-	[Fact]
-	public void A_service_and_a_field_get_one_tip_for_both() =>
-		Assert.Equal(FieldAndServiceTip, TipAfterASecondRender<InjectsCartAndKeepsItems>());
-
-	[Fact]
-	public void The_service_a_component_owns_has_no_place_for_the_attribute_so_its_tip_makes_one() =>
+	public void A_service_is_told_where_it_can_be_marked_however_the_component_gets_it()
+	{
+		Assert.Equal(ServiceTip, TipAfterASecondRender<InjectsCartAndKeeps<int>>());
+		Assert.Equal(ServiceTip, TipAfterASecondRender(create: () => new CapturesCart(new Cart())));
 		Assert.Equal($"{ServiceTip} {OwnedServiceTip}", TipAfterASecondRender<OwnsCart>());
+		Assert.Equal(FieldAndServiceTip, TipAfterASecondRender<InjectsCartAndKeeps<List<string>>>());
+	}
 
 	[Fact]
 	public void A_component_bound_with_bind_Value_is_told_about_its_expression_not_about_records()
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create();
-		using var _ = bunit;
-		var parent = bunit.Render<BindsValue>();
+		var name = "a";
 
-		parent.Render();
+		// Passes what Razor does for @bind-Value: the value, a callback, and a new expression each time.
+		Assert.Equal(ExpressionTip, TipAfterASecondRender<BoundInput>(p => p.Bind(c => c.Value, name, value => name = value, () => name)));
+	}
 
-		var render = tracking.LastFor<BoundInput>();
-		Assert.Equal((2, RenderReason.ParameterCannotBeCompared), (render.RenderNumber, render.Reason));
-		Assert.Equal(ExpressionTip, TipOf(render));
+	/// <summary>A service that an ordinary constructor keeps is a field like any other, so the last one covers it.</summary>
+	[Fact]
+	public void A_field_gets_the_same_tip_whatever_it_holds() =>
+		Assert.All(
+			[
+				TipAfterASecondRender<Keeps<PlainChild>>(),
+				TipAfterASecondRender<Keeps<ElementReference>>(change: c => c.Value = new("just-set")),
+				TipAfterASecondRender<Keeps<IJSInProcessObjectReference>>(),
+				TipAfterASecondRender<Keeps<DotNetObjectReference<Cart>>>(),
+				TipAfterASecondRender<Keeps<List<string>>>(),
+				TipAfterASecondRender<Keeps<Cart>>(),
+			],
+			tip => Assert.Equal(FieldTip, tip)
+		);
+
+	[Fact]
+	public void A_parameter_that_can_be_passed_another_way_is_told_how()
+	{
+		var (cart, items, component) = (new Cart(), new List<string>(), new PlainChild());
+
+		Assert.Equal(ParameterTip, TipAfterPassing(() => cart));
+		Assert.Equal(ParameterTip, TipAfterPassing(() => items));
+		Assert.Equal(ParameterTip, TipAfterPassing(() => component));
+	}
+
+	[Fact]
+	public void A_parameter_nobody_can_pass_another_way_gets_no_tip_even_next_to_one_that_can()
+	{
+		var (cart, text) = (new Cart(), "a");
+		RenderFragment Fragment() => builder => builder.AddContent(0, text);
+		var attributes = new Dictionary<string, object?> { ["onclick"] = CallbackWithANewLambda() };
+
+		Assert.Null(TipAfterPassing(Fragment));
+		Assert.Null(TipAfterPassing(CallbackWithANewLambda));
+		Assert.Null(TipOfUncomparable((cart, cart), (Fragment(), Fragment())));
+		Assert.Null(TipOfUncomparable((attributes, attributes)));
+		Assert.Null(TipOfUncomparable((null, cart)));
 	}
 
 	[Theory]
@@ -108,7 +129,14 @@ public class TipTests
 	public void The_output_doc_shows_the_tip_word_for_word(string tip) =>
 		Assert.Contains($"Tip: {tip}", RepositoryFiles.Read("docs", "output.md"));
 
-	private static string? TipAfterASecondRender<TComponent>(Func<TComponent>? create = null)
+	private static string? TipAfterPassing<TValue>(Func<TValue> value) =>
+		TipAfterASecondRender<Child<TValue>>(p => p.Add(c => c.Value, value()));
+
+	private static string? TipAfterASecondRender<TComponent>(
+		Action<ComponentParameterCollectionBuilder<TComponent>>? pass = null,
+		Func<TComponent>? create = null,
+		Action<TComponent>? change = null
+	)
 		where TComponent : ComponentBase
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
@@ -116,26 +144,19 @@ public class TipTests
 		bunit.Services.AddScoped<Cart>();
 		if (create is not null)
 			bunit.ComponentFactories.Add(create);
-		var cut = bunit.Render<TComponent>();
+		var cut = bunit.Render(pass);
 
-		cut.Render();
+		change?.Invoke(cut.Instance);
+		cut.Render(pass);
 
-		var render = tracking.LastFor<TComponent>();
-		Assert.Equal((2, RenderReason.UnobservedState), (render.RenderNumber, render.Reason));
-		return TipOf(render);
+		return TipOf(tracking.EventsFor<TComponent>()[1]);
 	}
 
-	private static string? TipAfterTheParentRenders<TValue>(Func<TValue> pass)
-		where TValue : notnull
+	private static string? TipOfUncomparable(params (object? Previous, object? Current)[] values)
 	{
-		var (bunit, tracking) = RecordingTrackingContext.Create();
-		using var _ = bunit;
-		var parent = bunit.Render<Parent<Child<TValue>>>(p => p.Add(c => c.Pass, () => pass()));
-
-		parent.Render();
-
-		Assert.Equal(2, tracking.EventsFor<Child<TValue>>().Count);
-		return TipOf(tracking.LastFor<Child<TValue>>());
+		var parameters = values.Select(v => new ParameterChange("P", v.Previous, v.Current, ParameterChangeKind.CannotCompare, false));
+		var triggers = new RenderTriggers(true, [.. parameters], [], 0, false);
+		return TipOf(Renders.Create(RenderVerdict.Undetermined, RenderReason.ParameterCannotBeCompared, triggers));
 	}
 
 	private static string? TipOf(RenderEvent render) => RenderEventFormatter.Format(render, TestTrackingOptions.Default).Tip;
@@ -143,7 +164,7 @@ public class TipTests
 	/// <summary>Not static, like a component's own handler: the compiler would keep one delegate for a static method.</summary>
 	private void Save() => GC.KeepAlive(this);
 
-	private object CallbackWithANewLambda()
+	private EventCallback CallbackWithANewLambda()
 	{
 		var captured = new object();
 		return EventCallback.Factory.Create(this, () => GC.KeepAlive(captured));
@@ -156,32 +177,22 @@ public class TipTests
 		public int Count { get; set; }
 	}
 
-	private sealed class InjectsCart : TrackedComponentBase
-	{
-		[Inject]
-		public Cart Cart { get; set; } = default!;
-	}
-
 	private sealed class CapturesCart(Cart cart) : TrackedComponentBase
 	{
 		public int Count => cart.Count;
 	}
 
-	private sealed class KeepsCart : TrackedComponentBase
+	private sealed class Keeps<TValue> : TrackedComponentBase
 	{
-		private readonly Cart _cart;
-
-		public KeepsCart(Cart cart) => _cart = cart;
-
-		public int Count => _cart.Count;
+		public TValue? Value { get; set; }
 	}
 
-	private sealed class InjectsCartAndKeepsItems : TrackedComponentBase
+	private sealed class InjectsCartAndKeeps<TValue> : TrackedComponentBase
 	{
 		[Inject]
 		public Cart Cart { get; set; } = default!;
 
-		public List<string> Items { get; } = [];
+		public TValue? Value { get; set; }
 	}
 
 	private sealed class OwnsCart : OwningComponentBase<Cart>
@@ -200,25 +211,6 @@ public class TipTests
 		}
 	}
 
-	/// <summary>Passes what Razor writes for <c>&lt;BoundInput @bind-Value="_name" /&gt;</c>.</summary>
-	private sealed class BindsValue : ComponentBase
-	{
-		private string _name = "a";
-
-		protected override void BuildRenderTree(RenderTreeBuilder builder)
-		{
-			builder.OpenComponent<BoundInput>(0);
-			builder.AddComponentParameter(1, nameof(BoundInput.Value), _name);
-			builder.AddComponentParameter(
-				2,
-				nameof(BoundInput.ValueChanged),
-				EventCallback.Factory.Create(this, RuntimeHelpers.CreateInferredEventCallback(this, value => _name = value, _name))
-			);
-			builder.AddComponentParameter(3, nameof(BoundInput.ValueExpression), (Expression<Func<string>>)(() => _name));
-			builder.CloseComponent();
-		}
-	}
-
 	private sealed class BoundInput : TrackedComponentBase
 	{
 		[Parameter]
@@ -231,18 +223,10 @@ public class TipTests
 		public Expression<Func<string>>? ValueExpression { get; set; }
 	}
 
-	private sealed class Parent<TChild> : ComponentBase
-		where TChild : IComponent
+	private sealed class Child<TValue> : TrackedComponentBase
 	{
 		[Parameter]
-		public Func<object> Pass { get; set; } = default!;
-
-		protected override void BuildRenderTree(RenderTreeBuilder builder)
-		{
-			builder.OpenComponent<TChild>(0);
-			builder.AddComponentParameter(1, "Value", Pass());
-			builder.CloseComponent();
-		}
+		public TValue? Value { get; set; }
 	}
 
 	private sealed class PlainChild : ComponentBase
@@ -251,9 +235,16 @@ public class TipTests
 		public object? Value { get; set; }
 	}
 
-	private sealed class Child<TValue> : TrackedComponentBase
+	private sealed class Parent : ComponentBase
 	{
 		[Parameter]
-		public TValue? Value { get; set; }
+		public Func<object> Pass { get; set; } = default!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<PlainChild>(0);
+			builder.AddComponentParameter(1, nameof(PlainChild.Value), Pass());
+			builder.CloseComponent();
+		}
 	}
 }

@@ -1,0 +1,1 @@
+-   **Frequent renders say how many there really were.** At the default `FrequentRerenderThreshold` of 5, every flagged render used to say "6 renders in the last second", however many there were, and a threshold of 1,000 or more never flagged anything.

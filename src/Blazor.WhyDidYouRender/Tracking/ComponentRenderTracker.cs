@@ -34,11 +34,12 @@ namespace Blazor.WhyDidYouRender.Tracking;
 /// it compares changed. If handling the event makes the parent render the component too, Blazor does both in one
 /// render, and it's judged like any other the parent asks for: avoidable only if nothing changed and the tracker can
 /// see everything the component holds.
-/// Call <see cref="OnStateHasChanged"/> before your own <c>StateHasChanged</c> calls to have them counted.
+/// Call <see cref="BeforeStateHasChanged"/> right before your own <c>StateHasChanged</c> calls to have them counted.
 /// </para>
 /// </remarks>
 public sealed class ComponentRenderTracker
 {
+	private readonly TimeProvider _clock;
 	private readonly ComponentBase _component;
 	private readonly Type _componentType;
 
@@ -69,11 +70,16 @@ public sealed class ComponentRenderTracker
 	private Dictionary<string, object?>? _previousUnmatchedValues;
 	private Dictionary<string, object?>? _previousParameterSnapshots;
 
-	private long[] _recentRenderTimestamps = [];
-	private int _nextRenderTimestamp;
+	/// <summary>
+	/// Each millisecond of the last second that had a render, with how many renders came before it. Renders in the same
+	/// millisecond share an entry, so there are never more than 1,000, whatever the render rate.
+	/// </summary>
+	private readonly Queue<(long Millisecond, int RendersBefore)> _rendersByMillisecond = new();
+	private long _lastRenderMillisecond = -1;
 
-	private ComponentRenderTracker(ComponentBase component)
+	private ComponentRenderTracker(ComponentBase component, TimeProvider clock)
 	{
+		_clock = clock;
 		_component = component;
 		_componentType = component.GetType();
 		_catalog = TrackedFieldCatalog.For(_componentType);
@@ -85,10 +91,14 @@ public sealed class ComponentRenderTracker
 	/// </summary>
 	/// <param name="component">The component to track.</param>
 	/// <returns>The component's tracker. Keep it in a field and call <see cref="OnSetParameters"/> from <c>SetParametersAsync</c>.</returns>
-	public static ComponentRenderTracker Attach(ComponentBase component)
+	public static ComponentRenderTracker Attach(ComponentBase component) => Attach(component, TimeProvider.System);
+
+	/// <param name="component">The component to track.</param>
+	/// <param name="clock">What renders per second are counted with. Tests pass one they move themselves.</param>
+	internal static ComponentRenderTracker Attach(ComponentBase component, TimeProvider clock)
 	{
 		ArgumentNullException.ThrowIfNull(component);
-		return new ComponentRenderTracker(component);
+		return new ComponentRenderTracker(component, clock);
 	}
 
 	/// <summary>
@@ -132,11 +142,15 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>
-	/// Records an explicit <c>StateHasChanged</c> request. Safe to call from any thread. Called from anywhere but the
-	/// component's renderer thread, it isn't counted: Blazor throws there, or ignores the call when a render is
-	/// already queued, so it asks for nothing. It's reported instead, once per component.
+	/// Records an explicit <c>StateHasChanged</c> request. Call it right before your own <c>StateHasChanged()</c>: if you
+	/// call it after, the render may already have run, and the request is counted on the next render instead.
 	/// </summary>
-	public void OnStateHasChanged() => RecordStateHasChanged(isIntentional: false);
+	/// <remarks>
+	/// Safe to call from any thread. Called from anywhere but the component's renderer thread, it isn't counted: Blazor
+	/// throws there, or ignores the call when a render is already queued, so it asks for nothing. It's reported instead,
+	/// once per component.
+	/// </remarks>
+	public void BeforeStateHasChanged() => RecordStateHasChanged(isIntentional: false);
 
 	/// <summary>Whether WhyDidYouRender's services were found, so there's a point in marking <c>InvokeAsync</c> work.</summary>
 	internal bool IsConnected => Volatile.Read(ref _context) is not null;
@@ -161,12 +175,13 @@ public sealed class ComponentRenderTracker
 	/// <summary>
 	/// Records a <c>StateHasChanged</c> request the component makes on purpose, such as the second call a component
 	/// library sometimes needs to show a refresh. The next render is reported as intentional and never called
-	/// avoidable. Call it just before <c>StateHasChanged</c>. Safe to call from any thread.
+	/// avoidable. Call it right before your own <c>StateHasChanged()</c>: if you call it after, the render may already
+	/// have run without the mark, and the next render gets it instead. Safe to call from any thread.
 	/// </summary>
-	public void OnStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
+	public void BeforeStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
 
 	/// <summary>
-	/// <see cref="OnStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
+	/// <see cref="BeforeStateHasChangedIntentionally"/>, saying whether the mark was made on the renderer's thread of a
 	/// connected tracker: only then may <see cref="AfterStateHasChangedIntentionally"/> follow.
 	/// </summary>
 	internal bool MarkStateHasChangedIntentionally() => RecordStateHasChanged(isIntentional: true);
@@ -448,7 +463,7 @@ public sealed class ComponentRenderTracker
 		var (verdict, reason) = isFirstRender
 			? (RenderVerdict.FirstRender, RenderReason.None)
 			: Judge(options, plan.HasUnobservedMembers || cutShort is not null, triggers, stateChanges);
-		var rendersInLastSecond = RecordRenderTime(options);
+		var rendersInLastSecond = CountRendersInLastSecond();
 
 		return new PendingRender(
 			this,
@@ -511,8 +526,21 @@ public sealed class ComponentRenderTracker
 	private static bool IsExplainedByTheParent(FieldChange change, RenderTriggers triggers) =>
 		change.IsParameter
 		&& triggers.Parameters.Any(p =>
-			p.Kind != ParameterChangeKind.Unchanged && string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase)
+			string.Equals(p.Name, change.Name, StringComparison.OrdinalIgnoreCase) && IsExplainedBy(p.Kind, change)
 		);
+
+	/// <summary>
+	/// A new instance equal to the one it replaced explains a new reference, never a new value. If the value differs
+	/// from the last render's, the component assigned it, before the parent passed its own or after (in
+	/// <c>OnParametersSet</c>, say).
+	/// </summary>
+	private static bool IsExplainedBy(ParameterChangeKind kind, FieldChange change) =>
+		kind switch
+		{
+			ParameterChangeKind.Unchanged => false,
+			ParameterChangeKind.EqualValue => ValueComparer.AreEqual(change.Previous, change.Current, ComparisonMode.Value),
+			_ => true,
+		};
 
 	private FieldPlan PlanFor(TrackingOptions options)
 	{
@@ -586,28 +614,19 @@ public sealed class ComponentRenderTracker
 		return triggers;
 	}
 
-	private int RecordRenderTime(TrackingOptions options)
+	/// <summary>Counts the renders in the last 1,000 milliseconds, this one included.</summary>
+	private int CountRendersInLastSecond()
 	{
-		var bufferSize = (int)Math.Clamp(Math.Ceiling(options.FrequentRenderThreshold) + 1, 2, 1_000);
-		if (_recentRenderTimestamps.Length != bufferSize)
+		var now = _clock.GetElapsedTime(0).Ticks / TimeSpan.TicksPerMillisecond;
+		if (now != _lastRenderMillisecond)
 		{
-			_recentRenderTimestamps = new long[bufferSize];
-			_nextRenderTimestamp = 0;
+			_rendersByMillisecond.Enqueue((now, _renderCount - 1));
+			_lastRenderMillisecond = now;
 		}
 
-		var now = Stopwatch.GetTimestamp();
-		_recentRenderTimestamps[_nextRenderTimestamp] = now;
-		_nextRenderTimestamp = (_nextRenderTimestamp + 1) % bufferSize;
-
-		var oneSecondAgo = now - Stopwatch.Frequency;
-		var rendersInLastSecond = 0;
-		foreach (var timestamp in _recentRenderTimestamps)
-		{
-			if (timestamp != 0 && timestamp > oneSecondAgo)
-				rendersInLastSecond++;
-		}
-
-		return rendersInLastSecond;
+		while (_rendersByMillisecond.Peek().Millisecond <= now - 1_000)
+			_rendersByMillisecond.Dequeue();
+		return _renderCount - _rendersByMillisecond.Peek().RendersBefore;
 	}
 
 	private void ForgetBaseline()

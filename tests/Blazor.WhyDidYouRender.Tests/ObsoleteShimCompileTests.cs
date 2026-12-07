@@ -12,9 +12,13 @@ public class ObsoleteShimCompileTests
 {
 	private const string UsesShims = """
 		using Blazor.WhyDidYouRender.Aspire;
+		using Blazor.WhyDidYouRender.Attributes;
 		using Blazor.WhyDidYouRender.Configuration;
 		using Blazor.WhyDidYouRender.Extensions;
 		using Microsoft.Extensions.DependencyInjection;
+
+		[StateTrackingOptions(AutoTrackSimpleTypes = false)]
+		public class Widget { }
 
 		public static class App
 		{
@@ -22,6 +26,12 @@ public class ObsoleteShimCompileTests
 			{
 				provider.InitializeSSRServices();
 				services.AddWhyDidYouRenderAspire();
+				services.AddWhyDidYouRender(config =>
+				{
+					config.AutoTrackSimpleTypes = false;
+					config.DetectUnnecessaryRerenders = false;
+					config.MaxParameterChangesToLog = 5;
+				});
 				return new WhyDidYouRenderConfig { EnableOpenTelemetry = true, IncludeUserInfo = false, Output = TrackingOutput.Logger };
 			}
 		}
@@ -40,7 +50,7 @@ public class ObsoleteShimCompileTests
 		var errors = Errors(Compile(UsesShims, suppressWdyr001: false));
 
 		Assert.All(errors, error => Assert.Equal("WDYR001", error.Id));
-		Assert.Equal(5, errors.Count);
+		Assert.Equal(9, errors.Count);
 	}
 
 	[Fact]

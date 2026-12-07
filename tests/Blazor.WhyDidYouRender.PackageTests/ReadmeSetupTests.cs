@@ -1,86 +1,129 @@
-using System.Diagnostics;
-using System.IO.Compression;
 using System.Text.RegularExpressions;
+using static Blazor.WhyDidYouRender.PackageTests.PackedLibraries;
 
 namespace Blazor.WhyDidYouRender.PackageTests;
 
 /// <summary>
-/// Sets up a new Blazor Web App the way README.md says, against the package as it's packed, and builds it. The code
-/// comes from the README's own code blocks, and getting-started.md's, so a step they leave out (a missing
-/// <c>@using</c>, say) fails here before anyone copies it.
+/// Sets up new Blazor Web Apps the way the docs say, against the packages as they're packed, then builds and runs them.
+/// The code is the docs' own code blocks, so a step they leave out (a missing <c>@using</c>, say) fails here before
+/// anyone copies it. The setup goes where a reader puts it; every other block only has to compile, in a file of its own.
 /// </summary>
-public partial class ReadmeSetupTests
+public partial class ReadmeSetupTests(PackedLibraries packages) : IClassFixture<PackedLibraries>
 {
-	private const string AppName = "ReadmeCheck";
-	private const string PackageId = "Blazor.WhyDidYouRender";
+	private const string ServerBuilder = "WebApplicationBuilder builder";
+	private const string ClientBuilder = "Microsoft.AspNetCore.Components.WebAssembly.Hosting.WebAssemblyHostBuilder builder";
 
-	[Fact(Timeout = 900_000)]
-	public async Task The_README_setup_builds_in_a_new_Blazor_Web_App()
+	[Theory(Timeout = 600_000)]
+	[InlineData("net8.0")]
+	[InlineData("net9.0")]
+	[InlineData("net10.0")]
+	public async Task The_README_and_getting_started_work_in_a_new_app(string framework)
 	{
-		var root = RepositoryRoot();
-		var work = Directory.CreateTempSubdirectory("wdyr-readme-").FullName;
-		// A version of its own, so NuGet's cache can never hand back an older build.
-		var version = $"0.0.0-readme.{DateTime.UtcNow:yyyyMMddHHmmss}";
-		try
-		{
-			// The repository's SDK, not whatever newer one the machine has.
-			File.Copy(Path.Combine(root, "global.json"), Path.Combine(work, "global.json"));
-			var feed = Directory.CreateDirectory(Path.Combine(work, "feed")).FullName;
-			var library = Path.Combine(root, "src", PackageId, $"{PackageId}.csproj");
-			await DotnetAsync(root, "pack", library, "-c", "Release", "-o", feed, $"-p:Version={version}");
-			AssertPackageHasTheScriptAndTheReadme(Path.Combine(feed, $"{PackageId}.{version}.nupkg"));
+		var readme = new CodeBlocks(packages.Root, "README.md");
+		var guide = new CodeBlocks(packages.Root, "docs/getting-started.md");
+		var app = await packages.NewAppAsync("ReadmeCheck", framework, "Auto");
+		var server = Path.Combine(app, "ReadmeCheck");
+		var client = Path.Combine(app, "ReadmeCheck.Client");
+		await DotnetAsync(server, "add", "package", Core, "--version", packages.Version);
+		await DotnetAsync(client, "add", "package", Core, "--version", packages.Version);
 
-			var app = Path.Combine(work, AppName);
-			await DotnetAsync(work, "new", "blazor", "-o", app, "--interactivity", "Auto", "--framework", "net10.0");
-			await File.WriteAllTextAsync(Path.Combine(app, "nuget.config"), NuGetConfig(feed));
-			var server = Path.Combine(app, AppName);
-			var client = Path.Combine(app, $"{AppName}.Client");
-			await DotnetAsync(app, "add", Path.Combine(server, $"{AppName}.csproj"), "package", PackageId, "--version", version);
-			await DotnetAsync(app, "add", Path.Combine(client, $"{AppName}.Client.csproj"), "package", PackageId, "--version", version);
+		var registration = readme.Take("Set it up");
+		AddRegistration(server, registration, "var app = builder.Build();");
+		AddRegistration(client, registration, "await builder.Build().RunAsync();");
+		TrackComponent(Path.Combine(client, "Pages", "Counter.razor"), readme.Take("Set it up", "razor"));
+		TrackComponent(Path.Combine(server, "Components", "Pages", "Weather.razor"), guide.Take("Track a component", "razor"));
 
-			var setup = Section(await File.ReadAllTextAsync(Path.Combine(root, "README.md")), "## Set it up");
-			AddRegistration(Path.Combine(server, "Program.cs"), CodeBlock(setup, "csharp"), "var app = builder.Build();");
-			AddRegistration(Path.Combine(client, "Program.cs"), CodeBlock(setup, "csharp"), "await builder.Build().RunAsync();");
-			TrackComponent(Path.Combine(client, "Pages", "Counter.razor"), CodeBlock(setup, "razor"));
-			var gettingStarted = await File.ReadAllTextAsync(Path.Combine(root, "docs", "getting-started.md"));
-			var trackAComponent = CodeBlock(Section(gettingStarted, "## Track a component"), "razor");
-			TrackComponent(Path.Combine(server, "Components", "Pages", "Weather.razor"), trackAComponent);
+		AddSnippet(server, "WebAppServer", ServerBuilder, guide.Take("Blazor Web App"));
+		AddSnippet(client, "WebAppClient", ClientBuilder, guide.Take("Blazor Web App"));
+		// The template's own Program.cs has these usings and the App component.
+		var standaloneUsings = "using Microsoft.AspNetCore.Components.WebAssembly.Hosting;\nusing App = ReadmeCheck.Client.Pages.Counter;";
+		AddSnippet(client, "Standalone", "string[] args", guide.Take("Standalone WebAssembly"), standaloneUsings);
+		AddSnippet(server, "Settings", ServerBuilder, guide.Take("Settings"));
+		// It wraps the registration the reader already has, whose using is already there.
+		AddSnippet(
+			server,
+			"OnlyInDevelopment",
+			ServerBuilder,
+			guide.Take("Only in development"),
+			"using Blazor.WhyDidYouRender.Extensions;"
+		);
+		await File.WriteAllTextAsync(
+			Path.Combine(server, "OrderGrid.cs"),
+			guide.Take("Components that already have a base class")
+				+ "public class SomeLibraryComponentBase : Microsoft.AspNetCore.Components.ComponentBase;"
+		);
+		// MAUI needs its workload, so maui.yml builds the sample instead.
+		_ = guide.Take("MAUI Hybrid");
+		// The Aspire README's own setup, which the other test builds and runs.
+		var aspireSetup = new CodeBlocks(packages.Root, $"src/{Aspire}/README.md").Take("Set it up");
+		Assert.Equal(aspireSetup, guide.Take("OpenTelemetry and the Aspire dashboard"));
+		readme.AssertAllTaken();
+		guide.AssertAllTaken();
 
-			await DotnetAsync(app, "build", Path.Combine(server, $"{AppName}.csproj"));
-
-			// The app serves the browser console script from the package.
-			var manifests = Directory.GetFiles(Path.Combine(server, "bin"), "*.staticwebassets*.json", SearchOption.AllDirectories);
-			Assert.Contains(manifests, manifest => File.ReadAllText(manifest).Contains("whydidyourender.js", StringComparison.Ordinal));
-		}
-		finally
-		{
-			TryDelete(work);
-			TryDelete(Path.Combine(GlobalPackagesFolder(), PackageId.ToLowerInvariant(), version));
-		}
+		await using var running = await BuildAndRunAsync(server, "ReadmeCheck", framework);
+		await running.AssertServesAsync("/counter");
+		await running.WaitForLogAsync(RenderOf("Counter"));
+		await running.AssertServesAsync("/weather");
+		await running.WaitForLogAsync(RenderOf("Weather"));
+		await running.AssertServesAsync($"/_content/{Core}/whydidyourender.js");
 	}
 
-	private static void AssertPackageHasTheScriptAndTheReadme(string package)
+	[Theory(Timeout = 600_000)]
+	[InlineData("net8.0")]
+	[InlineData("net9.0")]
+	[InlineData("net10.0")]
+	public async Task The_Aspire_README_works_in_a_new_app(string framework)
 	{
-		using var archive = ZipFile.OpenRead(package);
-		var entries = archive.Entries.Select(e => e.FullName).ToList();
-		Assert.Contains("staticwebassets/whydidyourender.js", entries);
-		Assert.Contains("README.md", entries);
+		var readme = new CodeBlocks(packages.Root, $"src/{Aspire}/README.md");
+		var app = await packages.NewAppAsync("AspireCheck", framework, "Server");
+		await DotnetAsync(app, "add", "package", Aspire, "--version", packages.Version);
+		// What the README's AddOtlpExporter and Sdk come from, at the OpenTelemetry version the package itself asks for.
+		await DotnetAsync(app, "add", "package", "OpenTelemetry.Exporter.OpenTelemetryProtocol", "--version", "1.15.3");
+
+		AddRegistration(app, readme.Take("Set it up"), "var app = builder.Build();");
+		// It adds to the block above it, whose using is already there.
+		AddSnippet(app, "Configured", ServerBuilder, readme.Take("Set it up"), $"using {Aspire};");
+		AddSnippet(app, "OwnProvider", "", readme.Take("Your own OpenTelemetry setup"));
+		readme.AssertAllTaken();
+		var track = new CodeBlocks(packages.Root, "README.md").Take("Set it up", "razor");
+		TrackComponent(Path.Combine(app, "Components", "Pages", "Weather.razor"), track);
+
+		await using var running = await BuildAndRunAsync(app, "AspireCheck", framework);
+		await running.AssertServesAsync("/weather");
+		await running.WaitForLogAsync(RenderOf("Weather"));
 	}
 
-	/// <summary>Adds the code block's <c>using</c>s at the top of Program.cs and its statements before <paramref name="anchor"/>.</summary>
-	private static void AddRegistration(string program, string block, string anchor)
+	private static async Task<RunningApp> BuildAndRunAsync(string project, string name, string framework)
 	{
-		var lines = block.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-		var usings = lines.Where(line => line.StartsWith("using ", StringComparison.Ordinal));
-		var statements = lines.Where(line => !line.StartsWith("using ", StringComparison.Ordinal));
+		await DotnetAsync(project, "build");
+		return new RunningApp(project, Path.Combine(project, "bin", "Debug", framework, $"{name}.dll"));
+	}
+
+	private static string RenderOf(string component) => $@"Blazor\.WhyDidYouRender\.Renders\[\d+\]\s+.*\b{component}\b";
+
+	/// <summary>Adds the block's <c>using</c>s at the top of Program.cs and its statements before <paramref name="anchor"/>.</summary>
+	private static void AddRegistration(string project, string block, string anchor)
+	{
+		var program = Path.Combine(project, "Program.cs");
 		var code = File.ReadAllText(program);
 		Assert.True(
 			code.Contains(anchor, StringComparison.Ordinal),
 			$"The template's {program} has no `{anchor}` to add the registration before."
 		);
-		code = code.Replace(anchor, $"{string.Join('\n', statements)}\n\n{anchor}", StringComparison.Ordinal);
-		File.WriteAllText(program, $"{string.Join('\n', usings)}\n{code}");
+		var (usings, statements) = SplitUsings(block);
+		File.WriteAllText(program, $"{usings}\n{code.Replace(anchor, $"{statements}\n{anchor}", StringComparison.Ordinal)}");
 	}
+
+	/// <summary>Puts the block in a method in a file of its own, so it can't lean on another block's <c>using</c>s.</summary>
+	private static void AddSnippet(string project, string name, string parameter, string block, string readerHas = "")
+	{
+		var (usings, statements) = SplitUsings(block);
+		var method = $"internal static class {name}\n{{\npublic static void Use({parameter})\n{{\n{statements}\n}}\n}}\n";
+		File.WriteAllText(Path.Combine(project, $"{name}.cs"), $"{usings}\n{readerHas}\n{method}");
+	}
+
+	private static (string Usings, string Statements) SplitUsings(string block) =>
+		(string.Join('\n', UsingDirective().Matches(block)), UsingDirective().Replace(block, ""));
 
 	/// <summary>Puts the code block under the component's <c>@page</c> directive.</summary>
 	private static void TrackComponent(string component, string block)
@@ -92,98 +135,7 @@ public partial class ReadmeSetupTests
 		File.WriteAllLines(component, lines);
 	}
 
-	/// <summary>The text from <paramref name="heading"/> to the next heading at the same level.</summary>
-	private static string Section(string markdown, string heading)
-	{
-		var text = markdown.Replace("\r\n", "\n", StringComparison.Ordinal);
-		var start = text.IndexOf($"\n{heading}\n", StringComparison.Ordinal);
-		Assert.True(start >= 0, $"No `{heading}` section.");
-		var next = text.IndexOf("\n## ", start + heading.Length + 1, StringComparison.Ordinal);
-		return next < 0 ? text[start..] : text[start..next];
-	}
-
-	private static string CodeBlock(string section, string language)
-	{
-		var block = FencedBlock().Matches(section).FirstOrDefault(m => m.Groups["language"].Value == language);
-		Assert.True(block is not null, $"No ```{language} block in:\n{section}");
-		return block.Groups["code"].Value;
-	}
-
-	private static string NuGetConfig(string feed) =>
-		$"""
-			<?xml version="1.0" encoding="utf-8"?>
-			<configuration>
-			  <packageSources>
-			    <clear />
-			    <add key="local" value="{feed}" />
-			    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-			  </packageSources>
-			</configuration>
-			""";
-
-	private static async Task DotnetAsync(string workingDirectory, params string[] arguments)
-	{
-		var start = new ProcessStartInfo("dotnet")
-		{
-			WorkingDirectory = workingDirectory,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-		};
-		foreach (var argument in arguments)
-			start.ArgumentList.Add(argument);
-		// `dotnet test` sets MSBuild variables for its own build; a child build that inherits them can pick the wrong SDK.
-		foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("MSBUILD", StringComparison.OrdinalIgnoreCase)).ToList())
-			start.Environment.Remove(name);
-		start.Environment["DOTNET_NOLOGO"] = "true";
-		start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "true";
-
-		using var process = Process.Start(start)!;
-		var output = process.StandardOutput.ReadToEndAsync();
-		var errors = process.StandardError.ReadToEndAsync();
-		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-		try
-		{
-			await process.WaitForExitAsync(timeout.Token);
-		}
-		catch (OperationCanceledException)
-		{
-			process.Kill(entireProcessTree: true);
-			throw new TimeoutException($"`dotnet {string.Join(' ', arguments)}` took more than five minutes.");
-		}
-		var log = await output + await errors;
-		Assert.True(
-			process.ExitCode == 0,
-			$"`dotnet {string.Join(' ', arguments)}` failed with exit code {process.ExitCode}:\n{Tail(log)}"
-		);
-	}
-
-	private static string Tail(string log) => log.Length <= 6_000 ? log : $"…{log[^6_000..]}";
-
-	private static string GlobalPackagesFolder() =>
-		Environment.GetEnvironmentVariable("NUGET_PACKAGES")
-		?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
-
-	private static void TryDelete(string directory)
-	{
-		try
-		{
-			if (Directory.Exists(directory))
-				Directory.Delete(directory, recursive: true);
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			// A build server can hold a file for a moment; the temp folder is cleaned up eventually anyway.
-		}
-	}
-
-	private static string RepositoryRoot()
-	{
-		for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-			if (File.Exists(Path.Combine(directory.FullName, "Blazor.WhyDidYouRender.sln")))
-				return directory.FullName;
-		throw new DirectoryNotFoundException($"No Blazor.WhyDidYouRender.sln above {AppContext.BaseDirectory}.");
-	}
-
-	[GeneratedRegex(@"```(?<language>\w+)\n(?<code>.*?)```", RegexOptions.Singleline)]
-	private static partial Regex FencedBlock();
+	// Not `using var`, which is a statement.
+	[GeneratedRegex(@"^using [\w.]+;$", RegexOptions.Multiline)]
+	private static partial Regex UsingDirective();
 }

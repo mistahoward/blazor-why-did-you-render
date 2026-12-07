@@ -1,0 +1,1 @@
+-   A unit test about background `StateHasChangedIntentionally` calls no longer fails now and then on a busy machine.

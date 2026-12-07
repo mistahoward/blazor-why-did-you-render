@@ -72,7 +72,7 @@ public class ObsoleteShimCompileTests
 	private static List<Diagnostic> Errors(CSharpCompilation compilation) =>
 		[.. compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
 
-	private static CSharpCompilation Compile(string source, bool suppressWdyr001)
+	internal static CSharpCompilation Compile(string source, bool suppressWdyr001)
 	{
 		var options = new CSharpCompilationOptions(
 			OutputKind.DynamicallyLinkedLibrary,

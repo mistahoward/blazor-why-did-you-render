@@ -39,12 +39,12 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 
 | Command | What it does |
 | --- | --- |
-| `dotnet build Blazor.WhyDidYouRender.sln` | Builds everything. Warnings are errors. |
+| `dotnet build Blazor.WhyDidYouRender.sln` | Builds everything but the MAUI sample. Warnings are errors. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. Takes a few seconds. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
-| `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs both libraries, then builds and runs six new apps set up with the docs' own code, two each on .NET 8, 9 and 10. Needs nuget.org and the .NET 8 and 9 ASP.NET Core runtimes. One to two minutes. |
-| `dotnet tool restore && dotnet csharpier format .` | Formats the code. CI runs `dotnet csharpier check .` |
+| `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs both libraries, then builds and runs nine new apps set up with the docs' own code, three each on .NET 8, 9 and 10. Also checks how the build compiles the browser script. Needs nuget.org and the .NET 8 and 9 ASP.NET Core runtimes. A few minutes. |
+| `dotnet csharpier format .` | Formats the code. Run `dotnet tool restore` once first. CI runs `dotnet csharpier check .` |
 | `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
 
 The E2E tests have [their own README](tests/Blazor.WhyDidYouRender.E2E/README.md), including how to read a failed
@@ -60,28 +60,38 @@ test's trace.
 - `src/Blazor.WhyDidYouRender.Aspire/` is the OpenTelemetry add-on.
 - `tests/Blazor.WhyDidYouRender.Tests/` has the unit tests (xUnit and bUnit). `tests/Blazor.WhyDidYouRender.E2E/`
   has the Playwright tests, and `tests/Blazor.WhyDidYouRender.E2E.App*` the app they drive.
-- `samples/` has the sample apps. Every page lives in `samples/Shared`.
+  `tests/Blazor.WhyDidYouRender.PackageTests/` tries the packages and the docs' code in new apps.
+- `samples/` has the sample apps. Every page lives in `samples/Shared`, so every sample shows it. A new feature gets a
+  page there.
+- `Blazor.WhyDidYouRender.DevHost.*` is an Aspire host for trying the OpenTelemetry output. It's never published.
+- `Directory.Packages.props` has every package version. Add new ones there, not in a project file.
 
 [CLAUDE.md](CLAUDE.md) goes into more detail, and it's what the AI assistant working on this repo reads.
 
 ## The rules
 
 - **No false "avoidable".** A render only gets called avoidable when the tracker can see everything that could have
-  changed. Anything it can't see into makes it "can't tell". The rules live in `ComponentRenderTracker.Judge`, and
-  [How it works](docs/how-it-works.md#the-verdict) describes them. Change both together, with tests.
+  changed. Anything it can't see into makes it "can't tell". The rules live in `ComponentRenderTracker.Judge`
+  and `TrackedFieldCatalog.BuildPlan`, and [How it works](docs/how-it-works.md#the-verdict) describes them. Change the
+  code and the page together, with tests.
 - **Tracking never throws into the app's code,** and never holds up a render.
 - **No static mutable state,** except caches of type information keyed by `Type`, which Hot Reload clears. What a
   component's tracking knows lives on its tracker.
 - **Off the renderer's thread, touch only `Interlocked` counters and flags.**
-- **Every setting has a test that shows its effect,** and a row in [configuration.md](docs/configuration.md). A test
-  fails if one is missing.
-- **No `Console.*` in `src`.** The build bans it.
-- **Public API has XML docs.** A missing one fails the build.
+- **Every setting has a test that shows its effect,** and a row in [configuration.md](docs/configuration.md). Another
+  test fails if the row is missing.
+- **No `Console.*` and no blocking calls in `src`,** like `Task.Wait`, `.Result`, `GetAwaiter().GetResult()` or
+  `Thread.Sleep`. The build bans them (RS0030).
+- **Public API has XML docs,** and is listed in the project's `PublicAPI.Unshipped.txt`. The build fails if a doc is
+  missing (CS1591), or if the list is out of date (RS0016 or RS0017). Your IDE's quick fix updates the list, and so does
+  `dotnet format analyzers <csproj> --diagnostics RS0016 RS0017 --severity info`.
 - **Tests catch real mistakes.** Check that a new test fails without your change. Never skip a test, weaken a check
   or add a suppression just to get to green.
 
 Changing what the browser console prints means changing four things together: `RenderEventFormatter`, the script,
-`BrowserConsoleContractTests` (which pins the output word for word) and [output.md](docs/output.md).
+`BrowserConsoleContractTests` (which pins the output word for word) and [output.md](docs/output.md). Any change to the
+script also needs a new `BrowserConsoleSink.ScriptVersion`, so browsers don't keep using the old one from their cache. A
+unit test fails until you set it, and tells you the value.
 
 ## Code style
 
@@ -98,11 +108,12 @@ not what.
 - **Every pull request adds a changelog fragment,** a file in [changelog.d/](changelog.d/README.md) named
   `<slug>.<section>.md`, holding the line(s) for [CHANGELOG.md](CHANGELOG.md) written for someone using the package.
   Don't edit `CHANGELOG.md` itself: fragments are folded in at release time. Changes to tests, CI, samples or the dev
-  host use the `repository` section. `dotnet run eng/changelog.cs -- check` checks your branch, and CI runs it too.
+  host use the `repository` section. Once you've committed, `dotnet run eng/changelog.cs -- check` checks your branch.
 - **Say what you verified** in the pull request: what you ran, and what you didn't.
 
-CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two packages, and runs the E2E tests
-against the app in-process and published with trimming.
+CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two
+packages, runs the package tests, and runs the E2E tests twice: against the app in-process, and published with trimming.
+If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample too.
 
 ## Releases
 

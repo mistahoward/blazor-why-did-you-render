@@ -32,12 +32,12 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `Enabled` | `true` | Turns tracking on and off. When it's turned back on, each component's next render is reported as a first render: a fresh baseline. |
-| `Output` | `Both` | Where renders go: `Console` (through `ILogger`), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once. |
+| `Output` | `Both` | Where renders go: `Console` (`ILogger`, so wherever your app's logging goes, not only a console), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once. |
 | `AllowBrowserConsoleOutsideDevelopment` | `false` | Lets a server outside the Development environment write to the browser console. With it off there, `Output`'s `BrowserConsole` part is ignored. `ILogger`, OpenTelemetry, WebAssembly and MAUI Hybrid aren't affected. See [Privacy](#privacy). |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
 | `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
 | `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, a render is "can't tell" whenever the component has a field that could have changed, unless a parameter changed or the render was marked intentional. |
-| `AutoTrackSimpleTypes` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple types by value, everything else by reference. Despite the name, it isn't only simple types. With it off, only `[TrackState]` members are compared. |
+| `AutoTrackFields` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple types by value, everything else by reference. With it off, only `[TrackState]` members are compared. |
 | `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase`. |
 | `MaxTrackedFieldsPerComponent` | `50` | The most fields compared per component. `[TrackState]` members go first. Fields past the limit aren't compared, so a component that has any gets "can't tell" instead of avoidable. |
 | `IncludeInStateTracking` | none | Component names whose fields are compared. When it's set, other components' fields aren't. |
@@ -46,10 +46,10 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `ExcludeComponents` | none | Component class names never tracked. |
 | `IncludeNamespaces` | none | Full type names, namespace included, to track: `MyApp.Orders.*`. When it's set, nothing else is tracked. |
 | `ExcludeNamespaces` | none | Full type names never tracked. |
-| `DetectUnnecessaryRerenders` | `true` | Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell", with the reason "avoidable-render detection is off". |
+| `DetectAvoidableRenders` | `true` | Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell", with the reason "avoidable-render detection is off". |
 | `FrequentRerenderThreshold` | `5` | Renders per second, per component, above which a render gets flagged as frequent: it logs as a warning and says how many renders there were in the last second. `0` turns the flag off. |
 | `TrackPerformance` | `true` | Times each render's `BuildRenderTree`. With it off, renders have no time, and there's no render-time metric. |
-| `MaxParameterChangesToLog` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". |
+| `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". |
 | `OpenTelemetrySpans` | `None` | Which renders get a span when `Output` includes `OpenTelemetry`: `None`, `Avoidable` or `All`. Each span is its own trace, linked to whatever was running when the render happened. |
 | `EnableOtelMetrics` | `true` | Records the render metrics when `Output` includes `OpenTelemetry`. Turn it off if you only want spans. |
 
@@ -77,7 +77,7 @@ list and an exclude list, the exclusion wins.
 
 ### Settings that can't mean anything
 
-A negative `MaxTrackedFieldsPerComponent` or `MaxParameterChangesToLog`, a `FrequentRerenderThreshold` below zero or
+A negative `MaxTrackedFieldsPerComponent` or `MaxChangesListed`, a `FrequentRerenderThreshold` below zero or
 not a number, and an `OpenTelemetrySpans`, `Verbosity` or `Output` value that doesn't exist are all errors. A Server
 app with one of them stops at startup and tells you which. In WebAssembly and MAUI, tracking switches off and logs
 why. If a reload brings one in, the previous settings stay put. With `Enabled` set to `false`, none of that happens:
@@ -89,7 +89,8 @@ Settings that are allowed but probably not what you meant get a warning: trackin
 tracked component renders), and a reload logs only the ones that are new.
 
 3.x settings still load, but most of them don't do anything anymore. The
-[migration guide](migrating-to-v4.md#settings-that-do-nothing) lists them.
+[migration guide](migrating-to-v4.md#settings-that-do-nothing) lists them, and the ones that
+[have a new name](migrating-to-v4.md#settings-that-moved).
 
 ## Attributes
 
@@ -98,7 +99,7 @@ They're in `Blazor.WhyDidYouRender.Attributes`, so add `@using Blazor.WhyDidYouR
 
 ### `[TrackState]`
 
-On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponent`, even with `AutoTrackSimpleTypes`
+On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponent`, even with `AutoTrackFields`
 off. It's compared by value, using the type's own `Equals` and, for an immutable type, every field as well. So a new
 record with the same values isn't a change.
 
@@ -138,7 +139,7 @@ On a component class: don't compare its fields. Its parameters are still compare
 ### `[StateTrackingOptions]`
 
 On a component class, to change the state-tracking settings for just that component: `EnableStateTracking`,
-`AutoTrackSimpleTypes`, `TrackInheritedFields` and `MaxFields` (`-1`, the default, uses `MaxTrackedFieldsPerComponent`).
+`AutoTrackFields`, `TrackInheritedFields` and `MaxFields` (`-1`, the default, uses `MaxTrackedFieldsPerComponent`).
 Heads up: when the attribute is there, all of its `true`/`false` values apply, including the ones you didn't set,
 which are `true`. `Description` is a note for whoever reads the code.
 

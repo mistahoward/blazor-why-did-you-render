@@ -1,3 +1,3 @@
 -   Blocking calls (`Task.Wait`, `.Result`, `GetAwaiter().GetResult()`, `Thread.Sleep` and the like) are build errors in both libraries, because they deadlock Blazor's renderer thread and throw in WebAssembly.
--   CI now applies every C# and Razor block in the README, getting-started and the Aspire README (except the MAUI one) to new apps on net8.0, net9.0 and net10.0, then builds and runs them and checks that renders are logged.
+-   CI now compiles every C# and Razor block in the README, getting-started and the Aspire README, except the MAUI one, in new apps on net8.0, net9.0 and net10.0. It also runs the apps, and a tracked page must log its render. Some blocks, such as the settings and standalone WebAssembly ones, are only compiled.
 -   `eng/risk-floor.cs` puts changes to `global.json`, `nuget.config` and `dotnet-tools.json` in the highest review tier.

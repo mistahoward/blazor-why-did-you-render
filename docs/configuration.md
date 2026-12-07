@@ -37,7 +37,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
 | `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s. |
 | `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, a render is "can't tell" whenever the component has a field that could have changed, unless a parameter changed or the render was marked intentional. |
-| `AutoTrackFields` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple types by value, everything else by reference. With it off, only `[TrackState]` members are compared. |
+| `AutoTrackFields` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple values and structs, tuples included, by value, and [other objects by reference](how-it-works.md#what-it-compares). With it off, only `[TrackState]` members are compared. |
 | `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase`. |
 | `MaxTrackedFieldsPerComponent` | `50` | The most fields compared per component. `[TrackState]` members go first. Fields past the limit aren't compared, so a component that has any gets "can't tell" instead of avoidable. |
 | `IncludeInStateTracking` | none | Component names whose fields are compared. When it's set, other components' fields aren't. |
@@ -115,7 +115,8 @@ On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponen
 off. It's compared by value, using the type's own `Equals` and, for an immutable type, every field as well. So a new
 record with the same values isn't a change.
 
-- `MaxComparisonDepth = 0` compares it by reference instead, so only a new instance is a change.
+- `MaxComparisonDepth = 0` compares an object by reference instead, so any new instance is a change. Structs and tuples
+  are still compared by value.
 - `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so
   items added, removed or replaced in place all count as changes. It copies up to 1,000 elements. It works on lists,
   arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On

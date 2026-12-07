@@ -76,6 +76,17 @@ public class AttributeDocsBehaviorTests
 		AssertCannotSeeInside(unmarked, "Items");
 	}
 
+	[Fact]
+	public async Task Structs_and_tuples_are_compared_by_value_and_other_objects_by_reference()
+	{
+		var (render, _) = await RenderAgain<HoldsValues>(
+			new(),
+			c => (c.Struct, c.Tuple, c.TupleByReference, c.Record) = (new(1), (1, "a"), (1, "a"), new("Oslo"))
+		);
+
+		Assert.Equal(["Record"], render.StateChanges.Select(change => change.Name));
+	}
+
 	/// <summary>Renders a component, changes it, has it ask for another render, and returns that one and what it shows.</summary>
 	private static async Task<(RenderEvent Render, string Markup)> RenderAgain<TComponent>(
 		WhyDidYouRenderConfig config,
@@ -130,5 +141,24 @@ public class AttributeDocsBehaviorTests
 	{
 		[Parameter]
 		public List<string> Items { get; set; } = [];
+	}
+
+	private readonly struct Size(int width)
+	{
+		public int Width { get; } = width;
+	}
+
+	private sealed record Address(string City);
+
+	private sealed class HoldsValues : Refreshable
+	{
+		public Size Struct { get; set; } = new(1);
+
+		public (int, string) Tuple { get; set; } = (1, "a");
+
+		[TrackState(MaxComparisonDepth = 0)]
+		public (int, string) TupleByReference { get; set; } = (1, "a");
+
+		public Address Record { get; set; } = new("Oslo");
 	}
 }

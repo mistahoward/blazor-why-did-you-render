@@ -21,8 +21,8 @@ public sealed partial class StateTrackingOptionsAttribute : Attribute
 	public bool EnableStateTracking { get; set; } = true;
 
 	/// <summary>
-	/// Whether fields without <c>[TrackState]</c> are compared: simple types by value, everything else by reference.
-	/// When <c>false</c>, only <c>[TrackState]</c> members are. Default: <c>true</c>.
+	/// Whether fields without <c>[TrackState]</c> are compared: simple values and structs, tuples included, by value, and
+	/// other objects by reference. When <c>false</c>, only <c>[TrackState]</c> members are. Default: <c>true</c>.
 	/// </summary>
 	public bool AutoTrackFields { get; set; } = true;
 

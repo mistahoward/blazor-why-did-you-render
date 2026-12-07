@@ -114,9 +114,9 @@ public partial class WhyDidYouRenderConfig
 	}
 
 	/// <summary>
-	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple types by
-	/// value, everything else by reference. With it off, only <c>[TrackState]</c> members are compared. Default:
-	/// <c>true</c>.
+	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple values
+	/// and structs, tuples included, by value, and other objects by reference. With it off, only <c>[TrackState]</c> members
+	/// are compared. Default: <c>true</c>.
 	/// </summary>
 	public bool AutoTrackFields { get; set; } = true;
 

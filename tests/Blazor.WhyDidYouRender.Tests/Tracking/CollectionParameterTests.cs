@@ -45,9 +45,96 @@ public class CollectionParameterTests
 		AssertNothingChanged(editor.Pass(["a"]));
 	}
 
+	[Fact]
+	public void A_change_the_component_has_not_rendered_yet_still_counts()
+	{
+		List<string> tags = ["a"];
+		using var editor = new TrackedEditor(tags);
+		tags.Add("b");
+
+		AssertChange(editor.Pass(tags), isSetByTheComponent: false);
+		Assert.Equal("a, b", editor.Markup);
+	}
+
+	[Fact]
+	public void A_change_the_parent_takes_back_before_it_is_rendered_is_not_one()
+	{
+		using var editor = new TrackedEditor(["a"]);
+		editor.Instance.Tags = ["a", "b"];
+
+		AssertNothingChanged(editor.Pass(["a"]));
+	}
+
+	[Fact]
+	public void A_list_the_component_replaces_though_the_parent_passed_the_same_items_is_set_by_the_component()
+	{
+		using var editor = new TrackedEditor(["a"]);
+		editor.Instance.WhenParametersAreSet = () => editor.Instance.Tags = [.. editor.Instance.Tags, "b"];
+
+		AssertChange(editor.Pass(["a"]), isSetByTheComponent: true);
+		AssertNothingChanged(editor.Pass(["a"]));
+	}
+
+	[Fact]
+	public void Other_items_the_component_then_sorts_are_still_the_parents_change()
+	{
+		using var editor = new TrackedEditor(["b"]);
+		editor.Instance.WhenParametersAreSet = () => editor.Instance.Tags = [.. editor.Instance.Tags.Order()];
+
+		AssertChange(editor.Pass(["b", "a"]), isSetByTheComponent: false);
+		Assert.Equal("a, b", editor.Markup);
+		AssertNothingChanged(editor.Pass(["b", "a"]));
+	}
+
+	[Fact]
+	public void A_replaced_list_that_cannot_be_read_cannot_be_compared()
+	{
+		using var editor = new TrackedEditor(["a"]) { ExpectedFailures = 1 };
+		editor.Instance.WhenParametersAreSet = () => editor.Instance.Tags = ["b"];
+		var unreadable = new WatchedList(() => throw new InvalidOperationException());
+
+		Assert.Equal(RenderReason.ParameterCannotBeCompared, editor.Pass(unreadable).Reason);
+	}
+
+	[Fact]
+	public void A_first_render_says_whether_the_parent_passed_other_items()
+	{
+		using var editor = new TrackedEditor(["a"]);
+		AssertFirstRender(editor.Last(), ParameterChangeKind.Changed);
+
+		editor.Tracking.Options = TestTrackingOptions.Default with { MaxChangesListed = 5 };
+		AssertFirstRender(editor.Pass(["a"]), ParameterChangeKind.Unchanged);
+
+		editor.Tracking.Options = TestTrackingOptions.Default with { Enabled = false };
+		editor.Pass(["a", "b"]);
+		editor.Tracking.Options = TestTrackingOptions.Default;
+		AssertFirstRender(editor.Pass(["a", "b"]), ParameterChangeKind.Changed);
+
+		static void AssertFirstRender(RenderEvent render, ParameterChangeKind expected) =>
+			Assert.Equal((RenderVerdict.FirstRender, expected), (render.Verdict, Assert.Single(render.Triggers.Parameters).Kind));
+	}
+
+	[Fact]
+	public void IgnoreState_leaves_out_the_components_own_changes_and_not_what_the_parent_passes()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Sorted>(p => p.Add(c => c.Items, ["b"]));
+		cut.Render(p => p.Add(c => c.Items, ["b", "a"]));
+		AssertChange(tracking.LastFor<Sorted>(), isSetByTheComponent: false);
+		cut.Render(p => p.Add(c => c.Items, ["b", "a"]));
+		AssertNothingChanged(tracking.LastFor<Sorted>());
+
+		cut.Instance.Items.Add("c");
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Sorted>().Verdict);
+	}
+
 	[Theory]
 	[InlineData(true, false)]
 	[InlineData(true, true)]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
 	public void Other_items_passed_to_a_hand_written_property_are_only_the_parents_change(bool tracksState, bool copies)
 	{
 		var options = TestTrackingOptions.Default with { EnableStateTracking = tracksState };
@@ -106,6 +193,8 @@ public class CollectionParameterTests
 
 		public string Markup => _cut.Markup;
 
+		public int ExpectedFailures { get; init; }
+
 		public RenderEvent Change(Action change)
 		{
 			change();
@@ -121,7 +210,7 @@ public class CollectionParameterTests
 
 		public RenderEvent Last()
 		{
-			Assert.Empty(Tracking.Failures);
+			Assert.Equal(ExpectedFailures, Tracking.Failures.Count);
 			return Tracking.LastFor<TagEditor>();
 		}
 
@@ -136,7 +225,12 @@ public class CollectionParameterTests
 		[IgnoreState]
 		public bool SkipsRenders { get; set; }
 
+		[IgnoreState]
+		public Action? WhenParametersAreSet { get; set; }
+
 		public void Refresh() => StateHasChanged();
+
+		protected override void OnParametersSet() => WhenParametersAreSet?.Invoke();
 
 		protected override bool ShouldRender() => !SkipsRenders;
 
@@ -155,6 +249,16 @@ public class CollectionParameterTests
 			get => _items;
 			set => _items = copies ? [.. value] : value;
 		}
+	}
+
+	private sealed class Sorted : TrackedComponentBase
+	{
+		[Parameter, TrackState(TrackCollectionContents = true), IgnoreState]
+		public List<string> Items { get; set; } = [];
+
+		public void Refresh() => StateHasChanged();
+
+		protected override void OnParametersSet() => Items = [.. Items.Order()];
 	}
 
 	/// <summary>Says when something goes through its items, as the tracker does to copy them.</summary>

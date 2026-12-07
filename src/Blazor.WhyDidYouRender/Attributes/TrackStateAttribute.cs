@@ -2,8 +2,8 @@ namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
 /// Always compares this field or property between renders, ahead of <c>MaxTrackedFieldsPerComponent</c> and even with
-/// <c>AutoTrackFields</c> off. It's compared by value, with the type's own <c>Equals</c>, so a new record with the
-/// same values isn't a change.
+/// <c>AutoTrackFields</c> off. It's compared by value, with the type's own <c>Equals</c> and, for an immutable type,
+/// every field as well, so a new record with the same values isn't a change.
 /// </summary>
 /// <remarks>
 /// Fields that aren't <c>readonly</c> are tracked without it: simple types by value, everything else by reference.
@@ -21,7 +21,7 @@ public sealed partial class TrackStateAttribute : Attribute
 {
 	/// <summary>
 	/// <c>0</c> compares the field by reference only. Any other value (the default is <c>1</c>) compares it by value,
-	/// with the type's own <c>Equals</c>, one level deep.
+	/// with the type's own <c>Equals</c> and, for an immutable type, every field as well, nested objects included.
 	/// </summary>
 	public int MaxComparisonDepth { get; set; } = 1;
 

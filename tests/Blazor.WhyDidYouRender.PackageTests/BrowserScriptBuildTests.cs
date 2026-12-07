@@ -1,8 +1,12 @@
+using System.IO.Compression;
+
 namespace Blazor.WhyDidYouRender.PackageTests;
 
 /// <summary>How the library's build compiles Scripts/whydidyourender.ts. The targets are in its csproj.</summary>
 public class BrowserScriptBuildTests(LibraryCopy library) : IClassFixture<LibraryCopy>
 {
+	private readonly string _script = library.PathTo("wwwroot/whydidyourender.js");
+
 	[Fact]
 	public async Task The_compiler_uses_the_target_in_tsconfig()
 	{
@@ -23,5 +27,29 @@ public class BrowserScriptBuildTests(LibraryCopy library) : IClassFixture<Librar
 			await File.WriteAllTextAsync(settings, original);
 			File.Delete(probe);
 		}
+	}
+
+	[Fact]
+	public async Task A_build_compiles_the_script_only_when_it_has_to()
+	{
+		await library.RunAsync("build");
+		File.Delete(_script);
+		await library.RunAsync("build");
+		Assert.True(File.Exists(_script), "The build didn't bring a deleted script back.");
+
+		var written = File.GetLastWriteTimeUtc(_script);
+		await library.RunAsync("build");
+		Assert.Equal(written, File.GetLastWriteTimeUtc(_script));
+	}
+
+	[Fact]
+	public async Task The_package_has_no_script_whose_source_is_gone()
+	{
+		await File.WriteAllTextAsync(library.PathTo("wwwroot/old.js"), "");
+		await library.RunAsync("pack", "-o", library.PathTo("bin/packages"));
+
+		using var package = ZipFile.OpenRead(Directory.GetFiles(library.PathTo("bin/packages"), "*.nupkg").Single());
+		var scripts = package.Entries.Select(entry => entry.FullName).Where(name => name.EndsWith(".js", StringComparison.Ordinal));
+		Assert.Equal(["staticwebassets/whydidyourender.js"], scripts);
 	}
 }

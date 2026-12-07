@@ -92,12 +92,19 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 	private readonly CancellationTokenSource _stop = new();
 
 	private IJSObjectReference? _module;
+
+	/// <summary>For the loop's own log messages: only a write is handed the session. One sink per scope, so it's always the same id.</summary>
 	private string _sessionId = "";
 	private int _isLoopStarted;
 	private int _isOff;
 	private int _isPaused;
 	private int _dropped;
 
+	/// <remarks>
+	/// The limits are round numbers, not measured ones. 500 waiting messages bound what a session with a slow browser keeps
+	/// in memory. 100 in a call bound what the browser draws in one go, and what a failed call loses. 5 seconds is ample for
+	/// a slow connection, and far less than the minute Blazor Server waits by default, while the queue would overflow.
+	/// </remarks>
 	public BrowserConsoleSink(IServiceProvider services, ILoggerFactory loggerFactory)
 		: this(services, loggerFactory, capacity: 500, maxBatch: 100, callTimeout: TimeSpan.FromSeconds(5)) { }
 
@@ -256,6 +263,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 			if (module is null)
 				return false;
 
+			// Sent as a string because JS interop would serialize the records by reflection, which trimming can break.
 			var json = JsonSerializer.Serialize(
 				new BrowserBatch(
 					[.. batch],
@@ -293,6 +301,7 @@ internal sealed class BrowserConsoleSink : IRenderEventSink, IAsyncDisposable, I
 		IJSRuntime? jsRuntime;
 		try
 		{
+			// Not a constructor parameter: the outputs are created together, so a scope without one would lose them all.
 			jsRuntime = _services.GetService<IJSRuntime>();
 		}
 		catch (ObjectDisposedException) when (!_stop.IsCancellationRequested)

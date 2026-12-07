@@ -117,6 +117,20 @@ if (builder.Environment.IsDevelopment())
 In WebAssembly that's `builder.HostEnvironment.IsDevelopment()`. `TrackedComponentBase` is fine with nothing
 registered - it just doesn't track. Or you can keep it registered and switch it off with `"Enabled": false`.
 
+Want to show the session id that a page's renders are logged under? Don't inject `IRenderTrackingSession`: that throws
+where nothing is registered. Ask for it with `GetService`, which returns null there:
+
+```razor
+@using Blazor.WhyDidYouRender
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+
+@if (Services.GetService<IRenderTrackingSession>() is { } session)
+{
+    <p>WhyDidYouRender session @session.Id</p>
+}
+```
+
 ## Components that already have a base class
 
 Some components have to inherit from a component library's base class (MudBlazor's or Telerik's, say), and those

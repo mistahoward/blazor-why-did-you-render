@@ -5,24 +5,29 @@
 
 <h1>State changed after a render (#8)</h1>
 
-<p>On screen: first renders counted <strong>@_firstRenders</strong>, clicks <strong>@_clicks</strong>.</p>
+<p>On screen: first renders counted <strong>@_firstRenders</strong>.</p>
 <button @onclick="Render">Render again</button>
 
 <div class="explain">
 	<p>
 		<code>OnAfterRender</code> counts the first render in <code>_firstRenders</code>, after the screen was drawn, so
-		the screen still shows 0. The next render shows 1.
+		the screen still shows 0. The button changes nothing itself, it only makes the page render again.
 	</p>
+	<ul>
+		<li>
+			<strong>The first click</strong> shows 1. That render is <em>necessary</em>, and <code>_firstRenders</code>,
+			<code>0 → 1</code>, is the only thing that changed.
+		</li>
+		<li><strong>Every click after that</strong> shows 1 again: <em>avoidable</em>.</li>
+	</ul>
 	<p>
-		3.x called that next render unnecessary, because it compared against a snapshot taken after the field changed.
-		The tracker now compares each render with the last one, so it reports <code>_firstRenders: 0 → 1</code>: the
-		render is <em>necessary</em>.
+		3.x called the first click's render unnecessary too, because it compared against a snapshot taken after the field
+		changed. The tracker now compares each render with the last one.
 	</p>
 </div>
 
 @code {
 	private int _firstRenders;
-	private int _clicks;
 
 	protected override void OnAfterRender(bool firstRender)
 	{
@@ -30,5 +35,6 @@
 			_firstRenders++;
 	}
 
-	private void Render() => _clicks++;
+	// Empty because Blazor renders after every event handler, whatever the handler does.
+	private void Render() { }
 }

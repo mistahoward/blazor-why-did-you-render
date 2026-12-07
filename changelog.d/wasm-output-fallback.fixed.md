@@ -1,0 +1,1 @@
+-   **In WebAssembly, renders still show when the browser console script can't load.** With `Output` at `Both`, a blocked or missing script used to leave you with one warning and no renders. Now they go to `ILogger` from then on, which writes to the same console.

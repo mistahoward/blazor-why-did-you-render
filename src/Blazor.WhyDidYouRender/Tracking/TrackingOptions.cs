@@ -55,6 +55,12 @@ internal sealed record TrackingOptions
 	public required bool WritesToBrowserConsole { get; init; }
 
 	/// <summary>
+	/// Whether the settings ask for <c>ILogger</c> too, but it's off only because it would repeat the browser console. If the
+	/// browser console turns itself off, there's nothing left to repeat.
+	/// </summary>
+	public required bool FallsBackToLogger { get; init; }
+
+	/// <summary>
 	/// Whether the settings ask for the browser console but it's off, because this is a server outside the Development
 	/// environment and <see cref="WhyDidYouRenderConfig.AllowBrowserConsoleOutsideDevelopment"/> isn't set.
 	/// </summary>
@@ -80,11 +86,9 @@ internal sealed record TrackingOptions
 		var isBrowserConsoleHeldBack = asksForBrowserConsole && isServerOutsideDevelopment && !config.AllowBrowserConsoleOutsideDevelopment;
 		var writesToBrowserConsole = asksForBrowserConsole && !isBrowserConsoleHeldBack;
 		var writesTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.AsksForOpenTelemetryTheOldWay;
-		var spans =
-			config.OpenTelemetrySpans != TelemetrySpans.None ? config.OpenTelemetrySpans
-			: config.AsksForAllSpansTheOldWay ? TelemetrySpans.All
-			: TelemetrySpans.None;
+		var spans = config.OpenTelemetrySpans;
 
+		var asksForLogger = config.Output.HasFlag(TrackingOutput.Console) || config.AsksForLoggerTheOldWay;
 		// In WebAssembly, ILogger output lands in the browser console too, so with both on every render would
 		// show twice. In MAUI, ILogger goes to the IDE's output window instead, so both stay on there.
 		var isLoggerDuplicateOfBrowserConsole = isBrowser && writesToBrowserConsole;
@@ -113,9 +117,9 @@ internal sealed record TrackingOptions
 			),
 			Verbosity = config.Verbosity,
 			MaxChangesListed = config.MaxChangesListed,
-			WritesToLogger =
-				(config.Output.HasFlag(TrackingOutput.Console) || config.AsksForLoggerTheOldWay) && !isLoggerDuplicateOfBrowserConsole,
+			WritesToLogger = asksForLogger && !isLoggerDuplicateOfBrowserConsole,
 			WritesToBrowserConsole = writesToBrowserConsole,
+			FallsBackToLogger = asksForLogger && isLoggerDuplicateOfBrowserConsole,
 			IsBrowserConsoleHeldBack = isBrowserConsoleHeldBack,
 			WritesTelemetryMetrics = writesTelemetry && config.EnableOtelMetrics,
 			TelemetrySpans = writesTelemetry ? spans : TelemetrySpans.None,

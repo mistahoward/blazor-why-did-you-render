@@ -76,11 +76,11 @@ public class BrowserConsoleSinkTests
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
 		Assert.Equal((RenderVerdict.Necessary, "necessary"), (message.Verdict, message.VerdictText));
 		Assert.Equal(RenderSeverity.Info, message.Severity);
-		Assert.Equal("_count changed", message.Headline);
-		Assert.Equal(new("Asked for by:", "event: IncrementCount"), message.Triggers);
-		Assert.Equal(("_count", "0", "1"), (message.Changes[0].Name, message.Changes[0].Previous, message.Changes[0].Current));
-		Assert.Equal("session feedc0de · Server", message.Footer);
-		Assert.False(message.Minimal);
+		var details = message.Details!;
+		Assert.Equal("_count changed", details.Headline);
+		Assert.Equal(new("Asked for by:", "event: IncrementCount"), details.Triggers);
+		Assert.Equal(("_count", "0", "1"), (details.Changes[0].Name, details.Changes[0].Previous, details.Changes[0].Current));
+		Assert.Equal("session feedc0de · Server", details.Footer);
 	}
 
 	[Fact]
@@ -105,9 +105,22 @@ public class BrowserConsoleSinkTests
 		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
 		Assert.Equal(RenderSeverity.Warning, message.Severity);
 		Assert.Equal("(1.5 ms, frequent: 9 renders in the last second)", message.Timing);
-		Assert.Equal("…and 2 more", message.MoreChanges);
-		Assert.Equal("Tip:", message.Tip?.Label);
-		Assert.Equal("session feedc0de", message.Footer);
+		Assert.Equal("…and 2 more", message.Details?.MoreChanges);
+		Assert.Equal("Tip:", message.Details?.Tip?.Label);
+		Assert.Equal("session feedc0de", message.Details?.Footer);
+	}
+
+	[Fact]
+	public async Task With_a_limit_of_0_the_script_gets_the_count_and_no_changes()
+	{
+		var (sink, js, _) = CreateSink();
+		var options = _browserOn with { MaxChangesListed = 0 };
+
+		sink.Write(Renders.Create(stateChanges: [new("_a", 0, 1), new("_b", 0, 1)]), _session, options);
+
+		var details = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Details!;
+		Assert.Empty(details.Changes);
+		Assert.Equal("2 parameters or fields not listed", details.MoreChanges);
 	}
 
 	[Fact]
@@ -117,8 +130,30 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Renders.Create(stateChanges: [new("_label", "50%", "100%c")]), _session, _browserOn);
 
-		var change = Assert.Single(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Changes);
+		var change = Assert.Single(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Details!.Changes);
 		Assert.Equal(("\"50%\"", "\"100%c\""), (change.Previous, change.Current));
+	}
+
+	[Fact]
+	public async Task A_value_that_changes_after_the_write_is_sent_as_it_was()
+	{
+		var (sink, js, _) = CreateSink();
+		var gate = js.HoldImport();
+		var value = new ChangingValue { Text = "before" };
+
+		sink.Write(Renders.Create(stateChanges: [new("_value", null, value)]), _session, _browserOn);
+		value.Text = "after";
+		gate.SetResult();
+
+		var message = Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1))));
+		Assert.Equal("before", Assert.Single(message.Details!.Changes).Current);
+	}
+
+	private sealed class ChangingValue : IFormattable
+	{
+		public required string Text { get; set; }
+
+		public string ToString(string? format, IFormatProvider? formatProvider) => Text;
 	}
 
 	[Fact]
@@ -435,7 +470,7 @@ public class BrowserConsoleSinkTests
 	}
 
 	[Fact]
-	public async Task Minimal_verbosity_asks_the_script_for_a_single_line()
+	public async Task Minimal_verbosity_sends_the_script_only_the_line_it_draws()
 	{
 		var (sink, js, _) = CreateSink();
 		var minimal = TrackingOptions.From(
@@ -443,9 +478,136 @@ public class BrowserConsoleSinkTests
 			false
 		);
 
-		sink.Write(Render(1), _session, minimal);
+		var render = Renders.Create(
+			RenderVerdict.Avoidable,
+			triggers: Renders.Event("Save"),
+			stateChanges: [new("_count", 0, 1)],
+			duration: TimeSpan.FromMilliseconds(1.5)
+		);
+		sink.Write(render, _session, minimal);
 
-		Assert.True(Assert.Single(RendersIn(Assert.Single(await js.Module.WaitForBatchesAsync(1)))).Minimal);
+		var entry = Assert.Single(Assert.Single(await js.Module.WaitForBatchesAsync(1)).Entries);
+		var sent = JsonSerializer.SerializeToElement(entry.Render!, BrowserConsoleJsonContext.Default.BrowserRenderMessage);
+		Assert.Equal(
+			["Counter render #3", "Avoidable", "avoidable", "Warning", "(1.5 ms)"],
+			sent.EnumerateObject().Select(p => p.Value).Where(v => v.ValueKind != JsonValueKind.Null).Select(v => v.ToString())
+		);
+	}
+
+	public enum BrowserFailure
+	{
+		ScriptWillNotLoad,
+		CallFails,
+		NoBrowserConnection,
+		NoJSRuntime,
+	}
+
+	[Theory]
+	[InlineData(BrowserFailure.ScriptWillNotLoad)]
+	[InlineData(BrowserFailure.CallFails)]
+	[InlineData(BrowserFailure.NoBrowserConnection)]
+	[InlineData(BrowserFailure.NoJSRuntime)]
+	public async Task In_WebAssembly_with_both_outputs_whatever_turns_the_browser_console_off_sends_the_rest_to_the_logger(
+		BrowserFailure failure
+	)
+	{
+		var outputs = new Outputs(TrackingOutput.Both, isBrowser: true, hasJSRuntime: failure != BrowserFailure.NoJSRuntime);
+		if (failure == BrowserFailure.CallFails)
+			outputs.Js.Module.FailNextCall(new JSException("logBatch is not a function"));
+		else if (failure == BrowserFailure.NoBrowserConnection)
+			outputs.Js.ImportFailure = new InvalidOperationException("JavaScript interop calls cannot be issued at this time.");
+		else
+			outputs.Js.ImportFailure = new JSException("Failed to fetch dynamically imported module");
+		outputs.Write(Render(1));
+		await LoopEndedAsync(outputs.BrowserConsole);
+
+		outputs.Write(Render(2));
+		outputs.WriteWarning(Warnings.OffRendererThread());
+		outputs.Write(Render(3));
+
+		Assert.Equal([(2000, "2"), (2100, null), (2000, "3")], outputs.Logged());
+	}
+
+	[Theory]
+	[InlineData(TrackingOutput.BrowserConsole, true, 0)]
+	[InlineData(TrackingOutput.BrowserConsole, false, 0)]
+	[InlineData(TrackingOutput.Both, false, 1)]
+	public async Task Without_both_outputs_in_WebAssembly_a_script_that_will_not_load_changes_nothing_in_the_log(
+		TrackingOutput output,
+		bool isBrowser,
+		int expectedEntriesPerRender
+	)
+	{
+		var outputs = new Outputs(output, isBrowser);
+		outputs.Js.ImportFailure = new JSException("Failed to fetch dynamically imported module");
+		outputs.Write(Render(1));
+		await LoopEndedAsync(outputs.BrowserConsole);
+
+		outputs.Write(Render(2));
+
+		Assert.Equal(expectedEntriesPerRender, outputs.Logged().Count(entry => entry.RenderNumber == "2"));
+	}
+
+	[Fact]
+	public async Task In_WebAssembly_with_both_outputs_nothing_is_logged_while_the_script_works_or_is_paused()
+	{
+		var outputs = new Outputs(TrackingOutput.Both, isBrowser: true);
+		outputs.Write(Render(1));
+		await outputs.Js.Module.WaitForBatchesAsync(1);
+		outputs.Js.Module.FailNextCall(new OperationCanceledException("timed out"));
+		outputs.Write(Render(2));
+		await WaitUntilAsync(() => outputs.Logs.GetSnapshot().Any(r => r.Id.Id == 1104));
+
+		outputs.Write(Render(3));
+
+		var batches = await outputs.Js.Module.WaitForBatchesAsync(2);
+		Assert.Equal(["Counter render #1", "Counter render #3"], batches.SelectMany(RendersIn).Select(e => e.Title));
+		Assert.Empty(outputs.Logged());
+	}
+
+	/// <summary>The logger and browser console outputs side by side, each written to when it's on, as a session does it.</summary>
+	private sealed class Outputs
+	{
+		private readonly IRenderEventSink[] _sinks;
+		private readonly TrackingOptions _options;
+
+		public Outputs(TrackingOutput output, bool isBrowser, bool hasJSRuntime = true)
+		{
+			var (loggerFactory, logs) = CollectedLogs.Create();
+			var services = new ServiceCollection();
+			if (hasJSRuntime)
+				services.AddSingleton<IJSRuntime>(Js);
+			Logs = logs;
+			BrowserConsole = new(services.BuildServiceProvider(), loggerFactory);
+			_sinks = [new LoggerSink(loggerFactory), BrowserConsole];
+			_options = TrackingOptions.From(new WhyDidYouRenderConfig { Output = output }, isBrowser);
+		}
+
+		public FakeJSRuntime Js { get; } = new();
+
+		public FakeLogCollector Logs { get; }
+
+		public BrowserConsoleSink BrowserConsole { get; }
+
+		public void Write(RenderEvent render)
+		{
+			foreach (var sink in _sinks.Where(s => s.IsEnabled(_options)))
+				sink.Write(render, _session, _options);
+		}
+
+		public void WriteWarning(TrackingWarning warning)
+		{
+			foreach (var sink in _sinks.Where(s => s.IsEnabled(_options)))
+				sink.WriteWarning(warning, _session, _options);
+		}
+
+		/// <summary>The renders and warnings in the log, without the library's own messages.</summary>
+		public List<(int EventId, string? RenderNumber)> Logged() =>
+			[
+				.. Logs.GetSnapshot()
+					.Where(r => r.Category == LogCategories.Renders)
+					.Select(r => (r.Id.Id, r.GetStructuredStateValue("RenderNumber"))),
+			];
 	}
 
 	private static IEnumerable<BrowserRenderMessage> RendersIn(BrowserBatch batch) =>

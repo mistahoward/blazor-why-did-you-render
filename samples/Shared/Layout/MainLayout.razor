@@ -1,4 +1,6 @@
+@using Microsoft.Extensions.DependencyInjection
 @inherits LayoutComponentBase
+@inject IServiceProvider Services
 
 <div class="sample">
 	<nav class="sample-nav">
@@ -9,16 +11,16 @@
 		@Body
 	</main>
 	<footer class="sample-footer">
-		Rendered by @(RendererInfo.Name), @(RendererInfo.IsInteractive ? "interactive" : "static") · WhyDidYouRender session
-		<code>@Session.Id</code>. Open the browser's developer tools (F12) and look at the console.
+		Rendered by @(RendererInfo.Name), @(RendererInfo.IsInteractive ? "interactive" : "static").
+		@* Not injected: that throws in an app that only registers WhyDidYouRender in development. *@
+		@if (Services.GetService<IRenderTrackingSession>() is { } session)
+		{
+			<span>WhyDidYouRender session <code>@session.Id</code>.</span>
+		}
+		Open the developer tools (F12) and look at the console.
 	</footer>
 </div>
 
 <div id="blazor-error-ui">
 	Something went wrong. <a href="" class="reload">Reload</a>
 </div>
-
-@code {
-	[Inject]
-	private IRenderTrackingSession Session { get; set; } = default!;
-}

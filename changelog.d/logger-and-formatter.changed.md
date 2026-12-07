@@ -1,0 +1,1 @@
+-   **A lower `Verbosity` costs less, not just prints less.** Each output only formats what it shows, so your values' own `ToString` isn't called for a log line that leaves them out. At `Minimal`, the browser is sent only the one line it prints.

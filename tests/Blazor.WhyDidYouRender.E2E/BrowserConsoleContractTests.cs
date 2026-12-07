@@ -342,6 +342,27 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		await AssertNoErrorsAsync();
 	}
 
+	[Fact]
+	public async Task With_no_changes_listed_their_count_is_drawn_without_a_table()
+	{
+		const string count = "2 parameters or fields not listed";
+		await OpenScenarioAsync("static", "counter");
+
+		await LogBatchAsync(
+			$$"""
+			{
+				"entries": [{ "render": {{RenderJson("Only", moreChanges: $"\"{count}\"")}}, "warning": null }],
+				"droppedNote": null,
+				"failureNote": "{{FailureNote}}"
+			}
+			"""
+		);
+		var group = await WaitForGroupAsync("Only");
+
+		Assert.Equal([("log", "why"), ("log", count), ("log", "session")], group.Body.Select(m => (m.Type, m.Text)));
+		await AssertNoErrorsAsync();
+	}
+
 	/// <summary>
 	/// Calls the script the way .NET does, for what no component can cause on cue. BrowserScriptContractTests checks that
 	/// .NET sends this shape, and BrowserConsoleSinkTests what it sends.
@@ -349,12 +370,13 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 	private Task LogBatchAsync(string json) =>
 		Page.EvaluateAsync("async json => (await import('/_content/Blazor.WhyDidYouRender/whydidyourender.js')).logBatch(json)", json);
 
-	private static string RenderJson(string title, string changes = "[]") =>
+	private static string RenderJson(string title, string changes = "[]", string moreChanges = "null") =>
 		$$"""
 			{
 				"title": "{{title}}", "verdict": "Necessary", "verdictText": "necessary", "severity": "Info", "timing": null,
-				"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": null, "tip": null,
-				"footer": "session", "minimal": false
+				"details": {
+					"headline": "why", "triggers": null, "changes": {{changes}}, "moreChanges": {{moreChanges}}, "tip": null, "footer": "session"
+				}
 			}
 			""";
 
@@ -386,6 +408,28 @@ public sealed class BrowserConsoleContractTests(E2EAppFixture app) : E2ETest(app
 		Assert.Equal("Asked for by: StateHasChanged (via InvokeAsync)", update.Body[1].Text);
 		Assert.DoesNotContain(await ShowAsync(ConsoleMessages), IsLibraryConsoleWarning);
 		await AssertNoErrorsAsync();
+	}
+
+	[Fact]
+	public async Task In_WebAssembly_renders_go_to_the_logger_once_the_script_has_failed_to_load()
+	{
+		const string script = "_content/Blazor.WhyDidYouRender/whydidyourender";
+		await Page.RouteAsync(url => url.Contains(script), route => route.FulfillAsync(new() { Status = 404 }));
+		var frame = await OpenScenarioAsync("wasm", "counter");
+		await WaitUntilAsync(() => ConsoleMessages.Any(IsScriptWarning), "the warning that the script couldn't load");
+
+		await frame.GetByTestId("increment").ClickAsync();
+		await Assertions.Expect(frame.GetByTestId("count")).ToHaveTextAsync("1");
+
+		await WaitUntilAsync(() => ConsoleMessages.Any(IsSecondRender), "the render in WebAssembly's console log");
+		var render = Assert.Single(ConsoleMessages, IsSecondRender);
+		Assert.StartsWith($"info: {WhyDidYouRenderRenderCategory}[2000]", render.Text);
+		Assert.Equal(0, await CountGroupsAsync(ConsoleMessages, "Counter render #2"));
+		await AssertNoErrorsAsync(isExpected: m => IsScriptWarning(m) || m.Location.Contains(script));
+
+		static bool IsScriptWarning(ConsoleEntry message) =>
+			message.Text.StartsWith($"warn: {WhyDidYouRenderLogCategoryPrefix}[1102]", StringComparison.Ordinal);
+		static bool IsSecondRender(ConsoleEntry message) => message.Text.Contains("Counter render #2: necessary");
 	}
 
 	[Fact]

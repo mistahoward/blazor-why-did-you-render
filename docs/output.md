@@ -196,6 +196,19 @@ Every name is a constant on `WhyDidYouRenderTelemetry`.
   - `blazor.whydidyourender.renders` counts renders, tagged with `whydidyourender.component`,
     `whydidyourender.trigger` and `whydidyourender.verdict`.
   - `blazor.whydidyourender.render.duration` records render time in seconds, with the same three tags.
+    Its histogram buckets run from 0.0001 (0.1 ms) to 1 second, with one ending at 0.0167, a frame at 60 fps. They
+    need OpenTelemetry 1.10 or later. On an older version, set them where the app sets up its metrics, and remove this
+    when you move to 1.10 or later, because a view overrides the library's own buckets:
+
+    ```csharp
+    metrics.AddView(
+        "blazor.whydidyourender.render.duration",
+        new ExplicitBucketHistogramConfiguration
+        {
+            Boundaries = [0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.0167, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
+        });
+    ```
+
   - `blazor.whydidyourender.warnings` counts warnings, tagged with `whydidyourender.component` and
     `whydidyourender.warning`.
 - **ActivitySource `Blazor.WhyDidYouRender`:** a `WhyDidYouRender.Render` span per render, but only when

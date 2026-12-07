@@ -35,6 +35,13 @@
       Version="8.0.0"
     />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="8.10.0" />
+    <!--
+      Newer than the rest of this group because InstrumentAdvice needs 9.0. It replaces .NET 8's own copy for the whole
+      app, so don't raise it to 10.0: that changes the headers HttpClient sends (baggage instead of Correlation-Context)
+      and how activities are sampled. 9.0.23 is the last patch of 9.0, which is out of support, so it has every fix that
+      line will get. Apps on OpenTelemetry 1.15.3 get 10.0 from OpenTelemetry either way.
+    -->
+    <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="9.0.23" />
   </ItemGroup>
 
   <ItemGroup Condition="$(TargetFramework.StartsWith('net9.0'))">

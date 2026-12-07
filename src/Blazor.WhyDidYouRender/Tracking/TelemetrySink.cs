@@ -16,6 +16,15 @@ internal sealed class TelemetrySink : IRenderEventSink
 		typeof(TelemetrySink).Assembly.GetName().Version?.ToString()
 	);
 
+	/// <summary>
+	/// In seconds. OpenTelemetry's default boundaries are sized for milliseconds (0, 5, 10, 25...), so nearly every
+	/// render would land between 0 and 5 seconds. 0.0167 is a frame at 60 fps.
+	/// </summary>
+	private static readonly InstrumentAdvice<double> _renderDurationBuckets = new()
+	{
+		HistogramBucketBoundaries = [0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.0167, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
+	};
+
 	private readonly Counter<long> _renders;
 	private readonly Histogram<double> _renderDuration;
 	private readonly Counter<long> _warnings;
@@ -31,7 +40,9 @@ internal sealed class TelemetrySink : IRenderEventSink
 		_renderDuration = meter.CreateHistogram<double>(
 			WhyDidYouRenderTelemetry.RenderDurationInstrument,
 			unit: "s",
-			description: "Time a component's BuildRenderTree took."
+			description: "Time a component's BuildRenderTree took.",
+			tags: null,
+			advice: _renderDurationBuckets
 		);
 		_warnings = meter.CreateCounter<long>(
 			WhyDidYouRenderTelemetry.WarningsInstrument,

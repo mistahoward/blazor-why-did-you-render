@@ -1,5 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
@@ -91,6 +93,74 @@ public class CollectionWithItsOwnStateTests
 			_ => "no total",
 		};
 
+	public static TheoryData<Type, object> CollectionsThatAreOnlyTheirItems()
+	{
+		string[] items = ["b", "a"];
+		var map = items.ToDictionary(item => item, _ => 1, StringComparer.OrdinalIgnoreCase);
+		var changeable = new ObservableCollection<string>(items);
+		IReadOnlyList<string> fromExpression = ["b", "a"];
+		IReadOnlyList<string> fromOneItem = ["a"];
+		IReadOnlyCollection<string> fromSpread = [.. items.Where(item => item != "c")];
+		return new()
+		{
+			{ typeof(string[]), items },
+			{ typeof(List<string>), new List<string>(items) },
+			{ typeof(HashSet<string>), new HashSet<string>(items, StringComparer.OrdinalIgnoreCase) },
+			{ typeof(SortedSet<string>), new SortedSet<string>(items, StringComparer.OrdinalIgnoreCase) },
+			{ typeof(Dictionary<string, int>), map },
+			{ typeof(Dictionary<string, int>.KeyCollection), map.Keys },
+			{ typeof(SortedDictionary<string, int>), new SortedDictionary<string, int>(map) },
+			{ typeof(SortedList<string, int>), new SortedList<string, int>(map) },
+			{ typeof(Queue<string>), new Queue<string>(items) },
+			{ typeof(Stack<string>), new Stack<string>(items) },
+			{ typeof(LinkedList<string>), new LinkedList<string>(items) },
+			{ typeof(Collection<string>), new Collection<string>(items) },
+			{ typeof(ObservableCollection<string>), changeable },
+			{ typeof(ReadOnlyCollection<string>), items.AsReadOnly() },
+			{ typeof(ReadOnlyObservableCollection<string>), new ReadOnlyObservableCollection<string>(changeable) },
+			{ typeof(ReadOnlyDictionary<string, int>), map.AsReadOnly() },
+			{ typeof(ConcurrentDictionary<string, int>), new ConcurrentDictionary<string, int>(map) },
+			{ typeof(ConcurrentQueue<string>), new ConcurrentQueue<string>(items) },
+			{ typeof(ConcurrentStack<string>), new ConcurrentStack<string>(items) },
+			{ typeof(ConcurrentBag<string>), new ConcurrentBag<string>(items) },
+			{ typeof(ImmutableArray<string>), items.ToImmutableArray() },
+			{ typeof(ImmutableList<string>), items.ToImmutableList() },
+			{ typeof(ImmutableHashSet<string>), items.ToImmutableHashSet() },
+			{ typeof(ImmutableSortedSet<string>), items.ToImmutableSortedSet() },
+			{ typeof(ImmutableDictionary<string, int>), map.ToImmutableDictionary() },
+			{ typeof(ImmutableSortedDictionary<string, int>), map.ToImmutableSortedDictionary() },
+			{ typeof(FrozenSet<string>), items.ToFrozenSet() },
+			{ typeof(FrozenDictionary<string, int>), map.ToFrozenDictionary() },
+			{ typeof(IReadOnlyList<string>), fromExpression },
+			{ typeof(IReadOnlyList<string>), fromOneItem },
+			{ typeof(IReadOnlyCollection<string>), fromSpread },
+			{ typeof(TagList), new TagList() },
+			{ typeof(ICollection<string>), new TagsByName() },
+		};
+	}
+
+	[Theory]
+	[MemberData(nameof(CollectionsThatAreOnlyTheirItems))]
+	public void A_collection_with_nothing_but_its_items_still_gets_a_verdict(Type declaredType, object items)
+	{
+		var assert = new Action<object>(AssertAvoidableWhenNothingChanged<object>).Method.GetGenericMethodDefinition();
+		assert.MakeGenericMethod(declaredType).Invoke(null, [items]);
+	}
+
+	private static void AssertAvoidableWhenNothingChanged<T>(T items)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Holder<T>>(p => p.Add(c => c.Passed, items));
+
+		cut.InvokeAsync(cut.Instance.Refresh);
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Holder<T>>().Verdict);
+
+		cut.Render(p => p.Add(c => c.Passed, items));
+		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Holder<T>>().Verdict);
+		Assert.Empty(tracking.Failures);
+	}
+
 	private interface IHasTotal
 	{
 		int Total { get; set; }
@@ -123,6 +193,29 @@ public class CollectionWithItsOwnStateTests
 	}
 
 	private sealed class Jobs : BlockingCollection<string>;
+
+	private sealed class TagList : List<string>
+	{
+		public string Joined => string.Join(", ", this);
+	}
+
+	private sealed class TagsByName : KeyedCollection<string, string>
+	{
+		protected override string GetKeyForItem(string item) => item;
+	}
+
+	private sealed class Holder<T> : TrackedComponentBase
+	{
+		[TrackState(TrackCollectionContents = true)]
+		private T? _items;
+
+		[Parameter, TrackState(TrackCollectionContents = true)]
+		public T? Passed { get; set; }
+
+		public void Refresh() => StateHasChanged();
+
+		protected override void OnInitialized() => _items = Passed;
+	}
 
 	private sealed class TrackedPager : IDisposable
 	{

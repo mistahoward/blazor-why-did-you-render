@@ -190,8 +190,9 @@ startup that names them. They're removed in 5.0.
 | `DetectUnnecessaryRerenders` | `DetectAvoidableRenders`. |
 | `MaxParameterChangesToLog` | `MaxChangesListed`. It counts field changes too. |
 
-Spans are opt-in in 4.0, so `EnableOtelTraces` defaults to `false` now. When both are set, `OpenTelemetrySpans`
-wins.
+Spans are opt-in in 4.0, so `EnableOtelTraces` defaults to `false` now. Setting it to `true`
+leaves `Avoidable` as it is. If code sets both, the last assignment wins. If a configuration section has both,
+`OpenTelemetrySpans` wins, whatever order they're in.
 
 The last three only changed names, in code and in configuration files. If configuration has both the old and the new
 name, the new one wins, whatever order they're in. An old name set to the value the setting already has, like its
@@ -227,8 +228,8 @@ These attribute properties still compile, but 4.0 doesn't read them. They're rem
 ## AddWhyDidYouRenderAspire
 
 `services.AddWhyDidYouRenderAspire()` from `Blazor.WhyDidYouRender.Aspire` still works in 4.0: it turns on
-OpenTelemetry output with a span for every render, like it did in 3.x. It's obsolete, though, and removed in 5.0. Use
-this instead:
+OpenTelemetry output with a span for every render, like it did in 3.x, unless you set `EnableOtelTraces` to `false` or
+set `OpenTelemetrySpans`. It's obsolete, though, and removed in 5.0. Use this instead:
 
 ```csharp
 using Blazor.WhyDidYouRender.Aspire;

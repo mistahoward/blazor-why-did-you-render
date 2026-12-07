@@ -326,6 +326,9 @@ For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumenta
 [package's README](../src/Blazor.WhyDidYouRender.Aspire/README.md#your-own-opentelemetry-setup) has the code and the
 packages it needs.
 
+Metrics in WebAssembly need `<MetricsSupport>true</MetricsSupport>` in the project file, however you set them up. The
+[package's README](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up) says why.
+
 ## Namespaces that are gone
 
 Nothing public is left in these 3.x namespaces, so a `using` line for one stops the build with `CS0234`, even in a file

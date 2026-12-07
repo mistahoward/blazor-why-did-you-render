@@ -198,6 +198,9 @@ using Blazor.WhyDidYouRender.Aspire;
 builder.AddWhyDidYouRenderTelemetry();
 ```
 
+In WebAssembly, call `builder.Services.AddWhyDidYouRenderTelemetry()` instead, and put
+`<MetricsSupport>true</MetricsSupport>` in a `PropertyGroup` in the project file. .NET leaves metrics out without it.
+
 Its [README](../src/Blazor.WhyDidYouRender.Aspire/README.md) has the details.
 
 ## Next

@@ -30,7 +30,10 @@ public static class WhyDidYouRenderInstrumentationExtensions
 	}
 
 	/// <summary>Collects WhyDidYouRender's render metrics: its <see cref="WhyDidYouRenderTelemetry.MeterName"/> meter.</summary>
-	/// <remarks>Needs <see cref="WhyDidYouRenderConfig.Output"/> to include <see cref="TrackingOutput.OpenTelemetry"/>.</remarks>
+	/// <remarks>
+	/// Needs <see cref="WhyDidYouRenderConfig.Output"/> to include <see cref="TrackingOutput.OpenTelemetry"/>, and in
+	/// WebAssembly <c>&lt;MetricsSupport&gt;true&lt;/MetricsSupport&gt;</c> in the project file.
+	/// </remarks>
 	/// <param name="builder">The meter provider being built.</param>
 	/// <returns>The same builder, for chaining.</returns>
 	public static MeterProviderBuilder AddWhyDidYouRenderInstrumentation(this MeterProviderBuilder builder)

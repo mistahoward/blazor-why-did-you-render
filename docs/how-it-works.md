@@ -214,7 +214,8 @@ avoidable when it wasn't. That covers:
   when the component renders on its own.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
-all.
+all. An app published with Native AOT normally hides its components' fields from the tracker. Then it stays off, for
+every component, and logs one warning (event id 1107). The same app under `dotnet run` is tracked.
 
 A tracker that a component hosts itself can't see the component's events. A render that only an event asked for is
 "can't tell" when nothing the tracker compares changed. Sometimes handling the event makes the parent render the

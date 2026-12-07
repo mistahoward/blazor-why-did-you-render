@@ -52,6 +52,7 @@ gets its own session, so each user's browser console only shows that user's rend
 
 ```csharp
 using Blazor.WhyDidYouRender.Extensions;
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -110,6 +111,8 @@ you set `AllowBrowserConsoleOutsideDevelopment`, and still writes them through `
 [Privacy](configuration.md#privacy) says more. To leave it out entirely, only register it where you want it:
 
 ```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
 if (builder.Environment.IsDevelopment())
     builder.Services.AddWhyDidYouRender();
 ```
@@ -130,6 +133,21 @@ where nothing is registered. Ask for it with `GetService`, which returns null th
     <p>WhyDidYouRender session @session.Id</p>
 }
 ```
+
+If that component is tracked, swap the `@inject` line for a property marked `[IgnoreState]`, since `@inject` can't take
+an attribute:
+
+```razor
+@using Blazor.WhyDidYouRender.Attributes
+
+@code {
+    [Inject, IgnoreState]
+    private IServiceProvider Services { get; set; } = default!;
+}
+```
+
+Without it, a render that changed nothing is always "can't tell", since the component could show any service it gets
+from there. If yours shows another one, leave `[IgnoreState]` off.
 
 ## Components that already have a base class
 
@@ -179,6 +197,9 @@ using Blazor.WhyDidYouRender.Aspire;
 
 builder.AddWhyDidYouRenderTelemetry();
 ```
+
+In WebAssembly, call `builder.Services.AddWhyDidYouRenderTelemetry()` instead, and put
+`<MetricsSupport>true</MetricsSupport>` in a `PropertyGroup` in the project file. .NET leaves metrics out without it.
 
 Its [README](../src/Blazor.WhyDidYouRender.Aspire/README.md) has the details.
 

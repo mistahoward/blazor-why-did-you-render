@@ -112,7 +112,7 @@ public class CatalogVerdictTests
 		public void AddNote(string note)
 		{
 			CurrentException!.Data["note"] = note;
-			_tracker.OnStateHasChanged();
+			_tracker.BeforeStateHasChanged();
 			StateHasChanged();
 		}
 
@@ -150,7 +150,7 @@ public class CatalogVerdictTests
 		public void AddToCart()
 		{
 			Service.Count++;
-			_tracker.OnStateHasChanged();
+			_tracker.BeforeStateHasChanged();
 			StateHasChanged();
 		}
 

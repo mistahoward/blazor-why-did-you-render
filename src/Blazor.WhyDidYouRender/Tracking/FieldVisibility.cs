@@ -14,7 +14,23 @@ internal static class FieldVisibility
 	/// It takes both. An app can run without dynamic code and still show its fields, as one with <c>PublishAot</c> in its
 	/// project does under <c>dotnet run</c>, so that alone mustn't turn tracking off.
 	/// </summary>
-	public static bool AreFieldsHidden { get; } = !RuntimeFeature.IsDynamicCodeSupported && IsAChangedObjectCalledImmutable();
+	public static bool AreFieldsHidden { get; } = !RuntimeFeature.IsDynamicCodeSupported && IsTrueOrThrows(IsAChangedObjectCalledImmutable);
+
+	/// <summary>
+	/// If reflection throws here, it can't be trusted to show a component's fields either, so tracking is off. Letting it
+	/// out would keep the app from starting.
+	/// </summary>
+	internal static bool IsTrueOrThrows(Func<bool> check)
+	{
+		try
+		{
+			return check();
+		}
+		catch (Exception)
+		{
+			return true;
+		}
+	}
 
 	/// <summary>
 	/// Asks the comparer about two objects that have just changed in place. The types go through a parameter without

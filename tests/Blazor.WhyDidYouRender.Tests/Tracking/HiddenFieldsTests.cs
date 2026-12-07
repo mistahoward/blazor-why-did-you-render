@@ -74,6 +74,10 @@ public class HiddenFieldsTests
 		Assert.False(FieldVisibility.AreFieldsHidden);
 	}
 
+	[Fact]
+	public void Fields_count_as_hidden_when_looking_for_them_throws() =>
+		Assert.True(FieldVisibility.IsTrueOrThrows(() => throw new NotSupportedException()));
+
 	private void Register(IServiceCollection services)
 	{
 		services.AddFakeLogging();

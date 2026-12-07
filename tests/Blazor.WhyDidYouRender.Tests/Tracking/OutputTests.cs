@@ -283,6 +283,20 @@ public class RenderEventFormatterTests
 		Assert.EndsWith(" and 3 more", view.Details);
 	}
 
+	[Theory]
+	[InlineData(1, "; 1 parameter or field not listed")]
+	[InlineData(3, "; 3 parameters or fields not listed")]
+	public void With_a_limit_of_0_the_changes_are_still_counted(int count, string expectedEnd)
+	{
+		var changes = Enumerable.Range(0, count).Select(i => new FieldChange($"_f{i}", i, i + 1)).ToList();
+		var options = TestTrackingOptions.Default with { Verbosity = TrackingVerbosity.Verbose, MaxChangesListed = 0 };
+
+		var view = RenderEventFormatter.Format(Renders.Create(stateChanges: changes), options);
+
+		Assert.Empty(view.Changes);
+		Assert.EndsWith(expectedEnd, view.Details);
+	}
+
 	[Fact]
 	public void The_one_real_change_among_many_parameters_is_listed_first_and_never_cut()
 	{

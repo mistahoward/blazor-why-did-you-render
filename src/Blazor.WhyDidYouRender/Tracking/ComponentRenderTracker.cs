@@ -541,12 +541,16 @@ public sealed class ComponentRenderTracker
 			unseen.RemoveAll(name => name == ignored);
 		}
 
+		string? unseenAttributes = null;
 		if (_catalog!.UnmatchedValuesParameter is { } attributes)
 		{
 			// [IgnoreState] leaves out only the component's own renders here too.
 			var isCompared = !isFirstRender && (attributes.Ignore is null || triggers.ParametersSet);
 			if (CaptureAttributes(attributes, options, isCompared, triggers))
-				unseen.Add(attributes.Name);
+			{
+				unseenAttributes = attributes.Name;
+				unseen.Add(unseenAttributes);
+			}
 		}
 
 		if (stateChanges.Count > 0)
@@ -577,6 +581,7 @@ public sealed class ComponentRenderTracker
 			stateChanges,
 			unobservedFields,
 			unobservedServices,
+			unseenAttributes,
 			rendersInLastSecond,
 			options.FrequentRenderThreshold > 0 && rendersInLastSecond > options.FrequentRenderThreshold
 		);
@@ -992,6 +997,7 @@ public sealed class ComponentRenderTracker
 		List<FieldChange> StateChanges,
 		string[] UnobservedFields,
 		string[] UnobservedServices,
+		string? UnseenCapturedAttributes,
 		int RendersInLastSecond,
 		bool IsFrequent
 	)
@@ -1017,6 +1023,7 @@ public sealed class ComponentRenderTracker
 			{
 				IsInteractive = renderer.IsInteractive,
 				UnobservedServices = UnobservedServices,
+				UnseenCapturedAttributes = UnseenCapturedAttributes,
 			};
 		}
 	}

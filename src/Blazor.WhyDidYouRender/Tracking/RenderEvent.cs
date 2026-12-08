@@ -119,4 +119,7 @@ internal sealed record RenderEvent(
 
 	/// <summary>Injected services the tracker can't see inside. Like <see cref="UnobservedFields"/>, they keep a render from being called avoidable.</summary>
 	public IReadOnlyList<string> UnobservedServices { get; init; } = [];
+
+	/// <summary>The <c>CaptureUnmatchedValues</c> property, if it's one of the <see cref="UnobservedFields"/>, or null.</summary>
+	public string? UnseenCapturedAttributes { get; init; }
 }

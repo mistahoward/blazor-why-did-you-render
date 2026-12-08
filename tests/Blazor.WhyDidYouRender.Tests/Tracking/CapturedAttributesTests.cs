@@ -121,6 +121,29 @@ public sealed class CapturedAttributesTests : IDisposable
 	}
 
 	[Fact]
+	public async Task A_render_tells_unseen_attributes_from_other_unseen_members()
+	{
+		var cut = Render<WithAList>();
+
+		var unseen = await RenderAfterAsync(cut, c => c.Attributes = null);
+		Assert.Equal(["Items", "Attributes"], unseen.UnobservedFields);
+		Assert.Equal("Attributes", unseen.UnseenCapturedAttributes);
+
+		var seen = await RenderAfterAsync(cut, _ => { });
+		Assert.Equal(["Items"], seen.UnobservedFields);
+		Assert.Null(seen.UnseenCapturedAttributes);
+	}
+
+	[Fact]
+	public async Task A_property_that_captures_nothing_is_not_captured_attributes_whatever_its_name()
+	{
+		var render = await RenderAfterAsync(_bunit.Render<CapturesNothing>(), _ => { });
+
+		Assert.Equal(["Attributes"], render.UnobservedFields);
+		Assert.Null(render.UnseenCapturedAttributes);
+	}
+
+	[Fact]
 	public async Task Any_attributes_are_unseen_when_parameters_are_not_compared()
 	{
 		_tracking.Options = _withoutParameters;
@@ -234,8 +257,11 @@ public sealed class CapturedAttributesTests : IDisposable
 			["class"] = $"card {((AttributeDictionary)wrapper.Attributes!)["class"]}",
 		};
 
-	private static void AssertAvoidable(RenderEvent render, RenderReason reason) =>
+	private static void AssertAvoidable(RenderEvent render, RenderReason reason)
+	{
 		Assert.Equal((Avoidable, reason), (render.Verdict, render.Reason));
+		Assert.Null(render.UnseenCapturedAttributes);
+	}
 
 	private static void AssertTheParentsChange(RenderEvent render)
 	{
@@ -254,6 +280,7 @@ public sealed class CapturedAttributesTests : IDisposable
 	{
 		Assert.Equal((Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
 		Assert.Equal(["Attributes"], render.UnobservedFields);
+		Assert.Equal("Attributes", render.UnseenCapturedAttributes);
 		Assert.Empty(render.StateChanges);
 		Assert.All(render.Triggers.Parameters, p => Assert.Equal(ParameterChangeKind.Unchanged, p.Kind));
 	}
@@ -321,6 +348,13 @@ public sealed class CapturedAttributesTests : IDisposable
 		[Parameter(CaptureUnmatchedValues = true)]
 		public override IEnumerable<AttributePair>? Attributes { get; set; }
 	}
+
+	private sealed class WithAList : Splatting
+	{
+		public List<int> Items { get; set; } = [];
+	}
+
+	private sealed class CapturesNothing : NotAParameter;
 
 	private sealed class Ignoring : Wrapper
 	{

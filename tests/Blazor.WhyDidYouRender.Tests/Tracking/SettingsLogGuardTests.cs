@@ -50,7 +50,7 @@ public class SettingsLogGuardTests
 		var services = new ServiceCollection();
 		RegisterWithFailingLogging(services, canCreateLogger: true);
 		using var provider = services.BuildServiceProvider();
-		var startupValidation = provider.GetServices<IHostedService>().OfType<StartupValidation>().Single();
+		var startupValidation = provider.GetStartupValidation();
 
 		Assert.Null(await Record.ExceptionAsync(() => startupValidation.StartAsync(default)));
 	}

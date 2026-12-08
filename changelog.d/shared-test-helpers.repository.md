@@ -1,0 +1,1 @@
+-   The unit tests share the helpers they had copies of: a test button, a counter, a component that can be asked to render again, the startup check, and the settings a test can change. Three tests of settings reloads now fail when a signal they wait for never comes, and a new test checks that no spans are recorded while `Output` doesn't include `OpenTelemetry`.

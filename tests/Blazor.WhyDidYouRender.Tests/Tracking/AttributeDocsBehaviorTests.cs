@@ -1,5 +1,4 @@
 using Blazor.WhyDidYouRender.Attributes;
-using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
@@ -150,11 +149,6 @@ public class AttributeDocsBehaviorTests
 	{
 		Assert.Equal((RenderVerdict.Undetermined, RenderReason.UnobservedState), (render.Verdict, render.Reason));
 		Assert.Equal(fields, render.UnobservedFields);
-	}
-
-	private abstract class Refreshable : TrackedComponentBase
-	{
-		public void Refresh() => StateHasChanged();
 	}
 
 	[StateTrackingOptions(EnableStateTracking = true)]

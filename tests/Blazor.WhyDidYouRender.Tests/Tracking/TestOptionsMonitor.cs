@@ -1,4 +1,8 @@
 using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Tracking;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 
@@ -11,6 +15,18 @@ internal sealed class TestOptionsMonitor(WhyDidYouRenderConfig initial)
 {
 	private WhyDidYouRenderConfig _config = initial;
 	private CancellationTokenSource _change = new();
+
+	/// <summary>An options holder that reads its settings from a monitor, with what it logs.</summary>
+	public static (WhyDidYouRenderOptionsHolder Holder, FakeLogCollector Logs, TestOptionsMonitor Monitor) CreateHolder(
+		WhyDidYouRenderConfig config,
+		IHostEnvironment? serverEnvironment = null
+	)
+	{
+		var logs = new FakeLogCollector();
+		var monitor = new TestOptionsMonitor(config);
+		var loggerFactory = new LoggerFactory([new FakeLoggerProvider(logs)]);
+		return (new WhyDidYouRenderOptionsHolder(monitor, [monitor], loggerFactory, serverEnvironment), logs, monitor);
+	}
 
 	public string? Name => Options.DefaultName;
 

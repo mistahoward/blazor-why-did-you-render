@@ -7,6 +7,12 @@
   <PropertyGroup>
     <TargetFramework>$(AppFramework)</TargetFramework>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- WebAssembly apps don't show trim warnings unless they ask. The tests look for the library's. Blazor has some too. -->
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <!-- Razor's code for the Router has this one. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2111</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

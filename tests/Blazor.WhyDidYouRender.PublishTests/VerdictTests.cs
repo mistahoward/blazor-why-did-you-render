@@ -22,14 +22,18 @@ public class VerdictTests(PackedLibraries packages)
 	[MemberData(nameof(Frameworks))]
 	public Task Untrimmed(string framework) => AssertPrintsAsync(Printed(unusedMember: CannotTell), framework);
 
+	/// <summary>The default for WebAssembly. It trims .NET, Blazor and the library, but not the app, so nothing changes.</summary>
+	[Theory]
+	[MemberData(nameof(Frameworks))]
+	public Task Trimmed_partial(string framework) => AssertTrimmedAsync(Printed(unusedMember: CannotTell), framework, "partial");
+
 	/// <summary>
-	/// Trimming may change only this one. The member that made UnusedMember mutable is gone, so nothing in it can change,
-	/// and its renders show nothing new.
+	/// Trimming the app too may change only this one. The member that made UnusedMember mutable is gone, so nothing in it can
+	/// change, and its renders show nothing new.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(Frameworks))]
-	public Task Trimmed(string framework) =>
-		AssertPrintsAsync(Printed(unusedMember: Avoidable), framework, "-p:PublishTrimmed=true", "-p:TrimMode=full");
+	public Task Trimmed_full(string framework) => AssertTrimmedAsync(Printed(unusedMember: Avoidable), framework, "full");
 
 	[Theory]
 	[MemberData(nameof(Frameworks))]
@@ -68,6 +72,13 @@ public class VerdictTests(PackedLibraries packages)
 			$"Child<{value}> #3: {afterNothing}",
 			$"shows {shows}",
 		];
+
+	private async Task AssertTrimmedAsync(string[] expected, string framework, string trimMode)
+	{
+		string[] options = ["-p:PublishTrimmed=true", $"-p:TrimMode={trimMode}"];
+		await AssertPrintsAsync(expected, framework, options);
+		await PublishedApps.AssertNoTrimWarningFromTheLibraryAsync("Verdicts", framework, options);
+	}
 
 	private async Task AssertPrintsAsync(string[] expected, string framework, params string[] options)
 	{

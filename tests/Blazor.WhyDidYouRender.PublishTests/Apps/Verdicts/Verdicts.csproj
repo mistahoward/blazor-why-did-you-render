@@ -5,9 +5,10 @@
     <UseCurrentRuntimeIdentifier>true</UseCurrentRuntimeIdentifier>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!--
-      Blazor's own assembly has trim warnings (IL2104), so they can't be errors here. That lets the library's own
-      through too. It still has some, and nothing in this app notices them: they go when it's marked trimmable.
+      Blazor's own assembly has trim warnings, so they can't be errors here. The tests look for the library's own in the
+      log, where TrimmerSingleWarn has the trimmer list each one instead of one for the assembly.
     -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
     <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
   </PropertyGroup>

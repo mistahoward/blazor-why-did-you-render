@@ -2,6 +2,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <!-- Also turns on the trim analyzer. Not IsAotCompatible: tracking turns itself off under Native AOT (FieldVisibility). -->
+    <IsTrimmable>true</IsTrimmable>
     <PackageId>Blazor.WhyDidYouRender</PackageId>
     <Product>Blazor WhyDidYouRender</Product>
     <Description>Tells you why a Blazor component rendered, and whether it needed to. Every render of a tracked component gets one report: a verdict (necessary, avoidable or can't tell), what changed, and what asked for it, in the browser console, through ILogger, or to OpenTelemetry. Works on Blazor Server, WebAssembly, static SSR and MAUI Hybrid. Like React's why-did-you-render, for Blazor.</Description>

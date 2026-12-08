@@ -14,6 +14,7 @@ public class TrackedPageTests(PackedLibraries packages)
 	private const string Address = "http://localhost/";
 
 	[Theory]
+	[InlineData("partial")]
 	[InlineData("full")]
 	public async Task Every_page_renders_handles_a_click_and_is_reported(string trimMode)
 	{
@@ -21,6 +22,7 @@ public class TrackedPageTests(PackedLibraries packages)
 		foreach (var old in Directory.EnumerateFiles(traces, $"*{TraceSuffix(trimMode)}"))
 			File.Delete(old);
 		var published = await PublishedApps.PublishAsync(packages, "TrackedPages", "net10.0", $"-p:TrimMode={trimMode}");
+		await PublishedApps.AssertNoTrimWarningFromTheLibraryAsync("TrackedPages", "net10.0", $"-p:TrimMode={trimMode}");
 		Assert.Equal(0, Microsoft.Playwright.Program.Main(["install", "chromium"]));
 		using var playwright = await Playwright.CreateAsync();
 		await using var browser = await playwright.Chromium.LaunchAsync();

@@ -1,24 +1,30 @@
-name: MAUI on Mac Catalyst
+name: MAUI on Apple platforms
 
-# Runs the library in a MAUI Hybrid app on Mac Catalyst, compiled ahead of time with no dynamic code, as iPhone apps are.
-# The app clicks its own buttons and checks what the library says. ci.yml calls this when something it's built from changes.
+# Runs the library in a MAUI Hybrid app on Mac Catalyst and in the iOS simulator, both compiled ahead of time with no dynamic
+# code, as iPhone apps are. The app clicks its own buttons and checks what the library says. ci.yml calls this when something
+# it's built from changes, and then only Mac Catalyst runs. The simulator takes up to 20 minutes or so, so it's for the weekly
+# run and one by hand.
 on:
   workflow_call:
 
 permissions:
   contents: read
 
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Change these together: each version of the workload builds with one version of Xcode only, and the simulator's iOS version
+  # is the one of that Xcode. docs/getting-started.md names the iOS version.
+  WORKLOAD_VERSION: 10.0.115
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app
+  SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-27-2
+  SIMULATOR_DEVICE: iPhone 17
+
 jobs:
   run:
     name: Run the library in a MAUI Hybrid app (Mac Catalyst)
     runs-on: xcode-27
     timeout-minutes: 30
-    env:
-      DOTNET_NOLOGO: true
-      DOTNET_CLI_TELEMETRY_OPTOUT: true
-      # Each version of the workload builds with one version of Xcode only, so change the two together.
-      WORKLOAD_VERSION: 10.0.115
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app
     steps:
       - uses: actions/checkout@v7
 
@@ -58,5 +64,64 @@ jobs:
         if: failure()
         with:
           name: maui-apple-results
+          path: ${{ runner.temp }}/results/
+          retention-days: 14
+
+  ios-simulator:
+    name: Run the library in a MAUI Hybrid app (iOS simulator)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install the MAUI workload
+        run: dotnet workload install maui-ios --version $WORKLOAD_VERSION
+
+      # The simulator needs the memory that the build's servers would keep.
+      - name: Build
+        run: |
+          dotnet build tests/Blazor.WhyDidYouRender.MauiApp -c Release -p:IosSimulator=true
+          dotnet build-server shutdown
+
+      # A new simulator keeps the runner busy for minutes, so starting it, installing and running the app are all slow.
+      - name: Start the simulator
+        timeout-minutes: 10
+        run: |
+          mkdir "$RUNNER_TEMP/results"
+          xcrun simctl create checks "$SIMULATOR_DEVICE" "$SIMULATOR_RUNTIME"
+          xcrun simctl bootstatus checks -b
+
+      - name: Install the app
+        timeout-minutes: 10
+        run: xcrun simctl install checks tests/Blazor.WhyDidYouRender.MauiApp/bin/Release/net10.0-ios/iossimulator-arm64/Blazor.WhyDidYouRender.MauiApp.app
+
+      # As on Mac Catalyst, only the PASS line with every check in it is a pass, and here one failed check is enough to fail.
+      - name: Run the app
+        timeout-minutes: 10
+        run: |
+          log="$RUNNER_TEMP/results/app.log"
+          xcrun simctl launch --console checks com.mistahoward.whydidyourender.checks > "$log" 2>&1 &
+          for _ in {1..300}; do
+            if grep -qE " (PASS|FAIL): " "$log" || ! kill -0 $!; then break; fi
+            sleep 1
+          done
+          xcrun simctl io checks screenshot "$RUNNER_TEMP/results/screen.png" || true
+          cat "$log"
+          if grep -qE " (NOT OK [0-9]+|FAIL): " "$log"; then exit 1; fi
+          grep -q " PASS: 12 of 12 checks$" "$log"
+
+      - name: Collect the crash reports
+        if: failure()
+        run: cp -R ~/Library/Logs/DiagnosticReports "$RUNNER_TEMP/results" || true
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: maui-ios-results
           path: ${{ runner.temp }}/results/
           retention-days: 14

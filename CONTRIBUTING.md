@@ -152,8 +152,8 @@ packages, runs the package tests, runs the publish tests (trimmed, Native AOT an
 E2E tests twice: against the app in-process, and published with trimming.
 If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample,
 runs it and clicks through its pages. If you change the library or `tests/Blazor.WhyDidYouRender.MauiApp`, a macOS job
-runs that app on Mac Catalyst and a Linux job runs it in an Android emulator, and it checks itself. Nothing runs on a real
-Android phone, or on iOS: not on an iPhone, and not in the simulator.
+runs that app on Mac Catalyst and a Linux job runs it in an Android emulator, and it checks itself. The iOS simulator is
+slow, so it only runs once a week, on main. Nothing runs on a real iPhone, iPad or Android phone.
 
 ## Releases
 

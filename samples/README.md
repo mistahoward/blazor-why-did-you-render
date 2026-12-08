@@ -52,9 +52,9 @@ is in the WebView's own developer tools: press F12 in the app's window.
 It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. Whenever the library, the
 shared pages or the sample change, CI builds it on Windows, starts it, opens every page and checks the browser console
 output, with [`tests/Blazor.WhyDidYouRender.MauiTests`](../tests/Blazor.WhyDidYouRender.MauiTests). It doesn't check the
-`ILogger` output, which needs a debugger. The sample only runs on Windows. On Mac Catalyst and in an
-Android emulator, CI runs a small test app instead,
-[`tests/Blazor.WhyDidYouRender.MauiApp`](../tests/Blazor.WhyDidYouRender.MauiApp). Nothing runs on iOS.
+`ILogger` output, which needs a debugger. The sample only runs on Windows. On Mac Catalyst, in the iOS simulator and
+in an Android emulator, CI runs a small test app instead,
+[`tests/Blazor.WhyDidYouRender.MauiApp`](../tests/Blazor.WhyDidYouRender.MauiApp). Nothing runs on a real phone.
 
 ## Telemetry in the Aspire dashboard
 

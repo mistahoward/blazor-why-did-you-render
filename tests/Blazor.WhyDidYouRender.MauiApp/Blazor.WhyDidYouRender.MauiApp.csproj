@@ -12,6 +12,15 @@
     <CreatePackage>false</CreatePackage>
   </PropertyGroup>
 
+  <!-- `-p:IosSimulator=true` on a Mac. It starts the same way as the Mac Catalyst app, so it uses the same files. -->
+  <PropertyGroup Condition="'$(IosSimulator)' == 'true'">
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>
+    <iOSProjectFolder>Platforms\MacCatalyst\</iOSProjectFolder>
+    <!-- Trims as for an iPhone. A simulator build doesn't, unless it's asked to. -->
+    <MtouchLink>SdkOnly</MtouchLink>
+  </PropertyGroup>
+
   <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('OSX'))">
     <TargetFramework>net10.0-android</TargetFramework>
     <!-- What the emulator on a GitHub runner is. -->

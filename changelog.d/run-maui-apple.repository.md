@@ -1,1 +1,1 @@
--   CI now runs the library in a small MAUI Hybrid app on Mac Catalyst, trimmed and compiled ahead of time with no dynamic code. The app clicks its own buttons and checks the verdicts in the log and the browser console. Nothing runs on iOS: not on an iPhone, and not in the simulator.
+-   CI now runs the library in a small MAUI Hybrid app on Mac Catalyst, trimmed and compiled ahead of time with no dynamic code. The app clicks its own buttons and checks the verdicts in the log and the browser console.

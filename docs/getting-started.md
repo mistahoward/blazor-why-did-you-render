@@ -85,8 +85,8 @@ which `AddBlazorWebViewDeveloperTools` turns on - just press F12 in the app's wi
 
 CI runs the MAUI sample on Windows, and a small MAUI Hybrid test app on Mac Catalyst, built in Release for an Arm64 Mac:
 trimmed, and compiled ahead of time with no dynamic code, as iPhone apps are. The same test app runs in an Android 16
-emulator (x64), also trimmed and built in Release. Nothing runs on a real Android phone, or on iOS: not on an iPhone, and
-not in the simulator.
+emulator (x64), also trimmed and built in Release, and once a week in the iOS 27.2 simulator (Arm64), built the same way as
+for the Mac. Nothing runs on a real iPhone, iPad or Android phone.
 
 ## Settings
 

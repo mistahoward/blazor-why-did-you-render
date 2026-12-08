@@ -7,7 +7,8 @@ on:
   # Weekly on main, so a new Blazor, SDK patch or Chromium that breaks something shows up without a pull request.
   schedule:
     - cron: "0 5 * * 1"
-  # By hand, for the WebAssembly apps that only the weekly run compiles with AOT (see wasm-aot).
+  # By hand, for what only the weekly run does: most WebAssembly apps compiled with AOT (see wasm-aot), and the iOS simulator
+  # (see maui-apple.yml).
   workflow_dispatch:
   # publish.yml calls this workflow, so a release is built, tested and packed exactly like a PR.
   workflow_call:
@@ -433,7 +434,7 @@ jobs:
           maui="$(needs_run "${maui_paths[@]}")"
           echo "maui=$maui" | tee -a "$GITHUB_OUTPUT"
 
-          # What the test app for Mac Catalyst and Android is built from.
+          # What the test app for Apple platforms and Android is built from.
           maui_app_paths=(
             src
             tests/Blazor.WhyDidYouRender.MauiApp
@@ -456,7 +457,7 @@ jobs:
     uses: ./.github/workflows/maui.yml
 
   maui-apple:
-    name: MAUI on Mac Catalyst
+    name: MAUI on Apple platforms
     needs: changes
     if: needs.changes.outputs.maui-apple == 'true'
     uses: ./.github/workflows/maui-apple.yml

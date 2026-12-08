@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -226,11 +227,9 @@ internal static class ValueComparer
 	/// <summary>Every instance field of a type and its base types, private ones included.</summary>
 	private static IEnumerable<FieldInfo> InstanceFields(Type type)
 	{
-		const BindingFlags declaredFields =
-			BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 		for (var current = type; current is not null; current = current.BaseType)
 		{
-			foreach (var field in current.GetFields(declaredFields))
+			foreach (var field in DeclaredMembers.Fields(current))
 				yield return field;
 		}
 	}
@@ -265,6 +264,11 @@ internal static class ValueComparer
 	private static Type? CountedItemType(Type type) =>
 		ItemTypes(type, typeof(ICollection<>), typeof(IReadOnlyCollection<>)).FirstOrDefault();
 
+	[UnconditionalSuppressMessage(
+		"Trimming",
+		"IL2070",
+		Justification = "The callers name the interfaces, so the trimmer keeps them on every class that's created."
+	)]
 	private static IEnumerable<Type> ItemTypes(Type type, params Type[] interfaces) =>
 		type.GetInterfaces()
 			.Append(type)
@@ -542,6 +546,11 @@ internal static class ValueComparer
 		return a.Equals(b) && (T.IsNaN(a) || T.IsNegative(a) == T.IsNegative(b));
 	}
 
+	[UnconditionalSuppressMessage(
+		"Trimming",
+		"IL2070",
+		Justification = "The comparer calls Equals, so the trimmer keeps the override of every class that's created."
+	)]
 	private static bool DefinesValueEquality(Type type) =>
 		ImplementsEquatable(type) || type.GetMethod(nameof(Equals), [typeof(object)])?.DeclaringType != typeof(object);
 

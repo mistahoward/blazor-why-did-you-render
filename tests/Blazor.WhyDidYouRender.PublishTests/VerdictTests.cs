@@ -13,6 +13,9 @@ public class VerdictTests(PackedLibraries packages)
 	private const string Avoidable = "avoidable";
 	private const string CannotTell = "can't tell";
 
+	/// <summary>One setting of each type they have, as the app read it from configuration.</summary>
+	private const string Settings = "settings Console Verbose False 49 7.5 Not*+Nor*";
+
 	public static TheoryData<string> Frameworks => PublishedApps.Frameworks;
 
 	[Theory]
@@ -39,6 +42,7 @@ public class VerdictTests(PackedLibraries packages)
 
 	private static string[] Printed(string unusedMember) =>
 		[
+			Settings,
 			.. InFieldAndAsParameter("Immutable", Necessary, Avoidable, shows: "ab"),
 			.. InFieldAndAsParameter("Mutable", CannotTell, CannotTell, shows: "ab"),
 			.. InFieldAndAsParameter("HoldsMutable", CannotTell, CannotTell, shows: "ab"),

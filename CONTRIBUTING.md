@@ -82,6 +82,10 @@ of these, with spaces between them:
 CI tries them all with AOT every week, and when someone runs its workflow by hand. What it found is in a file per app, like
 `WebAssembly-net10.0-AOT.found.log`, in the `publish-logs` folder next to the built tests.
 
+Run the workflow by hand on `main`, or on a branch without a pull request. It reports a check called `ci` on the branch's
+latest commit, the same name as the one a pull request needs. On a pull request's branch, it could stand in for that one or
+add a failed one.
+
 ## Where things are
 
 - `src/Blazor.WhyDidYouRender/` is the library. `Tracking/` is the core of it: `ComponentRenderTracker` (one per

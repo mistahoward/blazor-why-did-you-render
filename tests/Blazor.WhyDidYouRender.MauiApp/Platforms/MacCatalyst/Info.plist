@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- Only for iOS, whose build warns without it. -->
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+    </array>
     <!-- Required from Xcode 27 on. The configuration's name is MAUI's, and the class is in AppDelegate.cs. -->
     <key>UIApplicationSceneManifest</key>
     <dict>

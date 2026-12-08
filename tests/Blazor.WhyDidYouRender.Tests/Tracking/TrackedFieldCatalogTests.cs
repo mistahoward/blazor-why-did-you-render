@@ -72,7 +72,10 @@ public class TrackedFieldCatalogTests
 		var plan = catalog.GetPlan(TestTrackingOptions.Default);
 
 		Assert.Equal(["ChildContent", "ErrorContent", "MaximumErrorCount"], catalog.Parameters.Select(p => p.Name).Order());
-		Assert.Equal(["CurrentException", "MaximumErrorCount"], plan.Members.Select(m => m.DisplayName).Order());
+		Assert.Equal(
+			["ChildContent", "CurrentException", "ErrorContent", "MaximumErrorCount"],
+			plan.Members.Select(m => m.DisplayName).Order()
+		);
 		Assert.Equal(ComparisonMode.Reference, ModeOf(plan, "CurrentException"));
 		// An exception is mutable, so comparing it by reference misses changes inside it.
 		Assert.Equal(["CurrentException"], plan.UnobservedFields);
@@ -279,9 +282,9 @@ public class TrackedFieldCatalogTests
 		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
 		var watched = plan.Members.Where(m => m.Kind == MemberKind.Parameter).Select(m => m.DisplayName);
-		Assert.Equal(["Basket", "Label", "Position"], watched.Order());
-		// A mutable object can change in place. Strings and immutable records can't, and handlers and fragments
-		// are left to the parameter diff.
+		Assert.Equal(["Basket", "ChildContent", "Label", "OnSave", "Position"], watched.Order());
+		// A mutable object can change in place. Strings and immutable records can't. Handlers and fragments are only
+		// unseen at a render that has a new one that can't be compared.
 		Assert.Equal(["Basket"], plan.UnobservedFields);
 	}
 
@@ -302,7 +305,10 @@ public class TrackedFieldCatalogTests
 			.For(typeof(ParameterAndServiceComponent))
 			.GetPlan(TestTrackingOptions.Default with { TrackParameterChanges = false });
 
-		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.Parameter);
+		Assert.Equal(
+			["ChildContent", "OnSave"],
+			plan.Members.Where(m => m.Kind == MemberKind.Parameter).Select(m => m.DisplayName).Order()
+		);
 		Assert.Equal(["Basket", "Label", "Position"], plan.UnobservedFields.Order());
 	}
 

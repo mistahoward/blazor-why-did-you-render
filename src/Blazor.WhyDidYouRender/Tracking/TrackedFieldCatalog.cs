@@ -61,6 +61,13 @@ internal sealed record TrackedMember(
 		DeclaringType == property.DeclaringType
 		&& (Property?.Name == property.Name || Field?.Name == TrackedFieldCatalog.BackingFieldName(property.Name));
 
+	/// <summary>
+	/// Whether this is a parameter that's code to run: a handler, a render fragment, or the expression a bound input gets.
+	/// Blazor makes new ones whenever the parent renders, so <see cref="ParameterDiff.ClassifyCodeSinceTheLastRender"/>
+	/// compares them instead of going by reference.
+	/// </summary>
+	public bool HoldsCode { get; } = Kind == MemberKind.Parameter && TrackedFieldCatalog.IsCodeToRun(ValueType);
+
 	public object? Read(object component) => Field is not null ? Field.GetValue(component) : Property!.GetValue(component);
 }
 
@@ -116,6 +123,12 @@ internal sealed class FieldPlan(
 
 	/// <summary>Why the declared type of a member that can't be seen into couldn't be inspected, if that's why.</summary>
 	public Exception? LoadFailure { get; init; }
+
+	/// <summary>
+	/// Whether a parameter that was replaced is a change. If not, the options leave parameters out, and code that was
+	/// replaced is only unseen, whoever did it.
+	/// </summary>
+	public bool ReportsParameters { get; init; }
 
 	/// <summary>Members marked <c>[IgnoreState]</c> that are compared all the same, for what the parent passes.</summary>
 	public string[] IgnoredNames { get; } = [.. members.Where(m => m.Ignore is not null).Select(m => m.DisplayName)];
@@ -217,17 +230,17 @@ internal sealed class TrackedFieldCatalog
 
 		var candidates = members.Where(m => m.Ignore is null && !NeverHoldsWhatItShows(m.ValueType)).ToList();
 		var stateMembers = candidates.Where(m => m.Kind == MemberKind.State).ToList();
-		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && !IsLeftToTheParameterDiff(m)).ToList();
+		var parameters = candidates.Where(m => m.Kind == MemberKind.Parameter && !IsUnmatchedValues(m)).ToList();
 		var services = candidates.Where(m => m.Kind == MemberKind.InjectedService).ToLookup(CanBeTrusted);
 
 		// A component can assign its own parameters, as two-way binding does, so they're compared between renders like state.
+		// With that off, code is only unseen when it was replaced.
 		var watchedParameters = options.TrackParameterChanges
-			? parameters
-				.Concat(members.Where(m => m.Ignore is not null && IsComparedByItsItems(m)))
-				.Select(p => (Member: p, Mode: ModeFor(p.Track) ?? DefaultModeFor(p.ValueType)))
-				.ToList()
-			: [];
-		var kept = TrackedState(options, stateMembers).Concat(watchedParameters).ToArray();
+			? parameters.Concat(members.Where(m => m.Ignore is not null && IsComparedByItsItems(m)))
+			: parameters.Where(p => p.HoldsCode);
+		var kept = TrackedState(options, stateMembers)
+			.Concat(watchedParameters.Select(p => (Member: p, Mode: ModeFor(p.Track) ?? DefaultModeFor(p.ValueType))))
+			.ToArray();
 
 		// Only an immutable type, or a copy of a collection of them, shows every change; anything else can change in place.
 		var fullyObserved = kept.Where(k => IsFullyObserved(k.Member, k.Mode)).Select(k => k.Member).ToHashSet();
@@ -241,6 +254,7 @@ internal sealed class TrackedFieldCatalog
 			? FieldPlan.Empty
 			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved, unobservedServices, trusted)
 			{
+				ReportsParameters = options.TrackParameterChanges,
 				LoadFailure = loadFailures.FirstOrDefault(failure => failure is not null),
 			};
 	}
@@ -292,20 +306,14 @@ internal sealed class TrackedFieldCatalog
 		ValueComparer.IsSimpleType(type) ? ComparisonMode.Value : ComparisonMode.Reference;
 
 	/// <summary>
-	/// Whether only <see cref="ParameterDiff"/> compares a parameter, so it isn't watched between renders. Handlers and
-	/// render fragments are left to it, because Blazor hands a component a new instance of them whenever its parent
-	/// renders. So is the expression a bound input gets, which names its field and shows nothing unless the component
-	/// compiles and runs it. So are unmatched attributes, which Blazor builds afresh on every call: the tracker keeps a copy
-	/// of those itself.
+	/// Whether a parameter is the captured attributes, which aren't in the plan. Blazor builds them afresh on every call, and
+	/// the tracker keeps a copy of them itself.
 	/// </summary>
-	private bool IsLeftToTheParameterDiff(TrackedMember parameter)
-	{
-		var type = parameter.ValueType;
-		var isCodeToRun =
-			typeof(Delegate).IsAssignableFrom(type) || typeof(Expression).IsAssignableFrom(type) || ParameterDiff.IsEventCallback(type);
-		var isUnmatchedValues = string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
-		return isCodeToRun || isUnmatchedValues;
-	}
+	private bool IsUnmatchedValues(TrackedMember parameter) =>
+		string.Equals(parameter.DisplayName, UnmatchedValuesParameter?.Name, StringComparison.Ordinal);
+
+	internal static bool IsCodeToRun(Type type) =>
+		typeof(Delegate).IsAssignableFrom(type) || typeof(Expression).IsAssignableFrom(type) || ParameterDiff.IsEventCallback(type);
 
 	/// <summary>
 	/// Services that never hold what a component shows, so a component that has one can still be judged.
@@ -352,9 +360,12 @@ internal sealed class TrackedFieldCatalog
 	/// the tracker looks at the value as well when it can be of another class.
 	/// </summary>
 	private static bool IsFullyObserved(TrackedMember member, ComparisonMode mode) =>
-		mode == ComparisonMode.Collection
-			? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
-			: ValueComparer.CannotChangeInPlace(member.ValueType) || member.IsReferenceToItsOwnType;
+		member.HoldsCode
+		|| (
+			mode == ComparisonMode.Collection
+				? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
+				: ValueComparer.CannotChangeInPlace(member.ValueType) || member.IsReferenceToItsOwnType
+		);
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
 	private static bool IsImmutableAndNeverReassigned(TrackedMember member) =>

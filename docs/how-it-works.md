@@ -96,6 +96,12 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 "set by the component", even when the parent then passes the same value right back, or a new instance equal to it. If
 what comes back can't be compared, like a mutable object, the verdict is "can't tell" instead.
 
+**Handlers, `RenderFragment`s and expressions, between renders.** These are compared from one render to the next too. A
+handler or `EventCallback` for the same method on the same object is unchanged, and so is the exact same instance of any
+of them. A new `RenderFragment` for the same method on the same object can't be compared, so `ChildContent = BuildDefault`
+in `OnParametersSet` makes the render "can't tell". Any other one the component puts there is a change, "set by the
+component".
+
 **Captured attributes, between renders.** The parent and the component can both change them, and the tracker can't see
 who did. So it also copies them at each render, and when they're not surely the same as at the last one, and the parent
 didn't pass a change, they're something it [can't see into](#what-makes-it-say-cant-tell). They're never "set by the
@@ -182,7 +188,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - A parameter that holds a mutable object, which the component could change in place.
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
   `TrackParameterChanges` is off. Captured attributes count then when there are any, or were at the last render, whatever
-  they hold.
+  they hold. A handler, `RenderFragment` or expression parameter only counts when it isn't the one from the last render,
+  whether the component or its parent replaced it.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
   what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `HttpClient`,
   `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
@@ -233,8 +240,8 @@ avoidable when it wasn't. That covers:
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts. One taken
   from an `IServiceProvider` you inject is "can't tell", since the provider counts;
 - what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or
-  an expression it compiles. The tracker compares the parameter when the parent passes it, not what it gives back
-  when the component renders on its own.
+  an expression it compiles. The tracker sees when the parameter is replaced, by the parent or by the component itself,
+  but not what the same code gives back this time.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
 all. An app published with Native AOT normally hides its components' fields from the tracker. Then it stays off, for

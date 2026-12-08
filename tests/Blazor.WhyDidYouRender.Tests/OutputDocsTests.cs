@@ -1,9 +1,14 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tests.Tracking;
 using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Blazor.WhyDidYouRender.Tests;
 
@@ -42,6 +47,94 @@ public partial class OutputDocsTests
 			.SelectMany(row => InlineCode().Matches(row.Value).Select(value => (row.Tag, value.Groups["code"].Value)));
 
 		Assert.Equal(RecordedTagValues().Order(), documented.Order());
+	}
+
+	[Fact]
+	public void The_output_doc_lists_every_event_id_with_its_level_and_mentions_no_other()
+	{
+		// 2199 is for a kind of warning without an id of its own, and there's none.
+		var logged = typeof(LogMessages)
+			.GetMethods(BindingFlags.Public | BindingFlags.Static)
+			.Select(method => method.GetCustomAttribute<LoggerMessageAttribute>())
+			.OfType<LoggerMessageAttribute>()
+			.Where(message => message.EventId != 2199)
+			.Select(message => (Id: $"{message.EventId}", Level: message.EventId == 2000 ? "Information or Warning" : $"{message.Level}"))
+			.ToList();
+		var page = RepositoryFiles.Read("docs", "output.md");
+
+		Assert.Equal(logged.Order(), EventRow().Matches(page).Select(row => (row.Groups["id"].Value, row.Groups["level"].Value)).Order());
+		Assert.Superset(MentionedEventId().Matches(page).Select(id => id.Value).ToHashSet(), logged.Select(l => l.Id).ToHashSet());
+	}
+
+	[Theory]
+	[InlineData(1, "`…and 2 more`", "` and 2 more`")]
+	[InlineData(0, "`3 parameters or fields not listed`", "`3 parameters or fields not listed`")]
+	public void The_output_doc_quotes_the_lines_that_count_what_is_not_listed(int limit, string inTheBrowser, string inTheLog)
+	{
+		var options = TestTrackingOptions.Default with { MaxChangesListed = limit, Verbosity = TrackingVerbosity.Verbose };
+		var view = RenderEventFormatter.Format(Renders.Create(stateChanges: [new("_a", 0, 1), new("_b", 0, 1), new("_c", 0, 1)]), options);
+		var page = RepositoryFiles.Read("docs", "output.md");
+
+		Assert.Equal(inTheBrowser.Trim('`'), RenderEventFormatter.FormatMoreChanges(view));
+		Assert.EndsWith(inTheLog.Trim('`'), view.Details);
+		Assert.Contains(inTheBrowser, page);
+		Assert.Contains(inTheLog, page);
+	}
+
+	[Fact]
+	public void The_output_doc_explains_what_can_follow_the_name_of_what_asked_for_a_render()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Form>(parameters => parameters.Add(form => form.Name, "a"));
+
+		cut.Find("#save").Click();
+		cut.InvokeAsync(cut.Instance.Saved.SetResult);
+		cut.WaitForState(() => tracking.EventsFor<Form>().Count == 3);
+		cut.Find("#reset").Click();
+		cut.Find("#inline").Click();
+
+		string[] expected =
+		[
+			"parameters set (1)",
+			"event: SaveAsync",
+			"event: SaveAsync (after await)",
+			"event: lambda in OnInitialized",
+			"event: inline lambda",
+		];
+		Assert.Equal(expected, tracking.EventsFor<Form>().SelectMany(RenderEventFormatter.DescribeTriggers));
+		var page = RepositoryFiles.Read("docs", "output.md");
+		Assert.All(expected, trigger => Assert.Contains($"`{trigger}`", page));
+	}
+
+	private sealed class Form : TrackedComponentBase
+	{
+		private Action _reset = () => { };
+		private int _resets;
+
+		[Parameter]
+		public string Name { get; set; } = "";
+
+		public TaskCompletionSource Saved { get; } = new();
+
+		protected override void OnInitialized() => _reset = () => _resets++;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			AddButton(builder, "save", EventCallback.Factory.Create(this, SaveAsync));
+			AddButton(builder, "reset", EventCallback.Factory.Create(this, _reset));
+			AddButton(builder, "inline", EventCallback.Factory.Create(this, () => _resets++));
+		}
+
+		private static void AddButton(RenderTreeBuilder builder, string id, EventCallback onClick)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "id", id);
+			builder.AddAttribute(2, "onclick", onClick);
+			builder.CloseElement();
+		}
+
+		private Task SaveAsync() => Saved.Task;
 	}
 
 	[Fact]
@@ -111,6 +204,12 @@ public partial class OutputDocsTests
 
 	[GeneratedRegex(@"^\| `(?<tag>whydidyourender\.[^`]+)` \| `(?<constant>\w+)` \| [^|]+ \| (?<value>[^|]+) \|", RegexOptions.Multiline)]
 	private static partial Regex TagRow();
+
+	[GeneratedRegex(@"^\| (?<id>\d{4}) \| (?<level>[^|]+) \|", RegexOptions.Multiline)]
+	private static partial Regex EventRow();
+
+	[GeneratedRegex(@"(?<=\bevent\s+id\s(\d{4} or )?)\d{4}")]
+	private static partial Regex MentionedEventId();
 
 	[GeneratedRegex(@"(?<=the log fields are on the entry itself:)[^.]+")]
 	private static partial Regex LogFields();

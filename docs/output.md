@@ -9,6 +9,8 @@ render. It can go to up to three outputs, which you pick with the `Output` setti
 - **`BrowserConsole`:** one collapsed group per render in the user's own browser console.
 - **`OpenTelemetry`:** metrics, plus spans if you ask for them.
 
+Don't see anything? Go to [When nothing shows up](#when-nothing-shows-up).
+
 ## Verdicts
 
 | Verdict | Meaning |
@@ -55,6 +57,17 @@ AvoidableChild render #2: avoidable — the parent re-rendered and passed the sa
 Batched render #2: necessary — _clicks changed [event: ClickThreeTimesOver, 3 StateHasChanged → 1 render] (0.1 ms) [session 1a2b3c4d]
 ```
 
+What asked for the render reads the same in the log and the browser console.
+[How it works](how-it-works.md#what-asked-for-the-render) explains the kinds. Some say more:
+
+- **`parameters set (1)`:** how many parameters the component was passed, changed or not. Cascading ones count, and a
+  `CaptureUnmatchedValues` parameter always counts as one, however many attributes it captures. There's no number when
+  there's nothing to count, or when `TrackParameterChanges` is off.
+- **`event: SaveAsync (after await)`:** Blazor renders twice for a handler that has to wait for something, once when it
+  starts waiting and once when it's done. This is the second one. The first is just `event: SaveAsync`.
+- **`event: lambda in OnInitialized`:** the handler is a lambda, which has no name, so it's named after the method it's
+  written in. One written in the markup is `event: inline lambda`.
+
 A component that calls `StateHasChanged` from a background thread gets one warning, the first time it happens (event
 id 2100):
 
@@ -83,10 +96,15 @@ verdict, colored by verdict, and how long it took. Inside, in this order:
 2. what asked for the render;
 3. a table of what changed;
 4. a tip, when there's one worth giving;
-5. the session id and the renderer that drew it.
+5. the session id and, on .NET 9 and later, the renderer that drew it, like `Server` or `WebAssembly`.
 
 The table lists real changes first, then parameters it can't compare, new instances with an equal value, and unchanged
 parameters. `Verbose` log lines use the same order, so a long list is cut from the least useful end.
+
+It stops at `MaxChangesListed` rows, 10 unless you change it, and a line under it counts the rest: `…and 2 more`. With
+`MaxChangesListed` at 0 there's no table, only the count: `3 parameters or fields not listed`. Not all of those changed,
+since unchanged parameters have a row too. A `Verbose` log line has ` and 2 more` after the last change it lists, or
+`3 parameters or fields not listed` in place of the changes.
 
 Avoidable and frequent renders are warnings: the first line inside their group is a `console.warn`. A group has no level
 of its own, but browsers with Chromium's dev tools show it when something inside it matches the level filter. So set the
@@ -224,7 +242,15 @@ avoidable or frequent:
   [WhyDidYouRender] A render or warning couldn't be shown in full: TypeError: ...
   ```
 
-Pausing and resuming an Interactive Server circuit starts a new session, with a new id.
+Pausing and resuming an Interactive Server circuit starts a new session, with a new id. If the circuit pauses right after
+a render, the browser console can also show this uncaught error:
+
+```text
+Error: Cannot send data if the connection is not in the 'Connected' State.
+```
+
+It comes from Blazor, and any JavaScript call from .NET that's still running at the pause can cause it. It does this
+output no harm, but if it gets in your way, take `BrowserConsole` out of `Output`.
 
 ### When the browser console script can't load
 
@@ -240,6 +266,8 @@ anywhere. With `BrowserConsole` alone, renders never go to `ILogger`.
 ## OpenTelemetry
 
 Nothing is recorded unless `Output` includes `OpenTelemetry`. `AddWhyDidYouRenderTelemetry` turns it on for you.
+In WebAssembly, metrics also need `<MetricsSupport>true</MetricsSupport>` in the project file, and the Aspire package's
+[README](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up) says when and why.
 
 Every name is a constant on `WhyDidYouRenderTelemetry`.
 
@@ -274,3 +302,66 @@ sets parameters while an async lifecycle method is running. The log and the brow
 5. `parameters`: the parent set parameters.
 6. `lifecycle`: an async lifecycle method was running or had just finished.
 7. `none`: nothing the tracker saw.
+
+## When nothing shows up
+
+First, where to look:
+
+- **Components that run on the server:** the server's log and the browser console.
+- **WebAssembly:** the browser console, where `ILogger` writes too. The server's log only gets the prerendering.
+- **MAUI:** the debugger's Output window for `ILogger`, and the WebView's developer tools for the browser console. You
+  have to [turn on both](getting-started.md#maui-hybrid).
+
+Clear any filter in the browser's console. Then find what you see below, and go down its list: the likeliest cause comes
+first. Where there's an event id, the library logs it through `ILogger`, under `Blazor.WhyDidYouRender`.
+
+### Nothing in the log or the browser console
+
+1. **The component isn't tracked.** It has to [inherit `TrackedComponentBase`](getting-started.md#track-a-component) or
+   [host a tracker](getting-started.md#components-that-already-have-a-base-class). An `@inherits` line in an
+   `_Imports.razor` only covers that folder and the ones below it.
+2. **WhyDidYouRender isn't registered where the component runs.** One that runs in WebAssembly needs
+   `AddWhyDidYouRender` in the [`.Client` project](getting-started.md#blazor-web-app) too. If you register it
+   [only in development](getting-started.md#only-in-development), check which environment the app runs in.
+3. **The log level hides it, and the browser console is empty too.** Most renders log as Information, so
+   `"Default": "Warning"` hides them, and event id 1106 with them. The browser console gets nothing from a static page,
+   from a server outside Development, or with `Output` at `Console`. So go through both lists below.
+4. **The [settings](configuration.md#settings) leave it out.** `Enabled` is `false`, the component is on an exclude list,
+   or there's an include list it isn't on. `Output` set to `None` logs event id 1202.
+5. **The settings are wrong.** In WebAssembly and MAUI that turns tracking off (event id 1200). A server
+   [doesn't start](configuration.md#settings-that-cant-mean-anything).
+6. **Tracking failed for that component** (event id 1100).
+7. **The app is compiled with Native AOT** (event id 1107). Use `dotnet run` to track it.
+
+Can't tell which? Set the log level of `Blazor.WhyDidYouRender` to `Debug` and load the page again. On a server, that goes
+[in `appsettings.json`](configuration.md#fewer-log-lines). In WebAssembly and MAUI, it's
+`builder.Logging.AddFilter("Blazor.WhyDidYouRender", LogLevel.Debug);`, and in WebAssembly the browser's console also has
+to show the Verbose level, which Chromium's dev tools hide at first.
+
+- **Renders show up in the log:** the level was the cause.
+- **Only "session started" does** (event id 1000): it's registered and the component is tracked, so it's the settings or
+  `Output`.
+- **Not even that:** it's one of the first two.
+
+### In the log, but not in the browser console
+
+1. **The `.Client` project doesn't register it.** A component that runs in WebAssembly is prerendered on the server, which
+   logs its first render, and then nothing tracks it in the browser. Call `AddWhyDidYouRender` in
+   [both projects](getting-started.md#blazor-web-app). With Interactive Auto, the browser console works until the component
+   switches to WebAssembly, usually on the next visit.
+2. **The page isn't interactive.** Static and prerendered renders [only reach the server's log](#what-doesnt-reach-the-browser).
+3. **The server isn't in Development** (event id 1106, which needs the Information level). See [Privacy](configuration.md#privacy).
+4. **The browser's console hides it.** Clear its text filter, and show every level: most renders aren't warnings.
+5. **`Output` doesn't include `BrowserConsole`.**
+6. **The script couldn't load** (event id 1102). See [above](#when-the-browser-console-script-cant-load).
+7. **The output failed and turned itself off** (event id 1101 or 1103). Reloading the page starts a new session, with the
+   output on again.
+
+### In the browser console, but not in the log
+
+1. **The component runs in WebAssembly.** The server's log only gets its prerendering, if the server registers
+   WhyDidYouRender too. With `Output` at `Both`, its renders in the browser
+   [aren't log lines](#when-the-browser-console-script-cant-load) either.
+2. **The log level is too high.** Most renders log as Information, so `"Default": "Warning"` only leaves the avoidable and
+   frequent ones. [Fewer log lines](configuration.md#fewer-log-lines) has the categories to set.
+3. **`Output` doesn't include `Console`.**

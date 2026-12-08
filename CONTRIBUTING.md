@@ -44,7 +44,7 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
 | `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs both libraries, then builds and runs nine new apps set up with the docs' own code, three each on .NET 8, 9 and 10. Also checks how the build compiles the browser script. Needs nuget.org and the .NET 8 and 9 ASP.NET Core runtimes. A few minutes. |
-| `dotnet test tests/Blazor.WhyDidYouRender.PublishTests` | Publishes a small app untrimmed, trimmed with each `TrimMode` and with Native AOT, against the packed library, and checks its verdicts and that the library adds no trim warnings. Also opens tracked pages in a trimmed WebAssembly app, with each `TrimMode`, in Chromium, which the first run downloads. About a minute, and `dotnet test` on the whole solution runs it too. Needs nuget.org and [the C++ tools](#native-aot). |
+| `dotnet test tests/Blazor.WhyDidYouRender.PublishTests` | Publishes a small app untrimmed, trimmed with each `TrimMode` and with Native AOT, against the packed library, and checks its verdicts and that the library adds no trim warnings. Also opens tracked pages in a trimmed WebAssembly app, with each `TrimMode`, in Chromium, which the first run downloads, and runs the verdict checks there too. A minute or two, and `dotnet test` on the whole solution runs it too. Needs nuget.org and [the C++ tools](#native-aot). |
 | `dotnet csharpier format .` | Formats the code. Run `dotnet tool restore` once first. CI runs `dotnet csharpier check .` |
 | `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
 
@@ -61,6 +61,13 @@ test's trace.
 
 It runs on .NET 10 only, like CI on a pull request. Set `PUBLISH_TEST_FRAMEWORKS` to `net8.0 net9.0 net10.0` for what CI
 runs weekly. The WebAssembly pages are always on .NET 10.
+
+### WebAssembly with AOT
+
+`PublishTests` can also publish the WebAssembly app with `RunAOTCompilation`, and check that its verdicts are the same.
+That takes minutes and needs the `wasm-tools` workload, so it only runs where `PUBLISH_TEST_WASM_AOT` is `true`, like in
+CI's `wasm-aot` job. Without the workload, it fails then and says so. What it found is in `WebAssembly-AOT.found.log`, in
+the `publish-logs` folder next to the built tests.
 
 ## Where things are
 
@@ -124,8 +131,8 @@ not what.
 - **Say what you verified** in the pull request: what you ran, and what you didn't.
 
 CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two
-packages, runs the package tests, runs the publish tests (trimmed and Native AOT apps), and runs the E2E tests twice:
-against the app in-process, and published with trimming.
+packages, runs the package tests, runs the publish tests (trimmed, Native AOT and WebAssembly AOT apps), and runs the
+E2E tests twice: against the app in-process, and published with trimming.
 If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample too.
 
 ## Releases

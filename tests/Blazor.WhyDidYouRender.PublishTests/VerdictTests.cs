@@ -20,12 +20,12 @@ public class VerdictTests(PackedLibraries packages)
 
 	[Theory]
 	[MemberData(nameof(Frameworks))]
-	public Task Untrimmed(string framework) => AssertPrintsAsync(Printed(unusedMember: CannotTell), framework);
+	public Task Untrimmed(string framework) => AssertPrintsAsync(PrintedByAnUntrimmedApp, framework);
 
 	/// <summary>The default for WebAssembly. It trims .NET, Blazor and the library, but not the app, so nothing changes.</summary>
 	[Theory]
 	[MemberData(nameof(Frameworks))]
-	public Task Trimmed_partial(string framework) => AssertTrimmedAsync(Printed(unusedMember: CannotTell), framework, "partial");
+	public Task Trimmed_partial(string framework) => AssertTrimmedAsync(PrintedByAnUntrimmedApp, framework, "partial");
 
 	/// <summary>
 	/// Trimming the app too may change only this one. The member that made UnusedMember mutable is gone, so nothing in it can
@@ -40,9 +40,12 @@ public class VerdictTests(PackedLibraries packages)
 	public async Task Native_AOT_reports_nothing_but_one_warning(string framework)
 	{
 		await PublishedApps.AssertHasNativeToolsAsync(framework);
-		var shown = Printed(CannotTell).Where(line => line.StartsWith("shows ", StringComparison.Ordinal));
+		var shown = PrintedByAnUntrimmedApp.Where(line => line.StartsWith("shows ", StringComparison.Ordinal));
 		await AssertPrintsAsync(["event 1107 Warning", .. shown], framework, "-p:PublishAot=true");
 	}
+
+	/// <summary>What the app prints where the trimmer leaves the app itself alone.</summary>
+	internal static string[] PrintedByAnUntrimmedApp => Printed(unusedMember: CannotTell);
 
 	private static string[] Printed(string unusedMember) =>
 		[

@@ -298,8 +298,12 @@ If the tracker can't see what the property stands for in any other way, like sta
 - Keep the whole assembly: `<TrimmerRootAssembly Include="YourLibrary" />` in an `ItemGroup` of the app's project file, or
   the `.Client` project's in a Blazor Web App.
 
-**Native AOT isn't supported.** An app published with it normally hides its components' fields from the tracker. Then it
-stays off, for every component, and logs one warning (event id 1107). The same app under `dotnet run` is tracked.
+**WebAssembly compiled with AOT works.** That's `RunAOTCompilation`, which isn't the same as Native AOT. Tracking stays on,
+and a .NET 10 app gets the same verdicts with it as without.
+
+**Native AOT isn't supported.** That's `PublishAot`. An app published with it normally hides its components' fields from
+the tracker. Then it stays off, for every component, and logs one warning (event id 1107). The same app under `dotnet run`
+is tracked.
 
 ## Where renders show up
 

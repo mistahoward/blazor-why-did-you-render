@@ -19,23 +19,33 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 	public static string NameOf(string app, string framework, string[] options) =>
 		$"{app}-{framework}{string.Concat(options).Replace("-p:", "-").Replace('=', '-')}";
 
+	/// <summary>Publishes Apps/TrackedPages with RunAOTCompilation, which takes minutes.</summary>
+	public const string WithAot = "-p:WithAot=true";
+
 	/// <returns>The folder a copy of the app was published to, so nothing is built in the repository.</returns>
 	public static async Task<string> PublishAsync(PackedLibraries packages, string app, string framework, params string[] options)
 	{
-		var source = Path.Combine(packages.Root, "tests", "Blazor.WhyDidYouRender.PublishTests", "Apps", app);
-		var project = Directory.CreateDirectory(Path.Combine(packages.Work, Guid.NewGuid().ToString("N"))).FullName;
+		var source = Path.Combine(packages.Root, "tests", "Blazor.WhyDidYouRender.PublishTests", "Apps");
+		var copies = Directory.CreateDirectory(Path.Combine(packages.Work, Guid.NewGuid().ToString("N"))).FullName;
 		string[] shared = ["Directory.Build.props", "Directory.Packages.props"];
 		foreach (var name in shared)
-			File.Copy(Path.Combine(packages.Root, name), Path.Combine(project, name));
+			File.Copy(Path.Combine(packages.Root, name), Path.Combine(copies, name));
 		foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
 		{
-			var copy = Path.Combine(project, Path.GetRelativePath(source, file));
+			var copy = Path.Combine(copies, Path.GetRelativePath(source, file));
 			Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
 			File.Copy(file, copy);
 		}
 		string[] versions = [$"-p:AppFramework={framework}", $"-p:LibraryVersion={packages.Version}"];
 		var log = $"-flp:LogFile={LogPath(NameOf(app, framework, options))}.publish.log;Verbosity=normal";
-		await PackedLibraries.DotnetAsync(project, ["publish", "-c", "Release", "-o", "published", log, .. versions, .. options]);
+		var project = Path.Combine(copies, app);
+		string[] publish = ["publish", "-c", "Release", "-o", "published", log, .. versions, .. options];
+		var limit = TimeSpan.FromMinutes(options.Contains(WithAot) ? 20 : 5);
+		var run = await RunAsync(PackedLibraries.Dotnet(project, publish), limit);
+		Assert.True(
+			run.ExitCode == 0,
+			$"`dotnet {string.Join(' ', publish)}` failed with exit code {run.ExitCode}:\n{PackedLibraries.Tail(run.Output + run.Errors)}"
+		);
 		return Path.Combine(project, "published");
 	}
 
@@ -96,9 +106,24 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 		);
 	}
 
-	public static async Task<ProgramRun> RunAsync(string program, params string[] arguments)
+	/// <summary>Asks in the folder the apps are published in, so it's the same SDK's workloads.</summary>
+	public static async Task AssertHasWebAssemblyToolsAsync(PackedLibraries packages)
 	{
-		var start = new ProcessStartInfo(program, arguments) { RedirectStandardOutput = true, RedirectStandardError = true };
+		var list = await RunAsync(PackedLibraries.Dotnet(packages.Work, "workload", "list"), TimeSpan.FromMinutes(1));
+		Assert.True(
+			Regex.IsMatch(list.Output, @"^wasm-tools\s", RegexOptions.Multiline),
+			$"{WebAssemblyAotTests.Switch} asks for AOT compilation, which needs the wasm-tools workload, and this SDK doesn't have it. {list}"
+		);
+	}
+
+	public static Task<ProgramRun> RunAsync(string program, params string[] arguments) =>
+		RunAsync(
+			new ProcessStartInfo(program, arguments) { RedirectStandardOutput = true, RedirectStandardError = true },
+			TimeSpan.FromMinutes(1)
+		);
+
+	private static async Task<ProgramRun> RunAsync(ProcessStartInfo start, TimeSpan limit)
+	{
 		using var process = new Process { StartInfo = start };
 		try
 		{
@@ -111,7 +136,7 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 
 		var output = process.StandardOutput.ReadToEndAsync();
 		var errors = process.StandardError.ReadToEndAsync();
-		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+		using var timeout = new CancellationTokenSource(limit);
 		try
 		{
 			await process.WaitForExitAsync(timeout.Token);
@@ -119,7 +144,7 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 		catch (OperationCanceledException)
 		{
 			process.Kill(entireProcessTree: true);
-			return new(null, await output, $"It ran for more than a minute. {await errors}");
+			return new(null, await output, $"It ran for more than {limit.TotalMinutes} minute(s). {await errors}");
 		}
 		return new(process.ExitCode, await output, await errors);
 	}

@@ -163,6 +163,8 @@ public class SettingsReloadTests
 		var quick = Configuration();
 		var readsAtOnce = 0;
 		var mostReadsAtOnce = 0;
+		// Asserted at the end: the library catches whatever is thrown while it reads the settings.
+		var wasToldToFinish = false;
 		using var hasRead = new ManualResetEventSlim();
 		using var mayFinish = new ManualResetEventSlim();
 		using var provider = await StartServerAsync(s =>
@@ -177,7 +179,7 @@ public class SettingsReloadTests
 					if (isTheSlowRead)
 					{
 						hasRead.Set();
-						mayFinish.Wait(2 * _timeout);
+						wasToldToFinish = mayFinish.Wait(2 * _timeout);
 					}
 					Interlocked.Decrement(ref readsAtOnce);
 					if (isTheSlowRead && firstReadFails)
@@ -193,6 +195,7 @@ public class SettingsReloadTests
 			mayFinish
 		);
 
+		Assert.True(wasToldToFinish);
 		Assert.Equal((3, TrackingVerbosity.Minimal), (CurrentOf(provider).MaxChangesListed, CurrentOf(provider).Verbosity));
 		Assert.Equal(firstReadFails ? 1 : 0, UnusedReloadsLoggedBy(provider));
 		Assert.Equal(1, mostReadsAtOnce);
@@ -203,6 +206,7 @@ public class SettingsReloadTests
 	{
 		var configuration = Configuration(("MaxChangesListed", "-1"));
 		var other = Configuration();
+		var wasToldToFinish = false;
 		using var hasRead = new ManualResetEventSlim();
 		using var mayFinish = new ManualResetEventSlim();
 		using var provider = BuildProvider(s =>
@@ -214,7 +218,7 @@ public class SettingsReloadTests
 						if (config.MaxChangesListed != 3)
 							return;
 						hasRead.Set();
-						mayFinish.Wait(2 * _timeout);
+						wasToldToFinish = mayFinish.Wait(2 * _timeout);
 					}
 				)
 		);
@@ -231,6 +235,7 @@ public class SettingsReloadTests
 			mayFinish
 		);
 
+		Assert.True(wasToldToFinish);
 		Assert.Equal((true, 3), (CurrentOf(provider).Enabled, CurrentOf(provider).MaxChangesListed));
 		Assert.Equal([1200, 1201], EventsLoggedBy(provider));
 	}
@@ -330,6 +335,7 @@ public class SettingsReloadTests
 		var reloaded = Configuration();
 		var appLock = new object();
 		var isArmed = isFirstRead;
+		var wasLockHeld = true;
 		var gotTheLock = true;
 		using var hasStartedWaiting = new ManualResetEventSlim();
 		using var isLockHeld = new ManualResetEventSlim();
@@ -361,6 +367,7 @@ public class SettingsReloadTests
 		});
 		await Task.WhenAll(reading, reloading);
 
+		Assert.True(wasLockHeld, "The reload never took the lock, so nothing had to wait for it.");
 		Assert.True(gotTheLock);
 		Assert.Equal(TrackingVerbosity.Minimal, CurrentOf(provider).Verbosity);
 
@@ -369,7 +376,7 @@ public class SettingsReloadTests
 			if (!isWaiting)
 				return;
 			hasStartedWaiting.Set();
-			isLockHeld.Wait(_timeout);
+			wasLockHeld &= isLockHeld.Wait(_timeout);
 			if (Monitor.TryEnter(appLock, _timeout))
 				Monitor.Exit(appLock);
 			else

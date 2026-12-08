@@ -11,11 +11,11 @@ namespace Blazor.WhyDidYouRender.Tests.Tracking;
 public class CollectionOptionOnAValueTests
 {
 	[Fact]
-	public void State_is_compared_as_if_the_option_were_not_set()
+	public async Task State_is_compared_as_if_the_option_were_not_set()
 	{
-		AssertState(new Filter("a"), new Filter("a"), RenderVerdict.Avoidable);
-		AssertState(new Filter("a"), new Filter("b"), RenderVerdict.Necessary);
-		AssertState("a", "a", RenderVerdict.Avoidable);
+		await AssertState(new Filter("a"), new Filter("a"), RenderVerdict.Avoidable);
+		await AssertState(new Filter("a"), new Filter("b"), RenderVerdict.Necessary);
+		await AssertState("a", "a", RenderVerdict.Avoidable);
 	}
 
 	[Fact]
@@ -39,19 +39,19 @@ public class CollectionOptionOnAValueTests
 		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(typeof(Settings)));
 	}
 
-	private static void AssertState<T>(T before, T after, RenderVerdict expected)
+	private static async Task AssertState<T>(T before, T after, RenderVerdict expected)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<StateHolder<T>>();
-		Show(before);
+		await Show(before);
 
-		Show(after);
+		await Show(after);
 		Assert.Equal(expected, tracking.LastFor<StateHolder<T>>().Verdict);
-		Show(after);
+		await Show(after);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<StateHolder<T>>().Verdict);
 
-		void Show(T value) => cut.InvokeAsync(() => cut.Instance.Show(value));
+		Task Show(T value) => cut.InvokeAsync(() => cut.Instance.Show(value));
 	}
 
 	private static void AssertParameter<T>(T before, T after, ParameterChangeKind expectedKind, RenderVerdict expected)

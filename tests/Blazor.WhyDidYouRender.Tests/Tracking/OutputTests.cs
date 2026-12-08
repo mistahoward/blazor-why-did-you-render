@@ -33,7 +33,6 @@ internal static class Renders
 			reason,
 			triggers ?? RenderTriggers.None,
 			stateChanges ?? [],
-			true,
 			unobserved ?? [],
 			duration,
 			rendersInLastSecond,
@@ -48,14 +47,7 @@ internal static class Renders
 internal static class Warnings
 {
 	public static TrackingWarning OffRendererThread(bool? isInteractive = true) =>
-		new(
-			TrackingWarningKind.StateHasChangedOffRendererThread,
-			typeof(Warnings),
-			"Ticker",
-			"Server",
-			isInteractive,
-			DateTimeOffset.UtcNow
-		);
+		new(TrackingWarningKind.StateHasChangedOffRendererThread, "Ticker", "Server", isInteractive);
 }
 
 /// <summary>A logger factory for the code under test, and the collector that gets everything logged through it.</summary>

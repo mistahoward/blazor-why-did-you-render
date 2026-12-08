@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -37,14 +38,28 @@ public class TrackingRegistrationTests
 	}
 
 	[Fact]
-	public void The_tracker_treats_a_root_provider_that_refuses_scoped_services_as_unregistered()
+	public async Task A_component_rendered_from_a_root_provider_that_refuses_scoped_services_renders_untracked()
 	{
 		// HtmlRenderer on app.Services renders from the root provider, which can't hand out a scoped session.
-		using var provider = BuildProvider(validateScopes: true);
+		await using var provider = BuildProvider(
+			validateScopes: true,
+			s => s.AddFakeLogging().AddWhyDidYouRender(c => c.Output = TrackingOutput.Console)
+		);
 		Assert.Throws<InvalidOperationException>(() => provider.GetService<IRenderTrackingContext>());
 
-		var tracker = ComponentRenderTracker.Attach(new EmptyComponent());
-		tracker.OnSetParameters(ParameterView.Empty, provider);
+		Assert.Equal("<button>0</button>", await RenderFrom(provider));
+		Assert.Empty(provider.GetFakeLogCollector().GetSnapshot());
+
+		// From a scope, the same component is tracked.
+		await using var scope = provider.CreateAsyncScope();
+		await RenderFrom(scope.ServiceProvider);
+		Assert.Single(provider.GetFakeLogCollector().GetSnapshot(), r => r.Category == LogCategories.Renders);
+
+		static async Task<string> RenderFrom(IServiceProvider services)
+		{
+			await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
+			return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<Counter>()).ToHtmlString());
+		}
 	}
 
 	[Fact]
@@ -206,8 +221,6 @@ public class TrackingRegistrationTests
 
 	private sealed class GridWidget;
 
-	private sealed class EmptyComponent : ComponentBase;
-
 	private sealed class Counter : TrackedComponentBase
 	{
 		private int _count;
@@ -268,11 +281,11 @@ public class OptionsHolderTests
 	}
 
 	[Theory]
-	[InlineData(-1, 10, 5.0)]
-	[InlineData(50, -1, 5.0)]
-	[InlineData(50, 10, -0.5)]
-	[InlineData(50, 10, double.PositiveInfinity)]
-	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold)
+	[InlineData(-1, 10, 5.0, "MaxTrackedFieldsPerComponent can't be negative (it's -1).")]
+	[InlineData(50, -1, 5.0, "MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).")]
+	[InlineData(50, 10, -0.5, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
+	[InlineData(50, 10, double.PositiveInfinity, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
+	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold, string expected)
 	{
 		var config = new WhyDidYouRenderConfig
 		{
@@ -281,7 +294,8 @@ public class OptionsHolderTests
 			FrequentRerenderThreshold = threshold,
 		};
 
-		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		// The threshold is printed the way the current culture writes numbers.
+		Assert.Equal([string.Format(expected, threshold)], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -289,7 +303,7 @@ public class OptionsHolderTests
 	{
 		var config = new WhyDidYouRenderConfig { OpenTelemetrySpans = (TelemetrySpans)42 };
 
-		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		Assert.Equal(["OpenTelemetrySpans has no setting 42."], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -297,19 +311,17 @@ public class OptionsHolderTests
 	{
 		var config = new WhyDidYouRenderConfig { Verbosity = (TrackingVerbosity)7 };
 
-		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
-		Assert.Contains("Verbosity", error);
+		Assert.Equal(["Verbosity has no setting 7."], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Theory]
-	[InlineData(16)]
-	[InlineData(1 | 32)]
-	public void An_output_with_a_flag_that_does_not_exist_is_an_error(int output)
+	[InlineData(16, "Output has no setting 16 (it's 16).")]
+	[InlineData(1 | 32, "Output has no setting 32 (it's 33).")]
+	public void An_output_with_a_flag_that_does_not_exist_is_an_error(int output, string expected)
 	{
 		var config = new WhyDidYouRenderConfig { Output = (TrackingOutput)output };
 
-		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
-		Assert.Contains("Output", error);
+		Assert.Equal([expected], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -355,8 +367,10 @@ public class OptionsHolderTests
 	{
 		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, EnableOtelMetrics = false };
 
-		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
-		Assert.Contains("nothing is written anywhere", warning);
+		Assert.Equal(
+			["Tracking is on but nothing is written anywhere: Output is OpenTelemetry."],
+			WhyDidYouRenderConfigValidator.Validate(config).Warnings
+		);
 	}
 
 	[Fact]
@@ -387,9 +401,10 @@ public class OptionsHolderTests
 			EnableOtelMetrics = false,
 		};
 
-		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
-		Assert.Contains("EnableOtelMetrics", warning);
-		Assert.Contains("OpenTelemetrySpans", warning);
+		Assert.Equal(
+			["OpenTelemetry output is on, but with EnableOtelMetrics off and OpenTelemetrySpans None it records nothing."],
+			WhyDidYouRenderConfigValidator.Validate(config).Warnings
+		);
 	}
 
 	[Fact]
@@ -431,7 +446,7 @@ public class OptionsHolderTests
 
 		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
 
-		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
+		Assert.Equal(["FrequentRerenderThreshold must be zero or more renders per second (it's -1)."], exception.Failures);
 	}
 
 	[Theory]

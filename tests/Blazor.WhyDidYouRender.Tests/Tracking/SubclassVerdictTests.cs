@@ -19,7 +19,7 @@ public class SubclassVerdictTests
 	[InlineData(nameof(Canvas.WithContentsOption))]
 	[InlineData(nameof(Canvas.Parameter))]
 	[InlineData(nameof(Canvas.Items))]
-	public void A_member_declared_as_a_plain_record_that_holds_a_mutable_one_is_cannot_tell(string member)
+	public async Task A_member_declared_as_a_plain_record_that_holds_a_mutable_one_is_cannot_tell(string member)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -29,7 +29,7 @@ public class SubclassVerdictTests
 		var cut = bunit.Render<Canvas>(p => p.Add(c => c.Parameter, For(nameof(Canvas.Parameter))));
 
 		shape.Text = "new";
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		Assert.Contains("label new", cut.Markup);
 		var render = tracking.LastFor<Canvas>();
@@ -38,7 +38,7 @@ public class SubclassVerdictTests
 	}
 
 	[Fact]
-	public void A_service_declared_as_a_plain_class_that_is_a_mutable_one_is_cannot_tell()
+	public async Task A_service_declared_as_a_plain_class_that_is_a_mutable_one_is_cannot_tell()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -47,7 +47,7 @@ public class SubclassVerdictTests
 		var cut = bunit.Render<Themed>();
 
 		theme.Current = "dark";
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		Assert.Equal("dark", cut.Markup);
 		var render = tracking.LastFor<Themed>();
@@ -76,12 +76,12 @@ public class SubclassVerdictTests
 	}
 
 	[Fact]
-	public void A_plain_record_inside_something_else_could_be_a_mutable_one()
+	public async Task A_plain_record_inside_something_else_could_be_a_mutable_one()
 	{
-		AssertCannotTell(new Drawing(new Shape("a")));
-		AssertCannotTell((1, new Shape("a")));
-		AssertCannotTell(ImmutableList.Create(new Shape("a")));
-		AssertCannotTell(new Link("a", null));
+		await AssertCannotTell(new Drawing(new Shape("a")));
+		await AssertCannotTell((1, new Shape("a")));
+		await AssertCannotTell(ImmutableList.Create(new Shape("a")));
+		await AssertCannotTell(new Link("a", null));
 	}
 
 	[Fact]
@@ -89,42 +89,42 @@ public class SubclassVerdictTests
 		Assert.False(ValueComparer.CollectionCopyShowsEveryChange(typeof(Dictionary<int, Shape>)));
 
 	[Fact]
-	public void A_plain_record_or_an_immutable_one_derived_from_it_is_still_avoidable()
+	public async Task A_plain_record_or_an_immutable_one_derived_from_it_is_still_avoidable()
 	{
-		AssertAvoidable(new Shape("a"));
-		AssertAvoidable<Shape>(new Circle("a", 1));
-		AssertAvoidable(new SealedDrawing(new("a")));
-		AssertAvoidable(ImmutableList.Create(new SealedShape("a")));
-		AssertAvoidable(new SelfReferring(null));
+		await AssertAvoidable(new Shape("a"));
+		await AssertAvoidable<Shape>(new Circle("a", 1));
+		await AssertAvoidable(new SealedDrawing(new("a")));
+		await AssertAvoidable(ImmutableList.Create(new SealedShape("a")));
+		await AssertAvoidable(new SelfReferring(null));
 	}
 
 	[Fact]
-	public void A_tracked_list_of_plain_records_is_still_avoidable()
+	public async Task A_tracked_list_of_plain_records_is_still_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		bunit.ComponentFactories.Add(new Canvas(name => name.Length > 5 ? new Circle(name, 1) : new Shape(name)));
 		var cut = bunit.Render<Canvas>();
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Canvas>().Verdict);
 	}
 
 	[Fact]
-	public void A_service_declared_and_registered_as_a_plain_class_is_still_avoidable()
+	public async Task A_service_declared_and_registered_as_a_plain_class_is_still_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		bunit.Services.AddSingleton<Theme>();
 		var cut = bunit.Render<Themed>();
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Themed>().Verdict);
 	}
 
-	private static void AssertAvoidable<T>(T value)
+	private static async Task AssertAvoidable<T>(T value)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -133,11 +133,11 @@ public class SubclassVerdictTests
 		cut.Render(p => p.Add(c => c.Value, value));
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Receiver<T>>().Verdict);
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Receiver<T>>().Verdict);
 	}
 
-	private static void AssertCannotTell<T>(T value)
+	private static async Task AssertCannotTell<T>(T value)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -146,7 +146,7 @@ public class SubclassVerdictTests
 		cut.Render(p => p.Add(c => c.Value, value));
 		Assert.Equal(RenderReason.ParameterCannotBeCompared, tracking.LastFor<Receiver<T>>().Reason);
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderReason.UnobservedState, tracking.LastFor<Receiver<T>>().Reason);
 	}
 

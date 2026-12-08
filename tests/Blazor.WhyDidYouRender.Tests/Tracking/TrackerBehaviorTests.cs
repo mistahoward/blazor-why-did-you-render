@@ -43,7 +43,7 @@ public class TrackerBehaviorTests
 	}
 
 	[Fact]
-	public void A_hosted_tracker_on_a_plain_ComponentBase_sees_parameters_and_its_own_StateHasChanged()
+	public async Task A_hosted_tracker_on_a_plain_ComponentBase_sees_parameters_and_its_own_StateHasChanged()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -52,7 +52,7 @@ public class TrackerBehaviorTests
 		cut.Render(p => p.Add(c => c.Title, "b"));
 		Assert.Equal(RenderVerdict.Necessary, tracking.LastFor<HostedComponent>().Verdict);
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		var refresh = tracking.LastFor<HostedComponent>();
 		Assert.Equal(1, refresh.Triggers.StateHasChangedCalls);
 		// The tracker in the component's own field is no state it could fail to see.
@@ -157,44 +157,42 @@ public class TrackerBehaviorTests
 	}
 
 	[Fact]
-	public void Rapid_renders_are_marked_frequent()
+	public async Task Rapid_renders_are_marked_frequent()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { FrequentRenderThreshold = 2 });
 		using var _ = bunit;
-		var cut = bunit.Render<NoBaseCalls>();
+		var (cut, clock) = RenderWithClock(bunit);
 
-		for (var i = 0; i < 3; i++)
-			cut.Find("button").Click();
+		await RefreshRepeatedly(cut, clock, times: 3, millisecondsApart: 100);
 
-		var renders = tracking.EventsFor<NoBaseCalls>();
-		Assert.False(renders[1].IsFrequent);
-		Assert.True(renders[^1].IsFrequent);
+		var renders = tracking.EventsFor<ClockedComponent>();
+		Assert.Equal([false, false, true, true], renders.Select(render => render.IsFrequent));
 		Assert.Equal(4, renders[^1].RendersInLastSecond);
 	}
 
 	[Fact]
-	public void A_frequent_render_says_how_many_there_really_were_in_the_last_second()
+	public async Task A_frequent_render_says_how_many_there_really_were_in_the_last_second()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var (cut, clock) = RenderWithClock(bunit);
 
-		RefreshRepeatedly(cut, clock, times: 250, millisecondsApart: 10);
+		await RefreshRepeatedly(cut, clock, times: 250, millisecondsApart: 10);
 		Assert.Equal(100, tracking.LastFor<ClockedComponent>().RendersInLastSecond);
 
 		// 990 ms later, only the render before the wait is still within the second.
-		RefreshRepeatedly(cut, clock, times: 1, millisecondsApart: 990);
+		await RefreshRepeatedly(cut, clock, times: 1, millisecondsApart: 990);
 		Assert.Equal(2, tracking.LastFor<ClockedComponent>().RendersInLastSecond);
 	}
 
 	[Fact]
-	public void A_threshold_of_a_thousand_or_more_flags_the_renders_above_it()
+	public async Task A_threshold_of_a_thousand_or_more_flags_the_renders_above_it()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { FrequentRenderThreshold = 1_500 });
 		using var _ = bunit;
 		var (cut, clock) = RenderWithClock(bunit);
 
-		RefreshRepeatedly(cut, clock, times: 1_500, millisecondsApart: 0);
+		await RefreshRepeatedly(cut, clock, times: 1_500, millisecondsApart: 0);
 
 		var renders = tracking.EventsFor<ClockedComponent>();
 		Assert.Equal((1_500, false), (renders[^2].RendersInLastSecond, renders[^2].IsFrequent));
@@ -202,7 +200,7 @@ public class TrackerBehaviorTests
 	}
 
 	[Fact]
-	public void Counting_renders_keeps_one_entry_per_millisecond_of_the_last_second_however_many_there_are()
+	public async Task Counting_renders_keeps_one_entry_per_millisecond_of_the_last_second_however_many_there_are()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -210,8 +208,8 @@ public class TrackerBehaviorTests
 
 		for (var millisecond = 0; millisecond < 1_200; millisecond++)
 		{
-			RefreshRepeatedly(cut, clock, times: 1, millisecondsApart: 1);
-			RefreshRepeatedly(cut, clock, times: 2, millisecondsApart: 0);
+			await RefreshRepeatedly(cut, clock, times: 1, millisecondsApart: 1);
+			await RefreshRepeatedly(cut, clock, times: 2, millisecondsApart: 0);
 		}
 
 		Assert.Equal(3_000, tracking.LastFor<ClockedComponent>().RendersInLastSecond);
@@ -228,7 +226,7 @@ public class TrackerBehaviorTests
 		return (bunit.Render<ClockedComponent>(), clock);
 	}
 
-	private static void RefreshRepeatedly(IRenderedComponent<ClockedComponent> cut, ManualClock clock, int times, int millisecondsApart) =>
+	private static Task RefreshRepeatedly(IRenderedComponent<ClockedComponent> cut, ManualClock clock, int times, int millisecondsApart) =>
 		cut.InvokeAsync(() =>
 		{
 			for (var i = 0; i < times; i++)
@@ -426,14 +424,14 @@ public class TrackerBehaviorTests
 public class TrackerHotReloadTests
 {
 	[Fact]
-	public void Hot_reload_starts_a_new_baseline()
+	public async Task Hot_reload_starts_a_new_baseline()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<Reloaded>();
 
 		TrackedFieldCatalog.ClearCache(null);
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		Assert.Equal(RenderVerdict.FirstRender, tracking.LastFor<Reloaded>().Verdict);
 	}

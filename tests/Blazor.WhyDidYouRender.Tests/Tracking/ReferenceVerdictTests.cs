@@ -210,7 +210,8 @@ public class ReferenceVerdictTests
 		public RenderEvent Refresh()
 		{
 			var rendersBefore = _tracking.EventsFor<TComponent>().Count;
-			_cut.InvokeAsync(_cut.Instance.Refresh);
+			// Waited for, not awaited, so its many callers can use the result inline. An exception in there still fails the test.
+			_cut.InvokeAsync(_cut.Instance.Refresh).GetAwaiter().GetResult();
 			Assert.Equal(rendersBefore + 1, _tracking.EventsFor<TComponent>().Count);
 			Assert.Empty(_tracking.Failures);
 			return _tracking.LastFor<TComponent>();

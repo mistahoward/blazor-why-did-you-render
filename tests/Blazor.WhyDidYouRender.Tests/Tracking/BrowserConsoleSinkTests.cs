@@ -18,6 +18,9 @@ public class BrowserConsoleSinkTests
 	);
 	private static readonly FakeSession _session = new("feedc0de");
 
+	/// <summary>Only how long a broken test hangs. Nothing here takes long, so a slow machine doesn't reach it.</summary>
+	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
+
 	[Fact]
 	public async Task Events_reach_the_script_in_order_and_everything_queued_during_a_call_goes_in_the_next_one()
 	{
@@ -216,7 +219,7 @@ public class BrowserConsoleSinkTests
 
 		sink.Write(Render(1), _session, _browserOn);
 		await js.Module.WaitForCallsStartedAsync(1);
-		await WaitUntilAsync(() => logs.GetSnapshot().Any(r => r.Id.Id == 1104));
+		await PausedAsync(logs);
 		sink.Write(Render(2), _session, _browserOn);
 
 		var batch = Assert.Single(await js.Module.WaitForBatchesAsync(1));
@@ -231,7 +234,7 @@ public class BrowserConsoleSinkTests
 		js.ImportFailure = new JSException("Failed to fetch dynamically imported module");
 
 		sink.Write(Render(1), _session, _browserOn);
-		await WaitUntilAsync(() => logs.GetSnapshot().Any(r => r.Id.Id == 1102));
+		await LoopEndedAsync(sink);
 		sink.Write(Render(2), _session, _browserOn);
 
 		Assert.False(sink.IsEnabled(_browserOn));
@@ -249,9 +252,10 @@ public class BrowserConsoleSinkTests
 		js.ImportFailure = new InvalidOperationException("JavaScript interop calls cannot be issued at this time.");
 
 		sink.Write(Render(1), _session, _browserOn);
-		await WaitUntilAsync(() => logs.GetSnapshot().Any(r => r.Id.Id == 1105));
+		await LoopEndedAsync(sink);
 
 		Assert.False(sink.IsEnabled(_browserOn));
+		Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1105);
 		Assert.DoesNotContain(logs.GetSnapshot(), r => r.Level >= LogLevel.Warning);
 	}
 
@@ -262,7 +266,9 @@ public class BrowserConsoleSinkTests
 		var sink = new BrowserConsoleSink(services, LoggerFactory.Create(_ => { }));
 
 		sink.Write(Render(1), _session, _browserOn);
-		await WaitUntilAsync(() => !sink.IsEnabled(_browserOn));
+		await LoopEndedAsync(sink);
+
+		Assert.False(sink.IsEnabled(_browserOn));
 	}
 
 	[Fact]
@@ -271,17 +277,17 @@ public class BrowserConsoleSinkTests
 		var (sink, js, logs) = CreateSink();
 		sink.Write(Render(1), _session, _browserOn);
 		await js.Module.WaitForBatchesAsync(1);
-		js.Module.HangNextCall();
+		var gate = js.Module.HoldCalls();
 		js.Module.DisposeFailure = new JSDisconnectedException("circuit gone");
 		sink.Write(Render(2), _session, _browserOn);
 		await js.Module.WaitForCallsStartedAsync(2);
 
-		var dispose = sink.DisposeAsync().AsTask();
-		var finished = await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(2)));
+		// The call doesn't end until the gate is set, so this only returns if it doesn't wait for the call.
+		await sink.DisposeAsync().AsTask().WaitAsync(_timeout);
 
-		Assert.Same(dispose, finished);
-		await dispose;
 		Assert.True(js.Module.WasDisposed);
+		Assert.False(sink.Loop.IsCompleted);
+		gate.SetResult();
 		await LoopEndedAsync(sink);
 		Assert.Equal(1, js.Module.Disposals);
 		Assert.Empty(logs.GetSnapshot());
@@ -300,7 +306,7 @@ public class BrowserConsoleSinkTests
 		var (sink, js, logs) = CreateSink();
 		var gate = isImport ? js.HoldImport() : js.Module.HoldCalls();
 		sink.Write(Render(1), _session, _browserOn);
-		await (isImport ? WaitUntilAsync(() => js.Imports.Count == 1) : js.Module.WaitForCallsStartedAsync(1));
+		await (isImport ? js.WaitForImportAsync() : js.Module.WaitForCallsStartedAsync(1));
 
 		await sink.DisposeAsync();
 		gate.SetException((Exception)Activator.CreateInstance(exceptionType, "the circuit ended")!);
@@ -407,7 +413,7 @@ public class BrowserConsoleSinkTests
 		var (sink, js, logs) = CreateSink();
 		var gate = js.HoldImport();
 		sink.Write(Render(1), _session, _browserOn);
-		await WaitUntilAsync(() => js.Imports.Count == 1);
+		await js.WaitForImportAsync();
 
 		if (isAsyncDispose)
 			await sink.DisposeAsync();
@@ -430,7 +436,7 @@ public class BrowserConsoleSinkTests
 			var (sink, js, logs) = CreateSink();
 			var gate = js.HoldImport();
 			sink.Write(Render(1), _session, _browserOn);
-			await WaitUntilAsync(() => js.Imports.Count == 1);
+			await js.WaitForImportAsync();
 
 			await Task.WhenAll(Task.Run(gate.SetResult), Task.Run(async () => await sink.DisposeAsync()));
 
@@ -457,7 +463,7 @@ public class BrowserConsoleSinkTests
 
 		scope.Dispose();
 
-		await WaitUntilAsync(() => js.Module.WasDisposed);
+		await js.Module.WaitForDisposalAsync();
 	}
 
 	[Fact]
@@ -556,7 +562,7 @@ public class BrowserConsoleSinkTests
 		await outputs.Js.Module.WaitForBatchesAsync(1);
 		outputs.Js.Module.FailNextCall(new OperationCanceledException("timed out"));
 		outputs.Write(Render(2));
-		await WaitUntilAsync(() => outputs.Logs.GetSnapshot().Any(r => r.Id.Id == 1104));
+		await PausedAsync(outputs.Logs);
 
 		outputs.Write(Render(3));
 
@@ -650,23 +656,46 @@ public class BrowserConsoleSinkTests
 		}
 	}
 
-	private static Task LoopEndedAsync(BrowserConsoleSink sink) => sink.Loop.WaitAsync(TimeSpan.FromSeconds(5));
+	private static Task LoopEndedAsync(BrowserConsoleSink sink) => sink.Loop.WaitAsync(_timeout);
 
-	private static async Task WaitUntilAsync(Func<bool> condition)
+	/// <summary>Polls, because the log collector can't say when an entry arrives. For the fakes, there's <see cref="Signal"/>.</summary>
+	private static async Task PausedAsync(FakeLogCollector logs)
 	{
-		var deadline = DateTime.UtcNow.AddSeconds(5);
-		while (!condition())
+		var deadline = DateTime.UtcNow + _timeout;
+		while (!logs.GetSnapshot().Any(r => r.Id.Id == 1104))
 		{
-			if (DateTime.UtcNow > deadline)
-				Assert.Fail("Timed out after 5 seconds.");
+			Assert.True(DateTime.UtcNow < deadline, "The browser console never paused.");
 			await Task.Delay(10);
 		}
+	}
+
+	/// <summary>Wakes whoever waits for a condition each time something it can depend on has changed.</summary>
+	private sealed class Signal
+	{
+		private TaskCompletionSource _next = Create();
+
+		public void Raise() => Interlocked.Exchange(ref _next, Create()).SetResult();
+
+		public async Task WaitUntilAsync(Func<bool> condition)
+		{
+			while (true)
+			{
+				// Before the condition, so a change right after it isn't missed.
+				var next = Volatile.Read(ref _next).Task;
+				if (condition())
+					return;
+				await next.WaitAsync(_timeout);
+			}
+		}
+
+		private static TaskCompletionSource Create() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 	}
 
 	/// <summary>An IJSRuntime that hands out one fake module and records the imports asked for.</summary>
 	private sealed class FakeJSRuntime : IJSRuntime
 	{
 		private readonly ConcurrentQueue<string> _imports = new();
+		private readonly Signal _imported = new();
 		private Task _beforeImport = Task.CompletedTask;
 
 		public FakeModule Module { get; } = new();
@@ -674,6 +703,8 @@ public class BrowserConsoleSinkTests
 		public Exception? ImportFailure { get; set; }
 
 		public IReadOnlyCollection<string> Imports => _imports;
+
+		public Task WaitForImportAsync() => _imported.WaitUntilAsync(() => !_imports.IsEmpty);
 
 		/// <summary>Holds the import until the gate is set, whatever its token says, as if its result was already on the way.</summary>
 		public TaskCompletionSource HoldImport()
@@ -690,6 +721,7 @@ public class BrowserConsoleSinkTests
 		{
 			Assert.Equal("import", identifier);
 			_imports.Enqueue((string)args![0]!);
+			_imported.Raise();
 			await _beforeImport;
 			return ImportFailure is null ? (TValue)(object)Module : throw ImportFailure;
 		}
@@ -700,6 +732,7 @@ public class BrowserConsoleSinkTests
 	{
 		private readonly ConcurrentQueue<BrowserBatch> _batches = new();
 		private readonly ConcurrentQueue<Func<CancellationToken, Task>> _nextCalls = new();
+		private readonly Signal _changed = new();
 		private int _callsStarted;
 		private int _disposals;
 
@@ -729,23 +762,28 @@ public class BrowserConsoleSinkTests
 		{
 			Assert.Equal("logBatch", identifier);
 			Interlocked.Increment(ref _callsStarted);
+			_changed.Raise();
 			if (_nextCalls.TryDequeue(out var before))
 				await before(cancellationToken);
 			_batches.Enqueue(JsonSerializer.Deserialize((string)args![0]!, BrowserConsoleJsonContext.Default.BrowserBatch)!);
+			_changed.Raise();
 			return default!;
 		}
 
 		public async Task<List<BrowserBatch>> WaitForBatchesAsync(int count)
 		{
-			await WaitUntilAsync(() => _batches.Count >= count);
+			await _changed.WaitUntilAsync(() => _batches.Count >= count);
 			return [.. _batches];
 		}
 
-		public Task WaitForCallsStartedAsync(int count) => WaitUntilAsync(() => Volatile.Read(ref _callsStarted) >= count);
+		public Task WaitForCallsStartedAsync(int count) => _changed.WaitUntilAsync(() => CallsStarted >= count);
+
+		public Task WaitForDisposalAsync() => _changed.WaitUntilAsync(() => WasDisposed);
 
 		public ValueTask DisposeAsync()
 		{
 			Interlocked.Increment(ref _disposals);
+			_changed.Raise();
 			return DisposeFailure is null ? ValueTask.CompletedTask : ValueTask.FromException(DisposeFailure);
 		}
 	}

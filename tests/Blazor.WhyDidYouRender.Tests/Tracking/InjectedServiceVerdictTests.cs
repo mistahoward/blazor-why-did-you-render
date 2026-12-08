@@ -111,7 +111,7 @@ public class InjectedServiceVerdictTests
 	}
 
 	[Fact]
-	public void A_render_that_shows_what_an_in_process_runtime_returns_is_never_called_avoidable()
+	public async Task A_render_that_shows_what_an_in_process_runtime_returns_is_never_called_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -120,7 +120,7 @@ public class InjectedServiceVerdictTests
 		var cut = bunit.Render<WindowWidth>();
 
 		browser.Width = 1024;
-		cut.InvokeAsync(cut.Instance.OnResize);
+		await cut.InvokeAsync(cut.Instance.OnResize);
 
 		Assert.Equal("1024", cut.Markup);
 		var render = tracking.LastFor<WindowWidth>();
@@ -129,7 +129,7 @@ public class InjectedServiceVerdictTests
 	}
 
 	[Fact]
-	public void An_in_process_runtime_kept_in_a_field_counts_too()
+	public async Task An_in_process_runtime_kept_in_a_field_counts_too()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -138,7 +138,7 @@ public class InjectedServiceVerdictTests
 		var cut = bunit.Render<WindowWidthFromAField>();
 
 		browser.Width = 1024;
-		cut.InvokeAsync(cut.Instance.OnResize);
+		await cut.InvokeAsync(cut.Instance.OnResize);
 
 		Assert.Equal("1024", cut.Markup);
 		var render = tracking.LastFor<WindowWidthFromAField>();

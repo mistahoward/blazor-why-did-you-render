@@ -22,12 +22,12 @@ namespace Blazor.WhyDidYouRender.Tests.Tracking;
 public class CatalogBuildTests
 {
 	[Fact]
-	public void Nothing_is_read_from_a_component_type_with_nothing_registered()
+	public async Task Nothing_is_read_from_a_component_type_with_nothing_registered()
 	{
 		using var bunit = new BunitContext();
 
 		var cut = bunit.Render<Counter<NothingRegistered>>();
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		cut.MarkupMatches("2");
 		Assert.False(IsCatalogBuiltFor(cut.Instance));
@@ -42,7 +42,7 @@ public class CatalogBuildTests
 		AssertBuiltOnceItIsTracked<FilteredOut>(TestTrackingOptions.Default with { Components = new(null, ["Counter*"]) });
 
 	[Fact]
-	public void A_component_whose_fields_cannot_be_read_renders_untracked_and_that_is_logged_once()
+	public async Task A_component_whose_fields_cannot_be_read_renders_untracked_and_that_is_logged_once()
 	{
 		var component = DefineComponentWithAMissingFieldType("Unreadable");
 		var (loggerFactory, logs) = CollectedLogs.Create();
@@ -50,8 +50,8 @@ public class CatalogBuildTests
 		bunit.Services.AddWhyDidYouRender(config => config.Output = TrackingOutput.Console);
 		bunit.Services.AddSingleton(loggerFactory);
 
-		AssertRendersTwice(bunit, component);
-		AssertRendersTwice(bunit, component);
+		await AssertRendersTwice(bunit, component);
+		await AssertRendersTwice(bunit, component);
 
 		var failure = Assert.Single(logs.GetSnapshot(), r => r.Id.Id == 1100);
 		Assert.Equal(
@@ -63,11 +63,11 @@ public class CatalogBuildTests
 	}
 
 	[Fact]
-	public void A_component_whose_fields_cannot_be_read_renders_with_nothing_registered()
+	public async Task A_component_whose_fields_cannot_be_read_renders_with_nothing_registered()
 	{
 		using var bunit = new BunitContext();
 
-		AssertRendersTwice(bunit, DefineComponentWithAMissingFieldType("UnreadableAndUnregistered"));
+		await AssertRendersTwice(bunit, DefineComponentWithAMissingFieldType("UnreadableAndUnregistered"));
 	}
 
 	[Fact]
@@ -157,19 +157,19 @@ public class CatalogBuildTests
 	}
 
 	[Fact]
-	public void A_component_whose_fields_cannot_be_read_still_draws_the_render_tracking_was_turned_on_for()
+	public async Task A_component_whose_fields_cannot_be_read_still_draws_the_render_tracking_was_turned_on_for()
 	{
 		var component = DefineComponentWithAMissingFieldType("UnreadableAndTurnedOnLater");
 		var (bunit, tracking) = RecordingTrackingContext.Create(TestTrackingOptions.Default with { Enabled = false });
 		using var _ = bunit;
 
-		AssertRendersTwice(bunit, component, betweenRenders: () => tracking.Options = TestTrackingOptions.Default);
+		await AssertRendersTwice(bunit, component, betweenRenders: () => tracking.Options = TestTrackingOptions.Default);
 
 		var failure = Assert.Single(tracking.Failures);
 		Assert.Equal((TrackingFailure.Setup, component), (failure.Failure, failure.ComponentType));
 	}
 
-	private static void AssertRendersTwice(BunitContext bunit, Type component, Action? betweenRenders = null)
+	private static async Task AssertRendersTwice(BunitContext bunit, Type component, Action? betweenRenders = null)
 	{
 		var cut = bunit.Render(builder =>
 		{
@@ -178,7 +178,7 @@ public class CatalogBuildTests
 		});
 		var instance = cut.FindComponent<CounterBase>().Instance;
 		betweenRenders?.Invoke();
-		cut.InvokeAsync(instance.Refresh);
+		await cut.InvokeAsync(instance.Refresh);
 
 		cut.MarkupMatches("2");
 	}

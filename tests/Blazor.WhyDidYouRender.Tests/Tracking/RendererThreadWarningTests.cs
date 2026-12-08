@@ -26,7 +26,7 @@ public class RendererThreadWarningTests
 
 		var warning = Assert.Single(tracking.Warnings);
 		Assert.Equal(TrackingWarningKind.StateHasChangedOffRendererThread, warning.Kind);
-		Assert.Equal((typeof(Clock), "Clock"), (warning.ComponentType, warning.ComponentName));
+		Assert.Equal("Clock", warning.ComponentName);
 	}
 
 	[Fact]

@@ -103,7 +103,6 @@ internal sealed record RenderEvent(
 	RenderReason Reason,
 	RenderTriggers Triggers,
 	IReadOnlyList<FieldChange> StateChanges,
-	bool HasTrackedState,
 	IReadOnlyList<string> UnobservedFields,
 	TimeSpan? Duration,
 	int RendersInLastSecond,

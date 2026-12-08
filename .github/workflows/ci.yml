@@ -7,6 +7,8 @@ on:
   # Weekly on main, so a new Blazor, SDK patch or Chromium that breaks something shows up without a pull request.
   schedule:
     - cron: "0 5 * * 1"
+  # By hand, for the WebAssembly apps that only the weekly run compiles with AOT (see wasm-aot).
+  workflow_dispatch:
   # publish.yml calls this workflow, so a release is built, tested and packed exactly like a PR.
   workflow_call:
     inputs:
@@ -21,10 +23,10 @@ on:
 
 # Called from publish.yml, github.workflow and github.ref are the caller's, so a dry run and a real retry from
 # one branch would share a group and one could cancel the other's CI. publish.yml always passes a ref and
-# queues its own runs, so a call gets a group of its own run. The weekly run gets its own group too, so it and a
-# push to main never replace each other's pending run.
+# queues its own runs, so a call gets a group of its own run. A run by hand does too. The weekly run gets its own group,
+# so it and a push to main never replace each other's pending run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.ref && github.run_id || github.event_name == 'schedule' && 'schedule' || github.ref }}
+  group: ci-${{ github.workflow }}-${{ (inputs.ref || github.event_name == 'workflow_dispatch') && github.run_id || github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -291,16 +293,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Publishes the WebAssembly app with the tracked pages and the verdict scenarios, as usual and with RunAOTCompilation, and
-  # checks in Chromium that both give the same verdicts. A job of its own, because AOT needs a workload and takes minutes.
+  # Publishes a WebAssembly app with tracked pages and the verdict scenarios, as usual and with RunAOTCompilation, and checks
+  # in Chromium that both give the same verdicts. A job of its own, because AOT needs a workload and takes minutes. Pull
+  # requests, pushes and releases only try the first app. The weekly run and one by hand try them all, each in its own job.
+  # publish.yml can be run by hand too, but it passes a ref.
   wasm-aot:
-    name: WebAssembly app compiled with AOT
+    name: WebAssembly app compiled with AOT (${{ matrix.app }})
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.ref)) && '[
+          {"app": "net10.0", "workload": "wasm-tools"},
+          {"app": "net10.0-full", "workload": "wasm-tools"},
+          {"app": "net10.0-web-app", "workload": "wasm-tools"},
+          {"app": "net9.0", "workload": "wasm-tools-net9"},
+          {"app": "net8.0", "workload": "wasm-tools-net8"}
+          ]' || '[{"app": "net10.0", "workload": "wasm-tools"}]') }}
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
       PUBLISH_TEST_WASM_AOT: "true"
+      PUBLISH_TEST_WASM_APPS: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -311,7 +327,7 @@ jobs:
           global-json-file: global.json
 
       - name: Install the WebAssembly tools
-        run: dotnet workload install wasm-tools
+        run: dotnet workload install ${{ matrix.workload }}
 
       - name: Build
         run: dotnet build tests/Blazor.WhyDidYouRender.PublishTests -c Release
@@ -326,13 +342,13 @@ jobs:
       - name: Show what the tests found
         if: ${{ !cancelled() }}
         working-directory: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs
-        run: cat WebAssembly-net10.0-interpreted.found.log WebAssembly-net10.0-AOT.found.log
+        run: cat WebAssembly-${{ matrix.app }}-interpreted.found.log WebAssembly-${{ matrix.app }}-AOT.found.log
 
       # The publish logs, what the browser's console showed, and a trace of each page that failed.
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: wasm-aot-logs
+          name: wasm-aot-logs-${{ matrix.app }}
           path: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs/
           if-no-files-found: ignore
           retention-days: 14

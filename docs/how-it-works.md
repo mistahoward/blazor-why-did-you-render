@@ -251,8 +251,7 @@ avoidable when it wasn't. That covers:
   but not what the same code gives back this time.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
-all. An app published with Native AOT normally hides its components' fields from the tracker. Then it stays off, for
-every component, and logs one warning (event id 1107). The same app under `dotnet run` is tracked.
+all. Neither is an app published with Native AOT. [Trimmed apps and Native AOT](#trimmed-apps-and-native-aot) has more.
 
 A tracker that a component hosts itself can't see the component's events. A render that only an event asked for is
 "can't tell" when nothing the tracker compares changed. Sometimes handling the event makes the parent render the
@@ -261,6 +260,46 @@ component too. Blazor does both in one render then, and it's judged like any oth
 It also can't see that `OnInitializedAsync` or `OnParametersSetAsync` is running or has just finished. A render the
 parent asks for in that time is judged like any other, so it can be "avoidable". One that only Blazor asked for is
 "can't tell" when nothing the tracker compares changed.
+
+## Trimmed apps and Native AOT
+
+A trimmed publish removes the code that nothing uses, and WebAssembly apps get one by default. Tracking works there, with
+`TrimMode` `partial` (the default for WebAssembly) and with `full`. WhyDidYouRender is trimmed too, and adds no trim
+warnings to your publish.
+
+A field the trimmer removed isn't compared. No code used it, so nothing your components show depends on it. An object
+that could only have changed through that field can't change without it, so a render can be "avoidable" where it would
+be "can't tell" in the untrimmed app.
+
+**One kind of property needs your help.** You can skip this if you publish with the default settings, and your tracked
+components and the base classes they inherit are all in the app itself, its `.Client` project included.
+
+It's a `[TrackState]` property that no code reads, like `Version` in this base class from a library:
+
+```csharp
+public abstract class CartPage : TrackedComponentBase
+{
+    [TrackState]
+    private int Version => CartStore.Version;
+}
+```
+
+Only the tracker reads it, and the trimmer can't see that. So it can remove the property from a trimmed assembly: a
+library marked `IsTrimmable`, or with `TrimMode` `full` anything the app doesn't keep. Blazor only has it keep the
+property if the app that's trimmed creates the component in a way the trimmer can follow, like with a tag
+(`<CartBadge />`). It can't follow the router to a page, or a type in `DynamicComponent` or `DefaultLayout`. And in a Blazor
+Web App, it trims the client without seeing the server project's markup.
+
+If the tracker can't see what the property stands for in any other way, like static state or a field marked
+`[IgnoreState]`, a render that shows a change there is called avoidable, and it wasn't. Any one of these fixes it:
+
+- Use the property in what the component shows: `@Version` instead of `@CartStore.Version`.
+- Put `[DynamicDependency(nameof(Version))]` on the constructor of the class that has the property.
+- Keep the whole assembly: `<TrimmerRootAssembly Include="YourLibrary" />` in an `ItemGroup` of the app's project file, or
+  the `.Client` project's in a Blazor Web App.
+
+**Native AOT isn't supported.** An app published with it normally hides its components' fields from the tracker. Then it
+stays off, for every component, and logs one warning (event id 1107). The same app under `dotnet run` is tracked.
 
 ## Where renders show up
 

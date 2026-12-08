@@ -71,13 +71,18 @@ public class TrackedPageSourceTests
 		// "<Name" is a tag, and a type argument too: OpenComponent<Name>.
 		var names = string.Join('|', ComponentsIn(sources).Append("TrackedComponentBase").Except(["App"]));
 		var named = $@"@layout\b|\b(Default)?Layout\w*|(<|\btypeof\()\s*(global::)?([\w.]+\.)?({names})\b";
+		// Blazor doesn't have the trimmer keep anything of a component that's named like this.
+		const string shownDynamically = @"<(DynamicComponent Type|LayoutView Layout)=""typeof\(\w+\)"" />";
 		// Program.cs names the root component, so it can't be tracked either.
 		const string trackedRoot = @"@inherits\b|\bComponentRenderTracker\b|\bclass App\s*:";
 		return
 		[
 			.. sources.SelectMany(source =>
 				Regex
-					.Matches(source.Value, source.Key is Root or RootImports or "App.razor.cs" ? $"{named}|{trackedRoot}" : named)
+					.Matches(
+						Regex.Replace(source.Value, shownDynamically, ""),
+						source.Key is Root or RootImports or "App.razor.cs" ? $"{named}|{trackedRoot}" : named
+					)
 					.Select(match => $"{source.Key}: {match.Value}")
 			),
 		];

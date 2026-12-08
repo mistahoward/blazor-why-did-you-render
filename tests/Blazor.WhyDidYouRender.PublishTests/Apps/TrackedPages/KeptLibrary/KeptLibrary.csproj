@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The same as TrimmedLibrary, with the same base classes, but the app keeps all of this one. -->
+  <PropertyGroup>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <IsTrimmable>true</IsTrimmable>
+    <DefineConstants>$(DefineConstants);KEPT</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../TrimmedLibrary/HiddenState.cs" />
+    <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
+  </ItemGroup>
+</Project>

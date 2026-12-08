@@ -126,6 +126,9 @@ if (builder.Environment.IsDevelopment())
 In WebAssembly that's `builder.HostEnvironment.IsDevelopment()`. `TrackedComponentBase` is fine with nothing
 registered - it just doesn't track. Or you can keep it registered and switch it off with `"Enabled": false`.
 
+Publishing your app trimmed is fine. With Native AOT, tracking stays off.
+[Trimmed apps and Native AOT](how-it-works.md#trimmed-apps-and-native-aot) has the details.
+
 Want to show the session id that a page's renders are logged under? Don't inject `IRenderTrackingSession`: that throws
 where nothing is registered. Ask for it with `GetService`, which returns null there:
 

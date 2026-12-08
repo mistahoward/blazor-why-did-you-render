@@ -1,6 +1,11 @@
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Reflection.Emit;
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -121,6 +126,45 @@ public class TipTests
 		Assert.Null(TipOfUncomparable((attributes, attributes)));
 		Assert.Null(TipOfUncomparable((null, cart)));
 	}
+
+	[Fact]
+	public void A_parameter_whose_type_cannot_be_read_gets_no_tip_and_the_browser_still_shows_every_render()
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddWhyDidYouRender(config => config.Output = TrackingOutput.BrowserConsole);
+		// bUnit's own list of calls isn't safe to read while the sink's loop makes another one.
+		var batches = new ConcurrentQueue<object?>();
+		bool Record(JSRuntimeInvocation call)
+		{
+			batches.Enqueue(call.Arguments[0]);
+			return true;
+		}
+		bunit.JSInterop.SetupModule(BrowserConsoleSink.ModulePath).SetupVoid("logBatch", Record).SetVoidResult();
+		var unreadable = CreateValueWithAMissingFieldType();
+		var cut = bunit.Render<Child<IValue>>(p => p.Add(c => c.Value, unreadable));
+
+		cut.Render(p => p.Add(c => c.Value, unreadable));
+		cut.Render(p => p.Add(c => c.Value, unreadable));
+
+		string Sent() => string.Concat(batches);
+		SpinWait.SpinUntil(() => Sent().Contains("render #3"), TimeSpan.FromSeconds(5));
+		Assert.All(["render #1", "render #2", "render #3"], title => Assert.Contains(title, Sent()));
+		Assert.Contains("Value can\\u0027t be compared", Sent());
+		Assert.DoesNotContain("Tip:", Sent());
+	}
+
+	/// <summary>An object with a field of a type that can't be found, as when the assembly it's in wasn't deployed.</summary>
+	private static IValue CreateValueWithAMissingFieldType()
+	{
+		var module = AssemblyBuilder.DefineDynamicAssembly(new("UnreadableValue"), AssemblyBuilderAccess.Run).DefineDynamicModule("Main");
+		var value = module.DefineType("UnreadableValue", TypeAttributes.Public);
+		value.DefineField("_missing", module.DefineType("Missing"), FieldAttributes.Private | FieldAttributes.InitOnly);
+		value.AddInterfaceImplementation(typeof(IValue));
+		return (IValue)Activator.CreateInstance(value.CreateType())!;
+	}
+
+	/// <summary>Public, so a type in another assembly can implement it.</summary>
+	public interface IValue;
 
 	[Theory]
 	[InlineData(ParentRenderedTip)]

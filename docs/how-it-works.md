@@ -14,9 +14,9 @@ Everything the tracker knows lives on the tracker, so it goes away when the comp
 of components and nothing to clean up. Each user's renders go to that user's session - one per circuit, static SSR
 request, WebAssembly app or MAUI WebView.
 
-Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name, a warning
-it couldn't send), and otherwise stops tracking that one component instance.
+Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for each component
+type and kind of failure. It carries on when it can (one field or parameter it can't read or compare, an event handler's
+name, a warning it couldn't send), and otherwise stops tracking that one component instance.
 
 ## What asked for the render
 
@@ -125,7 +125,8 @@ The tracker goes down this list in order, and the first one that applies is the 
 2. **Necessary:** a parameter changed, or a field it compares changed. It names them.
 3. **Necessary,** "asked for with StateHasChangedIntentionally": the component said this render is needed.
 4. **Can't tell,** when `DetectAvoidableRenders` is off.
-5. **Can't tell,** when nothing the tracker can see asked for the render.
+5. **Can't tell,** when no parameters, event or `StateHasChanged` asked for the render. The reason is the async lifecycle
+   method if one is running or has just finished, and otherwise that nothing the tracker can see asked for it.
 6. **Can't tell,** when the parent passed parameters but `TrackParameterChanges` is off.
 7. **Can't tell,** when a parameter can't be compared. It names the parameters.
 8. **Can't tell,** when the component has something the tracker can't see inside, whether the component or its parent
@@ -135,25 +136,33 @@ The tracker goes down this list in order, and the first one that applies is the 
    its own tracker, which can't see those methods.)
 10. **Avoidable:** nothing changed, and the tracker could see everything that could have. A child that its parent
     rendered again gets "the parent re-rendered and passed the same values". A render the component asked for gets
-    "nothing it tracks changed since the last render".
+    "nothing it tracks changed since the last render", even if its parent asked for it too.
 
 So a render only gets called avoidable when the tracker could see everything in the component that might have
 changed what it shows. When it can't, it says "can't tell" and names what it couldn't see. It doesn't guess.
 
 ## What makes it say "can't tell"
 
+"Mutable" here means anything the tracker can't be sure of. An object that never really changes still counts if its class
+has a field, even a private one, that can be set later or can hold something mutable, like an array. So a `Task` is
+mutable, and so is the plain `object` you `lock` on. A few of .NET's types are known not to change, whatever their fields:
+`Type`, `Uri` and `Version`.
+
 When nothing it compares changed, these make a render "can't tell", whether the component asked for it (an event or
 `StateHasChanged`) or its parent did:
 
-- A field that holds a mutable object, compared by reference. A change inside it doesn't make a new instance. An error
-  boundary's `CurrentException` is one, so a boundary never gets "avoidable".
+- A field or parameter that holds a mutable object, `readonly` or not, also inside a record or a tuple. A change in there
+  doesn't make a new instance, so `[TrackState]` alone doesn't help. An error boundary's `CurrentException` is one, so a
+  boundary never gets "avoidable".
+- A field or parameter declared as an interface, an abstract class other than `Type`, or `object`, whatever it holds.
+  `IJSObjectReference`, marked collections and some services have their own rules below.
 - A field, parameter or service declared as a record or class that can't change, when the object in it is of one that
   derives from it and can. A plain `record Shape(string Name)` that isn't `sealed` is fine until it's a `MutableShape`.
 - An object whose class the tracker can't look into, because one of its fields is of a type that can't be loaded (its
   assembly wasn't deployed, say). It could hold anything, so it counts as mutable wherever it is: in a field, a
   parameter, a service, a collection or another object. When the tracker finds that out, it logs what couldn't be loaded,
-  once for that component type. It doesn't always look where something else makes it "can't tell" already, like a field
-  declared as an interface.
+  unless it already logged a field or parameter it couldn't read or compare for that component type. It doesn't always
+  look where something else makes it "can't tell" already, like a field declared as an interface.
 - Something that holds a record or class that isn't `sealed`, even an immutable one: a record inside another record or
   a tuple, the items of an `ImmutableList<Shape>`, or a dictionary's keys or values, marked or not. The tracker doesn't
   look at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked
@@ -162,16 +171,22 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   `IJSInProcessObjectReference` (`@_module.Invoke<int>("getWidth")`), or a `DotNetObjectReference<T>`. That last one
   doesn't count when it refers to the component itself, `T` is the class that declares the field, and the field isn't
   `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
-- A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`.
-- A collection marked that way whose items are mutable objects, since the copy holds the same objects.
-- A collection marked that way that can hold more than its items, like a `PagedList<T>` with a `TotalCount`. Only the
-  items get copied, so a new total would go unseen. The collections in `System.Collections` and the namespaces under it
-  don't count, except `BlockingCollection<T>`, which also has `IsAddingCompleted`. Neither does a class that only adds
-  methods to one of them, unless it wraps one that holds more, like a class derived from `Collection<T>` around a `PagedList<T>`.
-  Any other class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET Core's `StringValues`
-  included. It goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>` counts too.
-- A collection marked that way with more than 1,000 items, when it looks unchanged. Only the first 1,000 get copied,
-  so a change past them would go unseen.
+- Code in a field: an `EventCallback`, an expression, or a generic delegate with a mutable type in its angle brackets, like
+  an `Action<List<string>>` or a `Func<Task>`. Other delegates don't count, a `RenderFragment` included. Code in a parameter
+  has [rules of its own](#what-it-compares).
+- A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`. One from `System.Collections.Immutable`
+  with immutable items, like an `ImmutableList<string>`, doesn't need the mark. A marked one still counts when:
+  - its items are mutable objects, since the copy holds the same objects, or could be anything, like an `ArrayList`'s;
+  - it's declared as an `IEnumerable<T>` or `IQueryable<T>`, even if it holds a list, or it's a lazy sequence, which is
+    never enumerated. Declare it as a collection, like `IReadOnlyList<T>`;
+  - it has more than 1,000 items and looks unchanged. Only the first 1,000 get copied, so a change past them would go
+    unseen;
+  - it can hold more than its items, like a `PagedList<T>` with a `TotalCount`. Only the items get copied, so a new total
+    would go unseen. The collections in `System.Collections` and the namespaces under it don't count, except
+    `BlockingCollection<T>`, which also has `IsAddingCompleted`. Neither does a class that only adds methods to one of
+    them, unless it wraps one that holds more, like a class derived from `Collection<T>` around a `PagedList<T>`. Any other
+    class with fields does, .NET's `BindingList<T>` and `ArraySegment<T>` and ASP.NET Core's `StringValues` included. It
+    goes by the object itself, so a field declared `List<T>` that holds a `PagedList<T>` counts too.
 - A member it couldn't read: a `[TrackState]` property that threw, or a collection another thread changed while it was
   being copied. That render is "can't tell", and so is the next one, which has nothing to compare that member with.
 - A field or parameter it couldn't compare, because an `Equals` threw. Only that render is "can't tell": the next one
@@ -187,17 +202,19 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   - they couldn't be read or copied.
 
   `[IgnoreState]` on the property leaves this out for renders the component asks for, but not for the parent's.
-- A `readonly` field that holds a mutable object.
-- A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
-  or not marked `[TrackState]` with `AutoTrackFields` off.
-- A parameter that holds a mutable object, which the component could change in place.
+- A field the settings or `[StateTrackingOptions]` leave out: past `MaxTrackedFieldsPerComponent` or `MaxFields`, inherited
+  with `TrackInheritedFields` off, or not marked `[TrackState]` with `AutoTrackFields` off.
+- Every field, marked `[TrackState]` or not, when state tracking is off for the component. `EnableStateTracking` does
+  that, in the settings or in `[StateTrackingOptions]`, and so do `[IgnoreStateTracking]`, `IncludeInStateTracking` and
+  `ExcludeFromStateTracking`. A `readonly` field that holds something immutable doesn't count then, and
+  neither does one marked `[IgnoreState]`.
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
   `TrackParameterChanges` is off. Captured attributes count then when there are any, or were at the last render, whatever
   they hold. A handler, `RenderFragment` or expression parameter only counts when it isn't the one from the last render,
   whether the component or its parent replaced it.
-- An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
-  what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `HttpClient`,
-  `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
+- An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. One declared as a class that
+  can't change doesn't count. Neither do services that never hold what a component shows: `ILogger`, `ILoggerFactory`,
+  `IJSRuntime`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
   `IConfiguration` does count, since its values can change when it reloads. So does `IJSInProcessRuntime`, since the
   component can show what its `Invoke` returns, and `IServiceProvider`, since it can show any service it gets from one:
   `@Services.GetRequiredService<Cart>().Count`.
@@ -212,7 +229,7 @@ Renders the parent asks for are also "can't tell" when a parameter or captured a
 object, whether the same instance or a new equal one, a new `RenderFragment` (like the page a layout gets as its
 `Body`), a new lambda, an expression, or a parameter with no property, which the component reads itself in
 `SetParametersAsync`. One whose `Equals` or getter throws, or a collection that changes while it's being copied, can't
-be compared either.
+be compared either. `[IgnoreState]` on the parameter doesn't help here: what the parent passes is still compared.
 
 To get a real verdict instead:
 
@@ -246,9 +263,9 @@ avoidable when it wasn't. That covers:
 - objects reached some other way than through a field, a parameter or an injected service, like a service taken
   straight from `OwningComponentBase`'s `ScopedServices` while rendering. Keep it in a field and it counts. One taken
   from an `IServiceProvider` you inject is "can't tell", since the provider counts;
-- what a parameter that's code reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws, or
-  an expression it compiles. The tracker sees when the parameter is replaced, by the parent or by the component itself,
-  but not what the same code gives back this time.
+- what code in a parameter or field reads when the component runs it: a `Func<T>` it calls, a `RenderFragment` it draws,
+  or an expression parameter it compiles. The tracker sees when the code is replaced, by the parent or by the component
+  itself, but not what the same code gives back this time.
 
 Components that don't inherit `TrackedComponentBase`, and don't host a `ComponentRenderTracker`, aren't tracked at
 all. Neither is an app published with Native AOT. [Trimmed apps and Native AOT](#trimmed-apps-and-native-aot) has more.

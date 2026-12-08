@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Microsoft.JSInterop.Implementation;
 using ValuePair = (object Previous, object Current);
+using AttributePair = System.Collections.Generic.KeyValuePair<string, object?>;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -277,6 +278,16 @@ internal static class ValueComparer
 		}
 
 		return new CollectionSnapshot([.. items], items.Count) { HasOtherState = hasOtherState, HasMutableItems = hasMutableItems };
+	}
+
+	/// <summary>
+	/// Copies captured attributes, in their order. Null if a copy wouldn't show every change to the set: for a lazy
+	/// sequence, which isn't enumerated, and for an object that can hold more than its pairs.
+	/// </summary>
+	public static AttributePair[]? CopyAttributes(object attributes)
+	{
+		var isMaterialized = attributes is ICollection<AttributePair> or IReadOnlyCollection<AttributePair>;
+		return isMaterialized && !HasStateBesidesItsItems(attributes) ? ((IEnumerable<AttributePair>)attributes).ToArray() : null;
 	}
 
 	/// <summary>

@@ -35,7 +35,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `Output` | `Both` | Where renders go: `Console` (`ILogger`, so wherever your app's logging goes, not only a console), `BrowserConsole` (the user's own browser console), `OpenTelemetry`, any mix of them, or `None`. `Both` is `Console` and `BrowserConsole`. In configuration, separate them with commas: `"Console, OpenTelemetry"`. In WebAssembly `ILogger` already writes to the browser console, so `Both` only writes there once: through the browser console script, or through `ILogger` if [the script can't load](output.md#when-the-browser-console-script-cant-load). |
 | `AllowBrowserConsoleOutsideDevelopment` | `false` | Lets a server outside the Development environment write to the browser console. With it off there, `Output`'s `BrowserConsole` part is ignored. `ILogger`, OpenTelemetry, WebAssembly and MAUI Hybrid aren't affected. See [Privacy](#privacy). |
 | `Verbosity` | `Normal` | How much each render says. `Minimal` is just the verdict, one line in the browser console. `Normal` adds why, what asked for the render and how long it took, and the browser console adds a table of the changes. `Verbose` also lists the changes, with their values, in each log line. |
-| `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component has a parameter that [counts as unseen](how-it-works.md#what-makes-it-say-cant-tell), unless a field changed or the render was marked intentional. A handler, `RenderFragment` or expression only counts when it was replaced since the last render. Parameters marked `[IgnoreState]` don't count. |
+| `TrackParameterChanges` | `true` | Compares the parameters a component receives with the ones it had, and watches them between renders for values the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component has a parameter that [counts as unseen](how-it-works.md#what-makes-it-say-cant-tell), unless a field changed or the render was marked intentional. |
 | `EnableStateTracking` | `true` | Compares the component's fields between renders. With it off, a render is "can't tell" whenever the component has a field that could have changed, unless a parameter changed or the render was marked intentional. |
 | `AutoTrackFields` | `true` | Tracks every field and auto-property that isn't `readonly`, without needing `[TrackState]`: simple values and structs, tuples included, by value, and [other objects by reference](how-it-works.md#what-it-compares). With it off, only `[TrackState]` members are compared. |
 | `TrackInheritedFields` | `true` | Includes fields declared in the component's base classes, up to `TrackedComponentBase` or `ComponentBase`. With it off, only the ones marked `[TrackState]` are compared. The others can still change, so a component that has any gets "can't tell" instead of avoidable. |
@@ -50,7 +50,7 @@ file changed, changes nothing. WebAssembly and MAUI read their settings once, at
 | `FrequentRerenderThreshold` | `5` | Renders per second, per component, above which a render gets flagged as frequent: it logs as a warning and says how many renders there were in the last second. `0` turns the flag off. |
 | `TrackPerformance` | `true` | Times each render's `BuildRenderTree`. With it off, renders have no time, and there's no render-time metric. |
 | `MaxChangesListed` | `10` | How many changes, parameters and fields together, each render lists. The rest get counted: "…and 3 more". `0` lists none and only counts them: "3 parameters or fields not listed". |
-| `OpenTelemetrySpans` | `None` | Which renders get a span when `Output` includes `OpenTelemetry`: `None`, `Avoidable` or `All`. Each span is its own trace, linked to whatever was running when the render happened. |
+| `OpenTelemetrySpans` | `None` | Which renders get a span when `Output` includes `OpenTelemetry`: `None`, `Avoidable` or `All`. [What it prints](output.md#opentelemetry) says what's in one. |
 | `EnableOtelMetrics` | `true` | Records the render metrics when `Output` includes `OpenTelemetry`. Turn it off if you only want spans. |
 
 ### Privacy
@@ -63,11 +63,17 @@ console stays off, and the library logs one Information message (event id 1106) 
 still get every render, and they stay on the server.
 
 To turn it on anyway, for a staging server only your team uses say, set `AllowBrowserConsoleOutsideDevelopment` to
-`true`. Before you do, mark any field you wouldn't show a user, like a token or someone else's data, with
-[`[IgnoreState]`](#ignorestate): an ignored field is never compared, so its value is never printed. Parameters are
-listed either way. To keep a parameter's value out, put every component that gets it in `ExcludeComponents`, also the
-ones it's passed on to. WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own
-browser or device.
+`true`. Before you do, keep out the values you wouldn't show a user, like a token or someone else's data:
+
+- **A field that doesn't change what the component shows:** mark it [`[IgnoreState]`](#ignorestate). It's never compared
+  then, so this component's reports don't print its value. Don't mark a field that does, or a render that was needed can
+  be called avoidable.
+- **Any other field, or a parameter:** put the component in `ExcludeComponents`. Parameters are listed even with
+  `[IgnoreState]`.
+
+Either way, also exclude every tracked component the value is passed on to, since each one lists its own parameters.
+
+WebAssembly and MAUI Hybrid aren't affected: there the values are already in the user's own browser or device.
 
 ### Fewer log lines
 
@@ -140,16 +146,14 @@ On a field or property: always compare it, ahead of `MaxTrackedFieldsPerComponen
 off. It's compared by value, using the type's own `Equals` and, for an immutable type, every field as well. So a new
 record with the same values isn't a change.
 
-- `MaxComparisonDepth = 0` compares an object by reference instead, so any new instance is a change. Structs and tuples
-  are still compared by value.
-- `TrackCollectionContents = true` copies the collection's elements at every render and compares the copies, so
-  items added, removed or replaced in place all count as changes. It copies up to 1,000 elements. It works on lists,
-  arrays, sets and dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On
-  something that isn't a collection, like a record or a string, it does nothing: the value is compared as if it weren't
-  set. Only the items get copied, so a collection that can hold more than those, like a page with a total count, is
-  "can't tell" when its items didn't change. Use a plain collection, like `List<T>`, `HashSet<T>` or
-  `Dictionary<TKey, TValue>`, and keep the total in a field of the component. The items have to be immutable too. A record
-  in a list or set doesn't have to be `sealed` for that, but one that's a dictionary's key or value does.
+- `MaxComparisonDepth = 0` compares an object by reference instead, so any new instance is a change, even with
+  `TrackCollectionContents = true`. Structs and tuples are still compared by value.
+- `TrackCollectionContents = true` copies the collection's elements at every render, up to 1,000 of them, and compares the
+  copies, so items added, removed or replaced in place all count as changes. It works on lists, arrays, sets and
+  dictionaries, but not on lazy sequences like an `IQueryable`, which it never enumerates. On something that isn't a
+  collection, like a record or a string, it does nothing: the value is compared as if it weren't set. Use a plain
+  collection, like `List<T>`, with immutable items.
+  [How it works](how-it-works.md#what-makes-it-say-cant-tell) lists the marked collections that are still "can't tell".
 - `Description` is a note for whoever reads the code. WhyDidYouRender doesn't show it.
 
 It also works on a computed property with no backing field (it reads the getter), and on a `[Parameter]`.
@@ -157,7 +161,8 @@ It also works on a computed property with no backing field (it reads the getter)
 ### `[IgnoreState]`
 
 On a field or property: leave it out. The tracker doesn't compare it, and doesn't count it as something it can't see.
-Use it for members that don't change what the component shows, like a cache or a cancellation token source.
+Only use it for members that don't change what the component shows, like a cache or a cancellation token source. On any
+other, a render that shows a change can be called avoidable.
 
 On a component's `[Parameter]`, what the parent passes is still compared and listed as usual, values included: a new value
 makes the render "necessary", and one that can't be compared makes it "can't tell". The mark only stops the tracker from
@@ -198,8 +203,8 @@ Without a primary constructor, mark the field you keep the service in. On the pa
 
 ### `[IgnoreStateTracking]`
 
-On a component class: don't compare its fields. Its parameters are still compared, and its renders still reported.
-`Reason` is a note for whoever reads the code.
+On a component class: don't compare its fields, like `EnableStateTracking` off does for every component. Its parameters
+are still compared, and its renders still reported. `Reason` is a note for whoever reads the code.
 
 ### `[StateTrackingOptions]`
 

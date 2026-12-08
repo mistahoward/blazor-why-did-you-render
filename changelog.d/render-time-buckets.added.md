@@ -1,0 +1,1 @@
+-   **Render time buckets that fit renders.** The `blazor.whydidyourender.render.duration` histogram has buckets from 0.1 ms to 1 second, so percentiles can tell a fast render from one that misses a frame. They need OpenTelemetry 1.10 or later; [output.md](docs/output.md#opentelemetry) says what to do on an older version.

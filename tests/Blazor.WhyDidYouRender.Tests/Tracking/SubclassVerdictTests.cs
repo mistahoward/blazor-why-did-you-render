@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Blazor.WhyDidYouRender.Attributes;
-using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -189,7 +188,7 @@ public class SubclassVerdictTests
 	}
 
 	/// <summary>Every way to hold a shape.</summary>
-	private sealed class Canvas : TrackedComponentBase
+	private sealed class Canvas : Refreshable
 	{
 		public readonly Shape ReadOnly;
 
@@ -216,8 +215,6 @@ public class SubclassVerdictTests
 		[Parameter]
 		public Shape? Parameter { get; set; }
 
-		public void Refresh() => StateHasChanged();
-
 		protected override void BuildRenderTree(RenderTreeBuilder builder)
 		{
 			foreach (var shape in (Shape?[])[ReadOnly, Field, ByValue, WithContentsOption, Parameter, .. Items])
@@ -225,12 +222,10 @@ public class SubclassVerdictTests
 		}
 	}
 
-	private sealed class Themed : TrackedComponentBase
+	private sealed class Themed : Refreshable
 	{
 		[Inject]
 		public Theme Theme { get; set; } = default!;
-
-		public void Refresh() => StateHasChanged();
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Theme.Name);
 	}
@@ -252,11 +247,9 @@ public class SubclassVerdictTests
 		}
 	}
 
-	private sealed class Receiver<T> : TrackedComponentBase
+	private sealed class Receiver<T> : Refreshable
 	{
 		[Parameter]
 		public T? Value { get; set; }
-
-		public void Refresh() => StateHasChanged();
 	}
 }

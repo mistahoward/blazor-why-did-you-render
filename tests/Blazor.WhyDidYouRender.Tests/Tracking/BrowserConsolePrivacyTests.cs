@@ -180,14 +180,7 @@ public class BrowserConsolePrivacyTests
 	private static (WhyDidYouRenderOptionsHolder Holder, FakeLogCollector Logs, TestOptionsMonitor Monitor) CreateHolder(
 		WhyDidYouRenderConfig config,
 		string? environmentName
-	)
-	{
-		var logs = new FakeLogCollector();
-		var monitor = new TestOptionsMonitor(config);
-		var environment = environmentName is null ? null : new FakeEnvironment(environmentName);
-		var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], new LoggerFactory([new FakeLoggerProvider(logs)]), environment);
-		return (holder, logs, monitor);
-	}
+	) => TestOptionsMonitor.CreateHolder(config, environmentName is null ? null : new FakeEnvironment(environmentName));
 
 	/// <summary>Stands in for ASP.NET Core's <c>IWebHostEnvironment</c>, which this test project doesn't reference.</summary>
 	private interface IFakeWebHostEnvironment : IHostEnvironment;

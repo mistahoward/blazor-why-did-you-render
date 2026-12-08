@@ -482,7 +482,7 @@ public class SettingsReloadTests
 	private static async Task<ServiceProvider> StartServerAsync(Action<IServiceCollection> register)
 	{
 		var provider = BuildProvider(register);
-		await provider.GetServices<IHostedService>().OfType<StartupValidation>().Single().StartAsync(default);
+		await provider.GetStartupValidation().StartAsync(default);
 		return provider;
 	}
 

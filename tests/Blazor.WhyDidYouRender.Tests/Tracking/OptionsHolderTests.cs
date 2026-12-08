@@ -6,8 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
+using static Blazor.WhyDidYouRender.Tests.Tracking.TestOptionsMonitor;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -219,7 +219,7 @@ public class OptionsHolderTests
 		const double invalid = -1;
 		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = invalid);
 
-		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
+		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetStartupValidation().StartAsync(default));
 
 		Assert.Equal([$"FrequentRerenderThreshold must be zero or more renders per second (it's {invalid})."], exception.Failures);
 	}
@@ -234,7 +234,7 @@ public class OptionsHolderTests
 		services.AddWhyDidYouRender(configuration);
 		using var provider = services.BuildServiceProvider();
 
-		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartupValidationOf(provider).StartAsync(default));
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetStartupValidation().StartAsync(default));
 
 		Assert.Contains("'Output'", exception.Message);
 	}
@@ -244,7 +244,7 @@ public class OptionsHolderTests
 	{
 		using var provider = HostedAppProvider(_ => { });
 
-		await StartupValidationOf(provider).StartAsync(default);
+		await provider.GetStartupValidation().StartAsync(default);
 	}
 
 	[Fact]
@@ -256,7 +256,7 @@ public class OptionsHolderTests
 			c.MaxTrackedFieldsPerComponent = -1;
 		});
 
-		await StartupValidationOf(provider).StartAsync(default);
+		await provider.GetStartupValidation().StartAsync(default);
 		var holder = provider.GetRequiredService<WhyDidYouRenderOptionsHolder>();
 
 		Assert.False(holder.Current.Enabled);
@@ -420,18 +420,5 @@ public class OptionsHolderTests
 		services.AddFakeLogging();
 		services.AddWhyDidYouRender(configure);
 		return services.BuildServiceProvider();
-	}
-
-	private static IHostedService StartupValidationOf(IServiceProvider provider) =>
-		provider.GetServices<IHostedService>().OfType<StartupValidation>().Single();
-
-	private static (WhyDidYouRenderOptionsHolder Holder, FakeLogCollector Logs, TestOptionsMonitor Monitor) CreateHolder(
-		WhyDidYouRenderConfig config
-	)
-	{
-		var logs = new FakeLogCollector();
-		var monitor = new TestOptionsMonitor(config);
-		var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], new LoggerFactory([new FakeLoggerProvider(logs)]));
-		return (holder, logs, monitor);
 	}
 }

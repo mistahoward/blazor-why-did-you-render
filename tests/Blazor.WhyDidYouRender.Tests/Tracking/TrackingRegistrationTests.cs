@@ -1,11 +1,8 @@
 using System.Text;
-using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -190,7 +187,7 @@ public class TrackingRegistrationTests
 		using var bunit = new BunitContext();
 		bunit.Services.AddFakeLogging();
 		bunit.Services.AddWhyDidYouRender(c => c.EnableStateTracking = false);
-		var startupValidation = bunit.Services.GetServices<IHostedService>().OfType<StartupValidation>().Single();
+		var startupValidation = bunit.Services.GetStartupValidation();
 		var logs = bunit.Services.GetFakeLogCollector();
 
 		await startupValidation.StartAsync(default);
@@ -216,19 +213,4 @@ public class TrackingRegistrationTests
 		new ConfigurationBuilder().AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json))).Build();
 
 	private sealed class GridWidget;
-
-	private sealed class Counter : TrackedComponentBase
-	{
-		private int _count;
-
-		protected override void BuildRenderTree(RenderTreeBuilder builder)
-		{
-			builder.OpenElement(0, "button");
-			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, Increment));
-			builder.AddContent(2, _count);
-			builder.CloseElement();
-		}
-
-		private void Increment() => _count++;
-	}
 }

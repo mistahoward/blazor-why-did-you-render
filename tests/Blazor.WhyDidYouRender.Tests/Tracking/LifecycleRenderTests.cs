@@ -4,6 +4,7 @@ using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using static Blazor.WhyDidYouRender.Tests.Tracking.TestMarkup;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -205,13 +206,5 @@ public class LifecycleRenderTests
 			Button(builder, this, 0, "nothing", () => { });
 			builder.AddContent(10, _rate);
 		}
-	}
-
-	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)
-	{
-		builder.OpenElement(sequence, "button");
-		builder.AddAttribute(sequence + 1, "id", id);
-		builder.AddAttribute(sequence + 2, "onclick", EventCallback.Factory.Create(receiver, onClick));
-		builder.CloseElement();
 	}
 }

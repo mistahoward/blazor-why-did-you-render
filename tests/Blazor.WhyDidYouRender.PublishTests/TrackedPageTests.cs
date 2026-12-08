@@ -69,7 +69,22 @@ public class TrackedPageTests(PackedLibraries packages)
 		await using var browser = await playwright.Chromium.LaunchAsync();
 
 		var files = Path.Combine(published, "wwwroot");
-		var found = await Task.WhenAll(_verdicts.Select(page => ProblemsOfAsync(page.Key, page.Value, trimMode, browser, files)));
+		// Each page starts a WebAssembly app of its own. On a CI runner, all of them at once are too slow to start in time.
+		using var turns = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
+		var found = await Task.WhenAll(
+			_verdicts.Select(async page =>
+			{
+				await turns.WaitAsync();
+				try
+				{
+					return await ProblemsOfAsync(page.Key, page.Value, trimMode, browser, files);
+				}
+				finally
+				{
+					turns.Release();
+				}
+			})
+		);
 
 		var problems = found.SelectMany(page => page).ToList();
 		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!--
+    A MAUI Hybrid app that checks the library from the inside, for where Playwright can't reach the WebView. It needs the
+    MAUI workload, so it's not in Blazor.WhyDidYouRender.sln; .github/workflows/maui-apple.yml builds and runs it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-maccatalyst</TargetFramework>
+    <!-- Release compiles arm64 ahead of time, as for an iPhone, and x64 not. -->
+    <RuntimeIdentifier>maccatalyst-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <CreatePackage>false</CreatePackage>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>Blazor.WhyDidYouRender.MauiChecks</RootNamespace>
+    <ApplicationTitle>WhyDidYouRender checks</ApplicationTitle>
+    <ApplicationId>com.mistahoward.whydidyourender.checks</ApplicationId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
+    <ProjectReference Include="..\..\src\Blazor.WhyDidYouRender\Blazor.WhyDidYouRender.csproj" />
+  </ItemGroup>
+</Project>

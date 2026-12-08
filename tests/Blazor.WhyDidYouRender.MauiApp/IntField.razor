@@ -1,0 +1,9 @@
+@inherits TrackedComponentBase
+<p id="IntField">
+	<output>@_count</output>
+	<button class="change" @onclick="() => _count++">Change</button>
+	<button class="nothing" @onclick="() => { }">Change nothing</button>
+</p>
+@code {
+	private int _count;
+}

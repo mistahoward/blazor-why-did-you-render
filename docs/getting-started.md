@@ -83,7 +83,8 @@ Both outputs are on by default, and in MAUI they end up in two different places.
 debugger's Output window, thanks to `AddDebug`. The browser console output lives in the WebView's own developer tools,
 which `AddBlazorWebViewDeveloperTools` turns on - just press F12 in the app's window.
 
-CI runs the MAUI sample on Windows only, not on Android, iOS or Mac.
+CI runs the MAUI sample on Windows, and a small MAUI Hybrid test app on Mac Catalyst, built in Release for an Arm64 Mac:
+trimmed, and compiled ahead of time with no dynamic code, as iPhone apps are. Nothing runs on iOS or Android.
 
 ## Settings
 

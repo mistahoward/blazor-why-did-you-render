@@ -1,0 +1,62 @@
+name: MAUI on Mac Catalyst
+
+# Runs the library in a MAUI Hybrid app on Mac Catalyst, compiled ahead of time with no dynamic code, as iPhone apps are.
+# The app clicks its own buttons and checks what the library says. ci.yml calls this when something it's built from changes.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Run the library in a MAUI Hybrid app (Mac Catalyst)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # Each version of the workload builds with one version of Xcode only, so change the two together.
+      WORKLOAD_VERSION: 10.0.115
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install the MAUI workload
+        run: dotnet workload install maui-maccatalyst --version $WORKLOAD_VERSION
+
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.MauiApp -c Release
+
+      # The app stays open when it's done, for the picture. Only the PASS line with every check in it is a pass: a crash, a
+      # hang and a blank page all end without one.
+      - name: Run the app
+        timeout-minutes: 5
+        run: |
+          cd tests/Blazor.WhyDidYouRender.MauiApp/bin/Release/net10.0-maccatalyst/maccatalyst-arm64
+          mkdir "$RUNNER_TEMP/results"
+          log="$RUNNER_TEMP/results/app.log"
+          "WhyDidYouRender checks.app/Contents/MacOS/Blazor.WhyDidYouRender.MauiApp" > "$log" 2>&1 &
+          for _ in {1..120}; do
+            if grep -qE " (PASS|FAIL): " "$log" || ! kill -0 $!; then break; fi
+            sleep 1
+          done
+          screencapture -x "$RUNNER_TEMP/results/screen.png" || true
+          kill -9 $! || true
+          cat "$log"
+          grep -q " PASS: 12 of 12 checks$" "$log"
+
+      - name: Collect the crash reports
+        if: failure()
+        run: cp -R ~/Library/Logs/DiagnosticReports "$RUNNER_TEMP/results" || true
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: maui-apple-results
+          path: ${{ runner.temp }}/results/
+          retention-days: 14

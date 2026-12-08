@@ -32,7 +32,7 @@ set E2E_APP_URL=http://127.0.0.1:5280
 dotnet test tests\Blazor.WhyDidYouRender.E2E -c Release
 ```
 
-The tests can't read that app's log from another process, so `AssertNoErrorsAsync` skips its server-log check and `HarnessSelfTests` is skipped. Look in the app's window for `warn: Blazor.WhyDidYouRender[...]` lines instead; CI does that with `grep`. Close the window to stop the app, and run `set E2E_APP_URL=` to go back to the in-process app.
+The tests can't read that app's log from another process, so `AssertNoErrorsAsync` skips its server-log check, and the `HarnessSelfTests` test for that check is skipped. Another test there fails if the app was published without trimming this library. Look in the app's window for `warn: Blazor.WhyDidYouRender[...]` lines instead; CI does that with `grep`. Close the window to stop the app, and run `set E2E_APP_URL=` to go back to the in-process app.
 
 ## How they work
 

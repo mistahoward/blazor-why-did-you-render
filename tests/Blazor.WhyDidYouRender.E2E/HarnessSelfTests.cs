@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Blazor.WhyDidYouRender.E2E;
@@ -24,6 +25,20 @@ public sealed class HarnessSelfTests(E2EAppFixture app) : E2ETest(app)
 					.Any(r => r.Category?.StartsWith(WhyDidYouRenderLogCategoryPrefix, StringComparison.Ordinal) == true),
 			"a log record from the library"
 		);
+		await AssertNoErrorsAsync();
+	}
+
+	[Fact]
+	public async Task The_published_app_trims_the_library_and_the_one_in_this_process_does_not()
+	{
+		var library = new Regex(@"/_framework/Blazor\.WhyDidYouRender\.\w+\.wasm$");
+		var response = await Page.RunAndWaitForResponseAsync(() => OpenScenarioAsync("wasm", "counter"), r => library.IsMatch(r.Url));
+
+		// A class of constants, which the compiler copies to where they're used. So nothing needs it, and the trimmer removes it.
+		var isUntrimmed = (await response.BodyAsync()).AsSpan().IndexOf("WhyDidYouRenderTelemetry"u8) >= 0;
+
+		var isPublished = !App.CanReadServerLogs;
+		Assert.Equal(isPublished, !isUntrimmed);
 		await AssertNoErrorsAsync();
 	}
 

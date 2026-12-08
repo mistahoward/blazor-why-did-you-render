@@ -234,10 +234,17 @@ internal static class ParameterDiff
 				eventCallbackType,
 				static type =>
 				{
+					// Found on the open generic type first: the trimmer sees that, and keeps the fields.
 					const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-					var @delegate = type.GetField("Delegate", instanceFields);
-					var receiver = type.GetField("Receiver", instanceFields);
-					return @delegate is null || receiver is null ? null : new EventCallbackFields(@delegate, receiver);
+					var definition = type.IsGenericType ? typeof(EventCallback<>) : typeof(EventCallback);
+					return
+						definition.GetField("Delegate", instanceFields) is { } @delegate
+						&& definition.GetField("Receiver", instanceFields) is { } receiver
+						? new(
+							(FieldInfo)type.GetMemberWithSameMetadataDefinitionAs(@delegate),
+							(FieldInfo)type.GetMemberWithSameMetadataDefinitionAs(receiver)
+						)
+						: null;
 				}
 			);
 	}

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using AttributePair = System.Collections.Generic.KeyValuePair<string, object?>;
@@ -815,7 +816,8 @@ public sealed class ComponentRenderTracker
 				continue;
 			}
 
-			var isToSomethingElse = member.IsReferenceToItsOwnType && !isMissingAValue && !IsNullOrToThisComponent(captured);
+			var isToSomethingElse =
+				member.ValueOfReferenceToItsOwnType is { } value && !isMissingAValue && !IsNullOrToThisComponent(captured, value);
 			var canMissAChange =
 				captured is CollectionSnapshot { ShowsEveryChange: false }
 				|| (compare && previous is CollectionSnapshot { ShowsEveryChange: false })
@@ -883,11 +885,11 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>Whether a <c>DotNetObjectReference</c> hands out nothing but this component, whose state is tracked already.</summary>
-	private bool IsNullOrToThisComponent(object? reference)
+	private bool IsNullOrToThisComponent(object? reference, PropertyInfo value)
 	{
 		try
 		{
-			return reference is null || ReferenceEquals(reference.GetType().GetProperty("Value")?.GetValue(reference), _component);
+			return reference is null || ReferenceEquals(value.GetValue(reference), _component);
 		}
 		catch (Exception)
 		{

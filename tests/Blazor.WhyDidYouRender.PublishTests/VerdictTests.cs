@@ -17,40 +17,35 @@ public class VerdictTests(PackedLibraries packages)
 
 	[Theory]
 	[MemberData(nameof(Frameworks))]
-	public Task Untrimmed(string framework) => AssertPrintsAsync(Printed(unusedMember: CannotTell, refersToItself: Avoidable), framework);
+	public Task Untrimmed(string framework) => AssertPrintsAsync(Printed(unusedMember: CannotTell), framework);
 
 	/// <summary>
-	/// Trimming may change only these two. The member that made UnusedMember mutable is gone, so nothing in it can change,
-	/// and its renders show nothing new. And DotNetObjectReference.Value is gone, which says that it's to the component itself.
+	/// Trimming may change only this one. The member that made UnusedMember mutable is gone, so nothing in it can change,
+	/// and its renders show nothing new.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(Frameworks))]
 	public Task Trimmed(string framework) =>
-		AssertPrintsAsync(
-			Printed(unusedMember: Avoidable, refersToItself: CannotTell),
-			framework,
-			"-p:PublishTrimmed=true",
-			"-p:TrimMode=full"
-		);
+		AssertPrintsAsync(Printed(unusedMember: Avoidable), framework, "-p:PublishTrimmed=true", "-p:TrimMode=full");
 
 	[Theory]
 	[MemberData(nameof(Frameworks))]
 	public async Task Native_AOT_reports_nothing_but_one_warning(string framework)
 	{
 		await PublishedApps.AssertHasNativeToolsAsync(framework);
-		var shown = Printed(CannotTell, CannotTell).Where(line => line.StartsWith("shows ", StringComparison.Ordinal));
+		var shown = Printed(CannotTell).Where(line => line.StartsWith("shows ", StringComparison.Ordinal));
 		await AssertPrintsAsync(["event 1107 Warning", .. shown], framework, "-p:PublishAot=true");
 	}
 
-	private static string[] Printed(string unusedMember, string refersToItself) =>
+	private static string[] Printed(string unusedMember) =>
 		[
 			.. InFieldAndAsParameter("Immutable", Necessary, Avoidable, shows: "ab"),
 			.. InFieldAndAsParameter("Mutable", CannotTell, CannotTell, shows: "ab"),
 			.. InFieldAndAsParameter("HoldsMutable", CannotTell, CannotTell, shows: "ab"),
 			.. InFieldAndAsParameter("UnusedMember", unusedMember, unusedMember, shows: "a"),
 			"RefersToItself #1: first render",
-			$"RefersToItself #2: {refersToItself}",
-			$"RefersToItself #3: {refersToItself}",
+			$"RefersToItself #2: {Avoidable}",
+			$"RefersToItself #3: {Avoidable}",
 			"shows itself",
 		];
 

@@ -46,12 +46,15 @@ internal sealed record TrackedMember(
 {
 	/// <summary>
 	/// A <c>DotNetObjectReference</c> to the type that declares it, as a component makes to itself for JavaScript to call.
-	/// Only its <c>Value</c> says whether it's to this component, so the tracker looks at every render.
+	/// Only its <c>Value</c> says whether it's to this component, so the tracker looks at every render. Null for any other
+	/// member, and if Blazor has no such property, so the reference counts as one to something else.
 	/// </summary>
-	public bool IsReferenceToItsOwnType { get; } =
+	public PropertyInfo? ValueOfReferenceToItsOwnType { get; } =
 		Kind == MemberKind.State
 		&& TrackedFieldCatalog.IsDotNetObjectReference(ValueType)
-		&& ValueType.GetGenericArguments()[0] == DeclaringType;
+		&& ValueType.GetGenericArguments()[0] == DeclaringType
+			? TrackedFieldCatalog.ValueOfDotNetObjectReference(ValueType)
+			: null;
 
 	/// <summary>Whether what it holds can be of another class than it's declared as, so only the object itself says if it can change.</summary>
 	public bool CanHoldASubclass { get; } = ValueComparer.CanBeDerivedFrom(ValueType);
@@ -372,6 +375,12 @@ internal sealed class TrackedFieldCatalog
 	internal static bool IsDotNetObjectReference(Type type) =>
 		type.IsGenericType && type.GetGenericTypeDefinition() == typeof(DotNetObjectReference<>);
 
+	/// <summary>Found on the open generic type first: the trimmer sees that, and keeps the property.</summary>
+	internal static PropertyInfo? ValueOfDotNetObjectReference(Type type) =>
+		typeof(DotNetObjectReference<>).GetProperty(nameof(DotNetObjectReference<object>.Value)) is { } value
+			? (PropertyInfo)type.GetMemberWithSameMetadataDefinitionAs(value)
+			: null;
+
 	private static bool IsStatelessService(Type type)
 	{
 		var name = type.IsGenericType ? type.GetGenericTypeDefinition().FullName : type.FullName;
@@ -388,7 +397,7 @@ internal sealed class TrackedFieldCatalog
 		|| (
 			mode == ComparisonMode.Collection
 				? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
-				: ValueComparer.CannotChangeInPlace(member.ValueType) || member.IsReferenceToItsOwnType
+				: ValueComparer.CannotChangeInPlace(member.ValueType) || member.ValueOfReferenceToItsOwnType is not null
 		);
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>

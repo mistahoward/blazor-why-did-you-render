@@ -23,8 +23,8 @@ Every render of a tracked component gets one report - a verdict, what changed, a
 ```
 
 The verdict is `first render`, `necessary`, `avoidable` or `can't tell`. It only calls a render avoidable when it
-could see everything that might have changed. When it can't, it says so and names what it couldn't see into, instead
-of guessing.
+could see everything in the component that might have changed. When it can't, it says so and names what it couldn't see
+into, instead of guessing.
 
 ## Install
 

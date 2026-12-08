@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Blazor.WhyDidYouRender.PackageTests;
 using Microsoft.Playwright;
 
@@ -59,25 +60,38 @@ public class TrackedPageTests(PackedLibraries packages)
 	[InlineData("full")]
 	public async Task Every_page_renders_handles_a_click_and_is_reported(string trimMode)
 	{
-		var traces = PublishedApps.LogPath("");
-		foreach (var old in Directory.EnumerateFiles(traces, $"*{TraceSuffix(trimMode)}"))
-			File.Delete(old);
 		var published = await PublishedApps.PublishAsync(packages, "TrackedPages", "net10.0", $"-p:TrimMode={trimMode}");
 		await PublishedApps.AssertNoTrimWarningFromTheLibraryAsync("TrackedPages", "net10.0", $"-p:TrimMode={trimMode}");
-		Assert.Equal(0, Microsoft.Playwright.Program.Main(["install", "chromium"]));
 		using var playwright = await Playwright.CreateAsync();
-		await using var browser = await playwright.Chromium.LaunchAsync();
+		await using var browser = await LaunchAsync(playwright, trimMode);
 
-		var files = Path.Combine(published, "wwwroot");
+		var visits = await ClickEveryPageAsync(browser, published, trimMode);
+
+		var problems = visits.SelectMany(visit => visit.Problems).ToList();
+		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+	}
+
+	/// <param name="playwright">What starts the browser.</param>
+	/// <param name="variant">How the app was published, for messages and file names. An earlier run's traces of it are deleted.</param>
+	internal static async Task<IBrowser> LaunchAsync(IPlaywright playwright, string variant)
+	{
+		foreach (var old in Directory.EnumerateFiles(PublishedApps.LogPath(""), $"*-{variant}.trace.zip"))
+			File.Delete(old);
+		Assert.Equal(0, Microsoft.Playwright.Program.Main(["install", "chromium"]));
+		return await playwright.Chromium.LaunchAsync();
+	}
+
+	internal static async Task<PageVisit[]> ClickEveryPageAsync(IBrowser browser, string published, string variant)
+	{
 		// Each page starts a WebAssembly app of its own. On a CI runner, all of them at once are too slow to start in time.
 		using var turns = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
-		var found = await Task.WhenAll(
-			_verdicts.Select(async page =>
+		return await Task.WhenAll(
+			_verdicts.Keys.Select(async address =>
 			{
 				await turns.WaitAsync();
 				try
 				{
-					return await ProblemsOfAsync(page.Key, page.Value, trimMode, browser, files);
+					return await ClickPageAsync(browser, published, variant, address);
 				}
 				finally
 				{
@@ -85,55 +99,89 @@ public class TrackedPageTests(PackedLibraries packages)
 				}
 			})
 		);
-
-		var problems = found.SelectMany(page => page).ToList();
-		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
 	}
 
-	private static string TraceSuffix(string trimMode) => $"-{trimMode}.trace.zip";
-
-	private static async Task<List<string>> ProblemsOfAsync(string address, string verdict, string trimMode, IBrowser browser, string files)
+	internal static async Task<PageVisit> ClickPageAsync(IBrowser browser, string published, string variant, string address)
 	{
-		var name = address[(address.LastIndexOf('/') + 1)..];
-		var which = $"/{address} (TrimMode {trimMode})";
+		var verdict = _verdicts[address];
+		// The script draws an avoidable render's reason as a warning.
+		var expectedWarning = verdict == KnownWrong ? "nothing it tracks changed since the last render" : null;
+		var visit = await VisitAsync(
+			browser,
+			published,
+			variant,
+			address,
+			$"count a click and report it as {verdict}",
+			ClickAsync,
+			expectedWarning
+		);
+		if (visit.Problems.Count > 0 && verdict == KnownWrong)
+			visit.Problems.Add(
+				$"/{address} ({variant}) is there for a wrong \"avoidable\". If it's called necessary now, that limit is gone: take it out of "
+					+ "\"Trimmed apps and Native AOT\" in docs/how-it-works.md, and expect \"necessary\" here."
+			);
+		return visit;
+
+		async Task ClickAsync(IPage page)
+		{
+			// The render after the click.
+			await page.RunAndWaitForConsoleMessageAsync(
+				() => page.GetByRole(AriaRole.Button, new() { Name = "Count: 0" }).ClickAsync(),
+				new() { Predicate = message => message.Text.Contains($"{NameIn(address)} render #2") && message.Text.Contains(verdict) }
+			);
+			await page.GetByRole(AriaRole.Button, new() { Name = "Count: 1" }).WaitForAsync();
+		}
+	}
+
+	/// <summary>Opens the page in a browser context of its own, and keeps a trace of it if there's a problem.</summary>
+	internal static async Task<PageVisit> VisitAsync(
+		IBrowser browser,
+		string published,
+		string variant,
+		string address,
+		string expectation,
+		Func<IPage, Task> use,
+		string? expectedWarning = null
+	)
+	{
+		var which = $"/{address} ({variant})";
+		var files = Path.Combine(published, "wwwroot");
 		await using var context = await browser.NewContextAsync();
-		context.SetDefaultTimeout(15_000);
+		// An app compiled with AOT is several times the size, which a CI runner's browser needs longer to load.
+		context.SetDefaultTimeout(variant == WebAssemblyAotTests.Aot ? 60_000 : 15_000);
 		await context.RouteAsync("**/*", route => route.FulfillAsync(FileFor(route.Request.Url, files)));
 		await context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
 		var page = await context.NewPageAsync();
-		var problems = new List<string>();
-		page.PageError += (_, error) => problems.Add($"{which} threw: {error}");
+		var visit = new PageVisit(address, [], []);
+		var clock = Stopwatch.StartNew();
+		page.PageError += (_, error) => visit.Problems.Add($"{which} threw: {error}");
 		page.Console += (_, message) =>
 		{
-			// The script draws an avoidable render's reason as a warning.
-			var isTheReport = verdict == KnownWrong && message.Text.Contains("nothing it tracks changed since the last render");
-			if (message.Type is "error" or "warning" && !isTheReport)
-				problems.Add($"{which} logged: {message.Text} ({message.Location})");
+			visit.Console.Add(new(clock.ElapsedMilliseconds, message.Type, message.Text));
+			var isExpected = expectedWarning is not null && message.Text.Contains(expectedWarning);
+			if (message.Type is "error" or "warning" && !isExpected)
+				visit.Problems.Add($"{which} logged: {message.Text} ({message.Location})");
 		};
 
 		try
 		{
 			await page.GotoAsync(Address + address);
-			// The render after the click.
-			await page.RunAndWaitForConsoleMessageAsync(
-				() => page.GetByRole(AriaRole.Button, new() { Name = "Count: 0" }).ClickAsync(),
-				new() { Predicate = message => message.Text.Contains($"{name} render #2") && message.Text.Contains(verdict) }
-			);
-			await page.GetByRole(AriaRole.Button, new() { Name = "Count: 1" }).WaitForAsync();
+			await use(page);
 		}
 		catch (Exception exception) when (exception is TimeoutException or PlaywrightException)
 		{
-			problems.Add($"{which} didn't render, count a click and report it as {verdict}: {exception.Message}");
-			if (verdict == KnownWrong)
-				problems.Add(
-					$"{which} is there for a wrong \"avoidable\". If it's called necessary now, that limit is gone: take it out of "
-						+ "\"Trimmed apps and Native AOT\" in docs/how-it-works.md, and expect \"necessary\" here."
-				);
+			var shown = string.Join(Environment.NewLine, visit.Console.Select(line => $"  {line}"));
+			visit.Problems.Add(
+				$"{which} didn't {expectation}: {exception.Message}{Environment.NewLine}Its console:{Environment.NewLine}{shown}"
+			);
 		}
 
-		await context.Tracing.StopAsync(new() { Path = problems.Count > 0 ? PublishedApps.LogPath(name + TraceSuffix(trimMode)) : null });
-		return problems;
+		var trace = PublishedApps.LogPath($"{NameIn(address)}-{variant}.trace.zip");
+		await context.Tracing.StopAsync(new() { Path = visit.Problems.Count > 0 ? trace : null });
+		return visit;
 	}
+
+	internal static string NameIn(string address) => address[(address.LastIndexOf('/') + 1)..];
 
 	/// <summary>W10= is an empty list in base64: the component gets no parameters.</summary>
 	private static string MarkerFor(string component) =>
@@ -161,4 +209,17 @@ public class TrackedPageTests(PackedLibraries packages)
 			ContentType = file.EndsWith(".wasm", StringComparison.Ordinal) ? "application/wasm" : null,
 		};
 	}
+}
+
+/// <param name="Address">The page's, without the host.</param>
+/// <param name="Problems">What was wrong, in words for a failed test.</param>
+/// <param name="Console">Everything the browser's console showed, in order.</param>
+internal sealed record PageVisit(string Address, List<string> Problems, List<ConsoleLine> Console);
+
+/// <param name="Milliseconds">Since the test started to open the page.</param>
+/// <param name="Type">The console method's, like "log" or "warning".</param>
+/// <param name="Text">What it showed.</param>
+internal sealed record ConsoleLine(long Milliseconds, string Type, string Text)
+{
+	public override string ToString() => $"{Milliseconds} ms, {Type}: {Text}";
 }

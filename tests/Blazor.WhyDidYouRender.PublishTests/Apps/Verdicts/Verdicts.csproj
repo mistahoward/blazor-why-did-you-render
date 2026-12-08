@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>$(AppFramework)</TargetFramework>
     <UseCurrentRuntimeIdentifier>true</UseCurrentRuntimeIdentifier>
+    <!-- Browser/ is for Apps/TrackedPages, which can run these scenarios too. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Browser/**</DefaultItemExcludes>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!--
       Blazor's own assembly has trim warnings, so they can't be errors here. The tests look for the library's own in the

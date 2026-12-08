@@ -4,6 +4,7 @@ using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using static Blazor.WhyDidYouRender.Tracking.RenderVerdict;
 using AttributeDictionary = System.Collections.Generic.Dictionary<string, object>;
 using AttributePair = System.Collections.Generic.KeyValuePair<string, object>;
@@ -151,6 +152,98 @@ public sealed class CapturedAttributesTests : IDisposable
 		Assert.Equal(Avoidable, Pass(cut, next).Verdict);
 	}
 
+	/// <summary>What a component can do the same way each time. None of it changes what it shows.</summary>
+	[Theory]
+	[InlineData("nothing")]
+	[InlineData("adds a class")]
+	[InlineData("merges a class")]
+	public async Task Attributes_the_component_handles_the_same_way_every_time_keep_their_verdicts(string way)
+	{
+		var handlers = new List<int>();
+		var cut = _bunit.Render<Splatting>(PassAll);
+
+		cut.Render(PassAll);
+		AssertAvoidable(_tracking.LastFor<Splatting>(), RenderReason.ParametersUnchanged);
+		AssertAvoidable(await RenderAfterAsync(cut, _ => { }), RenderReason.NoTrackedStateChanged);
+		await cut.Find("button").ClickAsync(new());
+		AssertAvoidable(_tracking.LastFor<Splatting>(), RenderReason.NoTrackedStateChanged);
+		cut.Render(PassAll);
+		AssertAvoidable(_tracking.LastFor<Splatting>(), RenderReason.ParametersUnchanged);
+
+		void PassAll(ComponentParameterCollectionBuilder<Splatting> parameters) =>
+			parameters
+				.Add(
+					c => c.WhenSet,
+					way switch
+					{
+						"adds a class" => AddClass,
+						"merges a class" => MergeClass,
+						_ => null,
+					}
+				)
+				.AddUnmatched("class", "a")
+				.AddUnmatched("data-size", new Size(1))
+				.AddUnmatched("onfocus", EventCallback.Factory.Create(handlers, handlers.Clear));
+	}
+
+	[Fact]
+	public async Task Attributes_filled_in_when_there_are_none_keep_their_verdicts()
+	{
+		var cut = _bunit.Render<Splatting>(p => p.Add(c => c.WhenSet, c => c.Attributes ??= new AttributeDictionary()));
+
+		cut.Render();
+		AssertAvoidable(_tracking.LastFor<Splatting>(), RenderReason.ParametersUnchanged);
+		AssertAvoidable(await RenderAfterAsync(cut, _ => { }), RenderReason.NoTrackedStateChanged);
+	}
+
+	[Fact]
+	public async Task The_parent_catching_up_with_what_the_component_shows_is_the_parents_change()
+	{
+		var cut = Render<Splatting>();
+		await RenderAfterAsync(cut, c => With((AttributeDictionary)c.Attributes!, "title", "b"));
+
+		AssertTheParentsChange(Pass(cut, "b"));
+	}
+
+	[Fact]
+	public void What_the_parent_changes_is_necessary_whatever_the_component_makes_of_it()
+	{
+		var render = Pass(Render<Splatting>(TurnTitleIntoClass), "b");
+		AssertTheParentsChange(render);
+		Assert.Empty(render.UnobservedFields);
+		AssertTheParentsChange(Pass(Render<Ignoring>(TurnTitleIntoClass), "b"));
+		AssertTheParentsChange(Pass(Render<Splatting>(WrapTitle), "b"));
+		AssertTheParentsChange(Pass(Render<KeepsItsOwn>(), "b"));
+		AssertTheParentsChange(Pass(Render<KeepsItsOwnOverAParameter>(), "b"));
+
+		static void TurnTitleIntoClass(Wrapper wrapper) =>
+			wrapper.Attributes = new AttributeDictionary { ["class"] = $"btn-{((AttributeDictionary)wrapper.Attributes!)["title"]}" };
+
+		static void WrapTitle(Wrapper wrapper)
+		{
+			var passed = ((AttributeDictionary)wrapper.Attributes!)["title"];
+			With((AttributeDictionary)wrapper.Attributes, "title", () => passed);
+		}
+	}
+
+	private static void AddClass(Wrapper wrapper) => With((AttributeDictionary)wrapper.Attributes!, "class", "card");
+
+	private static void MergeClass(Wrapper wrapper) =>
+		wrapper.Attributes = new AttributeDictionary((AttributeDictionary)wrapper.Attributes!)
+		{
+			["class"] = $"card {((AttributeDictionary)wrapper.Attributes!)["class"]}",
+		};
+
+	private static void AssertAvoidable(RenderEvent render, RenderReason reason) =>
+		Assert.Equal((Avoidable, reason), (render.Verdict, render.Reason));
+
+	private static void AssertTheParentsChange(RenderEvent render)
+	{
+		Assert.Equal(Necessary, render.Verdict);
+		Assert.Equal("Attributes", Assert.Single(render.Triggers.Parameters, p => p.Kind == ParameterChangeKind.Changed).Name);
+		Assert.Empty(render.StateChanges);
+	}
+
 	private static AttributeDictionary With(AttributeDictionary attributes, string name, object value)
 	{
 		attributes[name] = value;
@@ -200,6 +293,8 @@ public sealed class CapturedAttributesTests : IDisposable
 		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 	}
 
+	private sealed record Size(int Width);
+
 	private abstract class Wrapper : TrackedComponentBase
 	{
 		[Parameter]
@@ -212,9 +307,16 @@ public sealed class CapturedAttributesTests : IDisposable
 		public void Redraw() => StateHasChanged();
 
 		protected override void OnParametersSet() => WhenSet?.Invoke(this);
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => { }));
+			builder.CloseElement();
+		}
 	}
 
-	private sealed class Splatting : Wrapper
+	private class Splatting : Wrapper
 	{
 		[Parameter(CaptureUnmatchedValues = true)]
 		public override IEnumerable<AttributePair>? Attributes { get; set; }
@@ -225,4 +327,31 @@ public sealed class CapturedAttributesTests : IDisposable
 		[Parameter(CaptureUnmatchedValues = true), IgnoreState]
 		public override IEnumerable<AttributePair>? Attributes { get; set; }
 	}
+
+#pragma warning disable BL0007 // Parameters that don't keep what they're passed are what these test.
+	private abstract class NotAParameter : Wrapper
+	{
+		public override IEnumerable<AttributePair>? Attributes { get; set; }
+	}
+
+	private sealed class KeepsItsOwn : NotAParameter
+	{
+		[Parameter(CaptureUnmatchedValues = true), IgnoreState]
+		public override IEnumerable<AttributePair>? Attributes
+		{
+			get => [];
+			set { }
+		}
+	}
+
+	private sealed class KeepsItsOwnOverAParameter : Splatting
+	{
+		[Parameter(CaptureUnmatchedValues = true), IgnoreState]
+		public override IEnumerable<AttributePair>? Attributes
+		{
+			get => [];
+			set { }
+		}
+	}
+#pragma warning restore BL0007
 }

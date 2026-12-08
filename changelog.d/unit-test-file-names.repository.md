@@ -1,1 +1,1 @@
--   Each unit test class is in a file named after it, and so are the helpers that several of them use. A leftover test that only checked that bUnit works is gone, because the tests that use bUnit show it.
+-   The unit tests for the outputs, telemetry and settings are split into files named after their classes. `OutputTests.cs` is gone.

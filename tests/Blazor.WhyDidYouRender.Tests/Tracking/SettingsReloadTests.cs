@@ -195,7 +195,7 @@ public class SettingsReloadTests
 			mayFinish
 		);
 
-		Assert.True(wasToldToFinish);
+		Assert.True(wasToldToFinish, "The slow read stopped waiting before the test told it to finish.");
 		Assert.Equal((3, TrackingVerbosity.Minimal), (CurrentOf(provider).MaxChangesListed, CurrentOf(provider).Verbosity));
 		Assert.Equal(firstReadFails ? 1 : 0, UnusedReloadsLoggedBy(provider));
 		Assert.Equal(1, mostReadsAtOnce);
@@ -235,7 +235,7 @@ public class SettingsReloadTests
 			mayFinish
 		);
 
-		Assert.True(wasToldToFinish);
+		Assert.True(wasToldToFinish, "The slow read stopped waiting before the test told it to finish.");
 		Assert.Equal((true, 3), (CurrentOf(provider).Enabled, CurrentOf(provider).MaxChangesListed));
 		Assert.Equal([1200, 1201], EventsLoggedBy(provider));
 	}

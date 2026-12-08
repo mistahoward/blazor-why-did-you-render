@@ -49,8 +49,10 @@ a newer SDK band, run it again.
 `ILogger` output goes to Visual Studio's Output window when you run it under the debugger. The browser console output
 is in the WebView's own developer tools: press F12 in the app's window.
 
-It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. CI builds it on Windows
-whenever the library, the shared pages or the sample change.
+It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. Whenever the library, the
+shared pages or the sample change, CI builds it on Windows, starts it, opens every page and checks the browser console
+output, with [`tests/Blazor.WhyDidYouRender.MauiTests`](../tests/Blazor.WhyDidYouRender.MauiTests). It doesn't check the
+`ILogger` output, which needs a debugger. Nothing runs on Android, iOS or Mac.
 
 ## Telemetry in the Aspire dashboard
 

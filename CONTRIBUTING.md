@@ -133,7 +133,8 @@ not what.
 CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two
 packages, runs the package tests, runs the publish tests (trimmed, Native AOT and WebAssembly AOT apps), and runs the
 E2E tests twice: against the app in-process, and published with trimming.
-If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample too.
+If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample,
+runs it and clicks through its pages. Android, iOS and Mac aren't run.
 
 ## Releases
 

@@ -555,6 +555,8 @@ public sealed class ComponentRenderTracker
 
 		if (stateChanges.Count > 0)
 			RemoveWhatTheParentExplains(stateChanges, triggers, unseen);
+		if (stateChanges.Count > 0 && triggers.Parameters.Count > 0)
+			RemoveWhatRepeatsTheParent(stateChanges, triggers, plan);
 		var unobservedServices = plan.UnobservedServices;
 		foreach (var member in plan.TrustedMembers)
 		{
@@ -730,6 +732,29 @@ public sealed class ComponentRenderTracker
 			ParameterChangeKind.EqualValue => AreEqualOrUnseen(change.Name, change.Previous, change.Current, ComparisonMode.Value, unseen),
 			_ => true,
 		};
+
+	/// <summary>
+	/// The same parameter can be in the plan under another name, or more than once. What only repeats a change the parent
+	/// passed, from the same value to the same value, isn't listed again. The parent's own entry stays, so this never
+	/// moves a verdict.
+	/// </summary>
+	private void RemoveWhatRepeatsTheParent(List<FieldChange> stateChanges, RenderTriggers triggers, FieldPlan plan) =>
+		stateChanges.RemoveAll(change =>
+		{
+			var member = Array.Find(plan.Members, m => m.DisplayName == change.Name)!;
+			// The last one: the component can change it again after the parent passed the others.
+			var passed = triggers.Parameters.LastOrDefault(p =>
+				_catalog!.TryGetParameter(p.Name, out var parameter) && member.IsSameParameterAs(parameter.Property)
+			);
+			return passed is { Kind: ParameterChangeKind.Changed }
+				&& IsTheSame(passed.Previous, change.Previous)
+				&& IsTheSame(passed.Current, change.Current);
+		});
+
+	/// <summary>The same object, or an equal simple value. It never asks an object's own <c>Equals</c>, which may compare too little.</summary>
+	private static bool IsTheSame(object? a, object? b) =>
+		ReferenceEquals(a, b)
+		|| (a is not null && ValueComparer.IsSimpleType(a.GetType()) && ValueComparer.AreEqual(a, b, ComparisonMode.Value));
 
 	private FieldPlan PlanFor(TrackingOptions options)
 	{

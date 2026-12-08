@@ -91,6 +91,10 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
   your component can read count, like an error boundary's `CurrentException`. Their private fields are skipped, since
   your component can't show them, and so is `IsDisposed`, since a disposed component never renders.
 
+When two classes a component is made of use the same name, the base class's is listed with its class in front, like
+`CardBase._open`. A number after that, like `CardBase._open (2)`, means two base classes share both names, in different
+namespaces for example.
+
 **Parameters again, between renders.** A component can set its own parameter, like a text box does before it calls
 `ValueChanged`. The tracker compares parameters from one render to the next too, so that shows up as a change, marked
 "set by the component", even when the parent then passes the same value right back, or a new instance equal to it. If

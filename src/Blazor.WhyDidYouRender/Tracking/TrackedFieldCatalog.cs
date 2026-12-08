@@ -62,6 +62,30 @@ internal sealed record TrackedMember(
 		&& (Property?.Name == property.Name || Field?.Name == TrackedFieldCatalog.BackingFieldName(property.Name));
 
 	/// <summary>
+	/// Whether this is a parameter's property, one it overrides or is overridden by, or the field behind one of those. A
+	/// property that hides another with <c>new</c> is another one, whatever its name.
+	/// </summary>
+	public bool IsSameParameterAs(PropertyInfo parameter)
+	{
+		var isNamedAfterIt =
+			Property?.Name == parameter.Name
+			|| Field?.Name == TrackedFieldCatalog.BackingFieldName(parameter.Name)
+			|| IsNamedAsTheFieldBehind(parameter.Name);
+		return isNamedAfterIt
+			&& TrackedFieldCatalog.FindDeclaredProperty(DeclaringType, parameter.Name) is { } property
+			&& TypeThatIntroduced(property) == TypeThatIntroduced(parameter);
+	}
+
+	/// <summary><c>_text</c> or <c>text</c> for <c>Text</c>, unless the compiler made a field for that property.</summary>
+	private bool IsNamedAsTheFieldBehind(string property) =>
+		Field is not null
+		&& string.Equals(Field.Name.StartsWith('_') ? Field.Name[1..] : Field.Name, property, StringComparison.OrdinalIgnoreCase)
+		&& DeclaringType.GetField(TrackedFieldCatalog.BackingFieldName(property), TrackedFieldCatalog.DeclaredInstanceMembers) is null;
+
+	private static Type? TypeThatIntroduced(PropertyInfo property) =>
+		(property.GetMethod ?? property.SetMethod)?.GetBaseDefinition().DeclaringType;
+
+	/// <summary>
 	/// Whether this is a parameter that's code to run: a handler, a render fragment, or the expression a bound input gets.
 	/// Blazor makes new ones whenever the parent renders, so <see cref="ParameterDiff.ClassifyCodeSinceTheLastRender"/>
 	/// compares them instead of going by reference.
@@ -144,7 +168,7 @@ internal sealed class FieldPlan(
 /// </summary>
 internal sealed class TrackedFieldCatalog
 {
-	private const BindingFlags DeclaredInstanceMembers =
+	internal const BindingFlags DeclaredInstanceMembers =
 		BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
 	private static ConditionalWeakTable<Type, TrackedFieldCatalog> _catalogs = new();
@@ -598,6 +622,10 @@ internal sealed class TrackedFieldCatalog
 	private static bool IsParameter(PropertyInfo property) =>
 		property.GetCustomAttribute<ParameterAttribute>() is not null
 		|| property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
+
+	/// <summary>An indexer can have the same name, so it only looks for one without arguments.</summary>
+	internal static PropertyInfo? FindDeclaredProperty(Type type, string name) =>
+		type.GetProperty(name, DeclaredInstanceMembers, null, null, Type.EmptyTypes, null);
 
 	internal static string BackingFieldName(string propertyName) => $"<{propertyName}>k__BackingField";
 

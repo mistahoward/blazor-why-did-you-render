@@ -91,6 +91,10 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
   your component can read count, like an error boundary's `CurrentException`. Their private fields are skipped, since
   your component can't show them, and so is `IsDisposed`, since a disposed component never renders.
 
+When two classes a component is made of use the same name, the base class's is listed with its class in front, like
+`CardBase._open`. A number after that, like `CardBase._open (2)`, means two base classes share both names, in different
+namespaces for example.
+
 **Parameters again, between renders.** A component can set its own parameter, like a text box does before it calls
 `ValueChanged`. The tracker compares parameters from one render to the next too, so that shows up as a change, marked
 "set by the component", even when the parent then passes the same value right back, or a new instance equal to it. If
@@ -99,8 +103,9 @@ what comes back can't be compared, like a mutable object, the verdict is "can't 
 **Handlers, `RenderFragment`s and expressions, between renders.** These are compared from one render to the next too. A
 handler or `EventCallback` for the same method on the same object is unchanged, and so is the exact same instance of any
 of them. A new `RenderFragment` for the same method on the same object can't be compared, so `ChildContent = BuildDefault`
-in `OnParametersSet` makes the render "can't tell". Any other one the component puts there is a change, "set by the
-component".
+in `OnParametersSet` makes the render "can't tell": it's a new delegate each time. With `ChildContent ??= BuildDefault`,
+or a delegate kept in a field and assigned from there, it's unchanged as long as the parent leaves `ChildContent` out. Any
+other one the component puts there is a change, "set by the component".
 
 **Captured attributes, between renders.** The parent and the component can both change them, and the tracker can't see
 who did. So it also copies them at each render, and when they're not surely the same as at the last one, and the parent
@@ -217,9 +222,11 @@ To get a real verdict instead:
 - Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use a
   plain collection there, like `List<T>`, `HashSet<T>` or `Dictionary<TKey, TValue>`, and keep anything else, like a
   page's total count, in a field or parameter of its own.
-- If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
-  that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
-  the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.
+- If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't be
+  sure that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
+  the field. When the parent passes a change, a field named after the parameter, like `_text` for `Text`, usually isn't
+  listed too if it went from the same value to the same value. Don't use `[IgnoreState]` there: it hides the component's
+  own changes to what the field holds.
 - Mark anything that doesn't change what the component shows with `[IgnoreState]`: a cache, a cancellation token
   source, a service that only does work (one that saves an order, say). An `@inject` directive can't take an
   attribute, so declare the service in `@code` as `[Inject, IgnoreState]`. A primary constructor's parameter can take

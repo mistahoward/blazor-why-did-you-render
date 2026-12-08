@@ -89,6 +89,21 @@ public class OwnParameterChangeTests
 			Assert.Empty(render.Triggers.Parameters);
 		};
 
+	/// <summary>What <c>docs/how-it-works.md</c> suggests instead of assigning the method every time.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Default_content_kept_in_a_field_or_set_only_when_there_is_none_is_unchanged(bool isKept)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<WithDefault>(p => p.Add(c => c.IsKept, isKept));
+
+		cut.Render();
+
+		Assert.Equal([FirstRender, Avoidable], tracking.EventsFor<WithDefault>().Select(e => e.Verdict));
+	}
+
 	[Fact]
 	public void A_handler_the_component_sets_and_the_parent_passes_back_is_set_by_the_component()
 	{
@@ -303,6 +318,27 @@ public class OwnParameterChangeTests
 			Value = value;
 			StateHasChanged();
 		}
+	}
+
+	private sealed class WithDefault : TrackedComponentBase
+	{
+		private RenderFragment? _default;
+
+		[Parameter]
+		public RenderFragment? ChildContent { get; set; }
+
+		[Parameter]
+		public bool IsKept { get; set; }
+
+		protected override void OnParametersSet()
+		{
+			if (IsKept)
+				ChildContent = _default ??= BuildDefault;
+			else
+				ChildContent ??= BuildDefault;
+		}
+
+		private void BuildDefault(RenderTreeBuilder builder) => builder.AddContent(0, "Nothing here yet");
 	}
 
 	private sealed class WithAttributes : OneParameter<RenderFragment>

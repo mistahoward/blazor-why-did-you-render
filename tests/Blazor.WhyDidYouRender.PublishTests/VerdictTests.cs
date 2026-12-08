@@ -13,44 +13,47 @@ public class VerdictTests(PackedLibraries packages)
 	private const string Avoidable = "avoidable";
 	private const string CannotTell = "can't tell";
 
+	/// <summary>One setting of each type they have, as the app read it from configuration.</summary>
+	private const string Settings = "settings Console Verbose False 49 7.5 Not*+Nor*";
+
 	public static TheoryData<string> Frameworks => PublishedApps.Frameworks;
 
 	[Theory]
 	[MemberData(nameof(Frameworks))]
-	public Task Untrimmed(string framework) => AssertPrintsAsync(Printed(unusedMember: CannotTell, refersToItself: Avoidable), framework);
+	public Task Untrimmed(string framework) => AssertPrintsAsync(Printed(unusedMember: CannotTell), framework);
+
+	/// <summary>The default for WebAssembly. It trims .NET, Blazor and the library, but not the app, so nothing changes.</summary>
+	[Theory]
+	[MemberData(nameof(Frameworks))]
+	public Task Trimmed_partial(string framework) => AssertTrimmedAsync(Printed(unusedMember: CannotTell), framework, "partial");
 
 	/// <summary>
-	/// Trimming may change only these two. The member that made UnusedMember mutable is gone, so nothing in it can change,
-	/// and its renders show nothing new. And DotNetObjectReference.Value is gone, which says that it's to the component itself.
+	/// Trimming the app too may change only this one. The member that made UnusedMember mutable is gone, so nothing in it can
+	/// change, and its renders show nothing new.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(Frameworks))]
-	public Task Trimmed(string framework) =>
-		AssertPrintsAsync(
-			Printed(unusedMember: Avoidable, refersToItself: CannotTell),
-			framework,
-			"-p:PublishTrimmed=true",
-			"-p:TrimMode=full"
-		);
+	public Task Trimmed_full(string framework) => AssertTrimmedAsync(Printed(unusedMember: Avoidable), framework, "full");
 
 	[Theory]
 	[MemberData(nameof(Frameworks))]
 	public async Task Native_AOT_reports_nothing_but_one_warning(string framework)
 	{
 		await PublishedApps.AssertHasNativeToolsAsync(framework);
-		var shown = Printed(CannotTell, CannotTell).Where(line => line.StartsWith("shows ", StringComparison.Ordinal));
+		var shown = Printed(CannotTell).Where(line => line.StartsWith("shows ", StringComparison.Ordinal));
 		await AssertPrintsAsync(["event 1107 Warning", .. shown], framework, "-p:PublishAot=true");
 	}
 
-	private static string[] Printed(string unusedMember, string refersToItself) =>
+	private static string[] Printed(string unusedMember) =>
 		[
+			Settings,
 			.. InFieldAndAsParameter("Immutable", Necessary, Avoidable, shows: "ab"),
 			.. InFieldAndAsParameter("Mutable", CannotTell, CannotTell, shows: "ab"),
 			.. InFieldAndAsParameter("HoldsMutable", CannotTell, CannotTell, shows: "ab"),
 			.. InFieldAndAsParameter("UnusedMember", unusedMember, unusedMember, shows: "a"),
 			"RefersToItself #1: first render",
-			$"RefersToItself #2: {refersToItself}",
-			$"RefersToItself #3: {refersToItself}",
+			$"RefersToItself #2: {Avoidable}",
+			$"RefersToItself #3: {Avoidable}",
 			"shows itself",
 		];
 
@@ -69,6 +72,13 @@ public class VerdictTests(PackedLibraries packages)
 			$"Child<{value}> #3: {afterNothing}",
 			$"shows {shows}",
 		];
+
+	private async Task AssertTrimmedAsync(string[] expected, string framework, string trimMode)
+	{
+		string[] options = ["-p:PublishTrimmed=true", $"-p:TrimMode={trimMode}"];
+		await AssertPrintsAsync(expected, framework, options);
+		await PublishedApps.AssertNoTrimWarningFromTheLibraryAsync("Verdicts", framework, options);
+	}
 
 	private async Task AssertPrintsAsync(string[] expected, string framework, params string[] options)
 	{

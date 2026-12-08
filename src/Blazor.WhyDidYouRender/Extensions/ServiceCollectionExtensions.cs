@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Blazor.WhyDidYouRender.Extensions;
 
@@ -76,7 +78,7 @@ public static partial class ServiceCollectionExtensions
 
 		var options = services.AddOptions<WhyDidYouRenderConfig>();
 		if (configuration is not null)
-			options.Bind(configuration);
+			Bind(options, configuration);
 		if (configureOptions is not null)
 			options.Configure(configureOptions);
 
@@ -97,4 +99,12 @@ public static partial class ServiceCollectionExtensions
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupValidation>());
 		return services;
 	}
+
+	[UnconditionalSuppressMessage(
+		"Trimming",
+		"IL2026",
+		Justification = "Bind has the trimmer keep the settings class's own members, and they only hold simple values, enums and lists of "
+			+ "strings. PublishTests binds one of each in a trimmed app."
+	)]
+	private static void Bind(OptionsBuilder<WhyDidYouRenderConfig> options, IConfiguration configuration) => options.Bind(configuration);
 }

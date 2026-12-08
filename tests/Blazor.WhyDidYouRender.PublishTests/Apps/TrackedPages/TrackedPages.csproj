@@ -7,6 +7,13 @@
   <PropertyGroup>
     <TargetFramework>$(AppFramework)</TargetFramework>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <DefaultItemExcludes>$(DefaultItemExcludes);TrimmedLibrary/**;KeptLibrary/**</DefaultItemExcludes>
+    <!-- WebAssembly apps don't show trim warnings unless they ask. The tests look for the library's. Blazor has some too. -->
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <!-- Razor's code for the Router and LayoutView has these. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2110;IL2111</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,5 +21,8 @@
     <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
     <!-- With TrimMode full, an app has to keep its own pages. -->
     <TrimmerRootAssembly Include="TrackedPages" />
+    <ProjectReference Include="TrimmedLibrary/TrimmedLibrary.csproj" />
+    <ProjectReference Include="KeptLibrary/KeptLibrary.csproj" />
+    <TrimmerRootAssembly Include="KeptLibrary" />
   </ItemGroup>
 </Project>

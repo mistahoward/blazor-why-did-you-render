@@ -484,6 +484,11 @@ internal static class RenderEventFormatter
 	}
 
 	/// <summary>Records and types that override <c>ToString</c> say something useful; the default just repeats the full type name.</summary>
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+		"Trimming",
+		"IL2070",
+		Justification = "FormatValue calls ToString, so the trimmer keeps the override of every class that's created. No verdict depends on it."
+	)]
 	private static bool HasOwnToString(Type type)
 	{
 		var toString = type.GetMethod(nameof(ToString), genericParameterCount: 0, Type.EmptyTypes);

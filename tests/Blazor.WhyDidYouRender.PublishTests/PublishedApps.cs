@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Blazor.WhyDidYouRender.PackageTests;
 
 namespace Blazor.WhyDidYouRender.PublishTests;
@@ -36,6 +37,25 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 		var log = $"-flp:LogFile={LogPath(NameOf(app, framework, options))}.publish.log;Verbosity=normal";
 		await PackedLibraries.DotnetAsync(project, ["publish", "-c", "Release", "-o", "published", log, .. versions, .. options]);
 		return Path.Combine(project, "published");
+	}
+
+	/// <summary>
+	/// An app's author sees the trimmer's warnings about a library, and can't do anything about them. Blazor has some of its
+	/// own, which shows that the trimmer lists them in this publish. The compiler's don't show that.
+	/// </summary>
+	public static async Task AssertNoTrimWarningFromTheLibraryAsync(string app, string framework, params string[] options)
+	{
+		var log = await File.ReadAllLinesAsync($"{LogPath(NameOf(app, framework, options))}.publish.log");
+		var warnings = log.Where(line => Regex.IsMatch(line, @"\b(warning|error) IL\d{4}:"))
+			.Select(line => line.Trim())
+			.Distinct()
+			.ToList();
+		Assert.Contains(
+			warnings,
+			warning => warning.Contains("ILLink : Trim analysis warning") && warning.Contains("Microsoft.AspNetCore.")
+		);
+		var fromTheLibrary = warnings.Where(warning => warning.Contains(PackedLibraries.Core)).ToList();
+		Assert.True(fromTheLibrary.Count == 0, string.Join(Environment.NewLine, fromTheLibrary));
 	}
 
 	/// <summary>Without the C++ tools, publishing with Native AOT ends in a linker error that doesn't name them.</summary>

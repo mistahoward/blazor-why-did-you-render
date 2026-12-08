@@ -1,0 +1,32 @@
+@page "/Dynamic/{Name}"
+@* The trimmer doesn't keep a component's members for these, so they're the only ways the app may name a tracked component. *@
+
+@switch (Name)
+{
+	case nameof(DynamicFromTrimmedLibrary):
+		<DynamicComponent Type="typeof(DynamicFromTrimmedLibrary)" />
+		break;
+	case nameof(DynamicFromKeptLibrary):
+		<DynamicComponent Type="typeof(DynamicFromKeptLibrary)" />
+		break;
+	case nameof(DynamicWithKeptProperty):
+		<DynamicComponent Type="typeof(DynamicWithKeptProperty)" />
+		break;
+	case nameof(DynamicWithShownProperty):
+		<DynamicComponent Type="typeof(DynamicWithShownProperty)" />
+		break;
+	case nameof(DynamicOnItsOwn):
+		<DynamicComponent Type="typeof(DynamicOnItsOwn)" />
+		break;
+	case nameof(DynamicThroughOwnBase):
+		<DynamicComponent Type="typeof(DynamicThroughOwnBase)" />
+		break;
+	case nameof(AsLayoutFromTrimmedLibrary):
+		<LayoutView Layout="typeof(AsLayoutFromTrimmedLibrary)" />
+		break;
+}
+
+@code {
+	[Parameter]
+	public string Name { get; set; } = "";
+}

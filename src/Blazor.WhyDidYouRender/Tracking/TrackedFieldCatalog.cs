@@ -46,12 +46,15 @@ internal sealed record TrackedMember(
 {
 	/// <summary>
 	/// A <c>DotNetObjectReference</c> to the type that declares it, as a component makes to itself for JavaScript to call.
-	/// Only its <c>Value</c> says whether it's to this component, so the tracker looks at every render.
+	/// Only its <c>Value</c> says whether it's to this component, so the tracker looks at every render. Null for any other
+	/// member, and if Blazor has no such property, so the reference counts as one to something else.
 	/// </summary>
-	public bool IsReferenceToItsOwnType { get; } =
+	public PropertyInfo? ValueOfReferenceToItsOwnType { get; } =
 		Kind == MemberKind.State
 		&& TrackedFieldCatalog.IsDotNetObjectReference(ValueType)
-		&& ValueType.GetGenericArguments()[0] == DeclaringType;
+		&& ValueType.GetGenericArguments()[0] == DeclaringType
+			? TrackedFieldCatalog.ValueOfDotNetObjectReference(ValueType)
+			: null;
 
 	/// <summary>Whether what it holds can be of another class than it's declared as, so only the object itself says if it can change.</summary>
 	public bool CanHoldASubclass { get; } = ValueComparer.CanBeDerivedFrom(ValueType);
@@ -72,7 +75,7 @@ internal sealed record TrackedMember(
 			|| Field?.Name == TrackedFieldCatalog.BackingFieldName(parameter.Name)
 			|| IsNamedAsTheFieldBehind(parameter.Name);
 		return isNamedAfterIt
-			&& TrackedFieldCatalog.FindDeclaredProperty(DeclaringType, parameter.Name) is { } property
+			&& DeclaredMembers.Property(DeclaringType, parameter.Name) is { } property
 			&& TypeThatIntroduced(property) == TypeThatIntroduced(parameter);
 	}
 
@@ -80,7 +83,7 @@ internal sealed record TrackedMember(
 	private bool IsNamedAsTheFieldBehind(string property) =>
 		Field is not null
 		&& string.Equals(Field.Name.StartsWith('_') ? Field.Name[1..] : Field.Name, property, StringComparison.OrdinalIgnoreCase)
-		&& DeclaringType.GetField(TrackedFieldCatalog.BackingFieldName(property), TrackedFieldCatalog.DeclaredInstanceMembers) is null;
+		&& DeclaredMembers.Field(DeclaringType, TrackedFieldCatalog.BackingFieldName(property)) is null;
 
 	private static Type? TypeThatIntroduced(PropertyInfo property) =>
 		(property.GetMethod ?? property.SetMethod)?.GetBaseDefinition().DeclaringType;
@@ -168,9 +171,6 @@ internal sealed class FieldPlan(
 /// </summary>
 internal sealed class TrackedFieldCatalog
 {
-	internal const BindingFlags DeclaredInstanceMembers =
-		BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-
 	private static ConditionalWeakTable<Type, TrackedFieldCatalog> _catalogs = new();
 	private static ConditionalWeakTable<Type, StrongBox<int>> _reportedFailures = new();
 	private static int _generation;
@@ -372,6 +372,12 @@ internal sealed class TrackedFieldCatalog
 	internal static bool IsDotNetObjectReference(Type type) =>
 		type.IsGenericType && type.GetGenericTypeDefinition() == typeof(DotNetObjectReference<>);
 
+	/// <summary>Found on the open generic type first: the trimmer sees that, and keeps the property.</summary>
+	internal static PropertyInfo? ValueOfDotNetObjectReference(Type type) =>
+		typeof(DotNetObjectReference<>).GetProperty(nameof(DotNetObjectReference<object>.Value)) is { } value
+			? (PropertyInfo)type.GetMemberWithSameMetadataDefinitionAs(value)
+			: null;
+
 	private static bool IsStatelessService(Type type)
 	{
 		var name = type.IsGenericType ? type.GetGenericTypeDefinition().FullName : type.FullName;
@@ -388,7 +394,7 @@ internal sealed class TrackedFieldCatalog
 		|| (
 			mode == ComparisonMode.Collection
 				? ValueComparer.CollectionCopyShowsEveryChange(member.ValueType)
-				: ValueComparer.CannotChangeInPlace(member.ValueType) || member.IsReferenceToItsOwnType
+				: ValueComparer.CannotChangeInPlace(member.ValueType) || member.ValueOfReferenceToItsOwnType is not null
 		);
 
 	/// <summary>A readonly field holding an immutable value can never change, so leaving it out hides nothing.</summary>
@@ -434,7 +440,7 @@ internal sealed class TrackedFieldCatalog
 				continue;
 			}
 
-			foreach (var field in type.GetFields(DeclaredInstanceMembers))
+			foreach (var field in DeclaredMembers.Fields(type))
 			{
 				var member = ToMember(type, depth, field);
 				if (member is not null)
@@ -442,13 +448,13 @@ internal sealed class TrackedFieldCatalog
 			}
 
 			// A [TrackState] property with no backing field (a computed one) is read through its getter.
-			foreach (var property in type.GetProperties(DeclaredInstanceMembers))
+			foreach (var property in DeclaredMembers.Properties(type))
 			{
 				var isComputedAndTracked =
 					property.GetCustomAttribute<TrackStateAttribute>() is not null
 					&& property.GetIndexParameters().Length == 0
 					&& property.CanRead
-					&& type.GetField(BackingFieldName(property.Name), DeclaredInstanceMembers) is null;
+					&& DeclaredMembers.Field(type, BackingFieldName(property.Name)) is null;
 				if (isComputedAndTracked)
 					members.Add(
 						new(
@@ -475,21 +481,21 @@ internal sealed class TrackedFieldCatalog
 	/// </summary>
 	private static IEnumerable<TrackedMember> DiscoverBlazorBaseMembers(Type type, int depth)
 	{
-		foreach (var field in type.GetFields(DeclaredInstanceMembers))
+		foreach (var field in DeclaredMembers.Fields(type))
 		{
 			var propertyName = TryGetBackingFieldPropertyName(field.Name);
 			// Blazor never renders a component after disposing it, so OwningComponentBase.IsDisposed can't show.
 			if (propertyName is null or "IsDisposed")
 				continue;
 
-			var isReadableByTheComponent = type.GetProperty(propertyName, DeclaredInstanceMembers)?.GetMethod is { IsPrivate: false };
+			var isReadableByTheComponent = DeclaredMembers.Property(type, propertyName)?.GetMethod is { IsPrivate: false };
 			if (isReadableByTheComponent && ToMember(type, depth, field) is { } member)
 				yield return member;
 		}
 
 		// OwningComponentBase<TService> hands out its service through a computed property that creates it on first use.
 		var ownsAService = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(OwningComponentBase<>);
-		if (ownsAService && type.GetProperty("Service", DeclaredInstanceMembers) is { } service)
+		if (ownsAService && DeclaredMembers.Property(type, "Service") is { } service)
 			yield return new(service.Name, null, service, service.PropertyType, type, depth, true, null, null, MemberKind.InjectedService);
 	}
 
@@ -533,7 +539,7 @@ internal sealed class TrackedFieldCatalog
 
 		// Auto-property backing fields are shown under the property's name.
 		var propertyName = TryGetBackingFieldPropertyName(field.Name);
-		var property = propertyName is null ? null : declaringType.GetProperty(propertyName, DeclaredInstanceMembers);
+		var property = propertyName is null ? null : DeclaredMembers.Property(declaringType, propertyName);
 		if (property is null)
 			return null;
 
@@ -561,8 +567,8 @@ internal sealed class TrackedFieldCatalog
 	/// </summary>
 	private static IgnoreStateAttribute? FindIgnoreOnConstructorParameter(Type declaringType, string parameterName)
 	{
-		var marks = declaringType
-			.GetConstructors(DeclaredInstanceMembers)
+		var marks = DeclaredMembers
+			.Constructors(declaringType)
 			.SelectMany(constructor => constructor.GetParameters())
 			.Where(parameter => parameter.Name == parameterName)
 			.Select(parameter => parameter.GetCustomAttribute<IgnoreStateAttribute>())
@@ -597,7 +603,7 @@ internal sealed class TrackedFieldCatalog
 		var parameters = new List<ParameterMember>();
 		foreach (var type in hierarchy)
 		{
-			foreach (var property in type.GetProperties(DeclaredInstanceMembers))
+			foreach (var property in DeclaredMembers.Properties(type))
 			{
 				var parameter = property.GetCustomAttribute<ParameterAttribute>();
 				var isCascading = property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
@@ -622,10 +628,6 @@ internal sealed class TrackedFieldCatalog
 	private static bool IsParameter(PropertyInfo property) =>
 		property.GetCustomAttribute<ParameterAttribute>() is not null
 		|| property.GetCustomAttribute<CascadingParameterAttributeBase>() is not null;
-
-	/// <summary>An indexer can have the same name, so it only looks for one without arguments.</summary>
-	internal static PropertyInfo? FindDeclaredProperty(Type type, string name) =>
-		type.GetProperty(name, DeclaredInstanceMembers, null, null, Type.EmptyTypes, null);
 
 	internal static string BackingFieldName(string propertyName) => $"<{propertyName}>k__BackingField";
 

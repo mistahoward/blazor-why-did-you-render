@@ -44,7 +44,7 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
 | `dotnet test tests/Blazor.WhyDidYouRender.PackageTests` | Packs both libraries, then builds and runs nine new apps set up with the docs' own code, three each on .NET 8, 9 and 10. Also checks how the build compiles the browser script. Needs nuget.org and the .NET 8 and 9 ASP.NET Core runtimes. A few minutes. |
-| `dotnet test tests/Blazor.WhyDidYouRender.PublishTests` | Publishes a small app untrimmed, trimmed and with Native AOT, against the packed library, and checks its verdicts. Also opens tracked pages in a trimmed WebAssembly app, in Chromium, which the first run downloads. About a minute, and `dotnet test` on the whole solution runs it too. Needs nuget.org and [the C++ tools](#native-aot). |
+| `dotnet test tests/Blazor.WhyDidYouRender.PublishTests` | Publishes a small app untrimmed, trimmed with each `TrimMode` and with Native AOT, against the packed library, and checks its verdicts and that the library adds no trim warnings. Also opens tracked pages in a trimmed WebAssembly app, with each `TrimMode`, in Chromium, which the first run downloads. About a minute, and `dotnet test` on the whole solution runs it too. Needs nuget.org and [the C++ tools](#native-aot). |
 | `dotnet csharpier format .` | Formats the code. Run `dotnet tool restore` once first. CI runs `dotnet csharpier check .` |
 | `dotnet run --project samples/BlazorWebApp` | The sample app. [samples/README.md](samples/README.md) has the others. |
 

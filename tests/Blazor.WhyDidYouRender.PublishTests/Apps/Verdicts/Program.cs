@@ -1,25 +1,48 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Verdicts;
 
 // Renders each scenario three times: first, after a change, and after nothing. It prints every render the library reports,
 // in order, and then what the scenario shows, which says that it rendered even if nothing was reported. The settings come
 // from configuration, so binding them is part of what gets published.
-var settings = new ConfigurationBuilder().AddInMemoryCollection([new("Output", "Console")]).Build();
+var settings = new ConfigurationBuilder()
+	.AddInMemoryCollection([
+		new("Output", "Console"),
+		new("Verbosity", "Verbose"),
+		new("TrackPerformance", "false"),
+		new("MaxTrackedFieldsPerComponent", "49"),
+		new("FrequentRerenderThreshold", "7.5"),
+		new("ExcludeComponents:0", "Not*"),
+		new("ExcludeComponents:1", "Nor*"),
+	])
+	.Build();
 await using var services = new ServiceCollection()
 	.AddLogging(logging => logging.AddProvider(new PrintingLogger()))
 	.AddWhyDidYouRender(settings)
 	.BuildServiceProvider();
+
+// Native AOT can't bind the list, and nothing is tracked there whatever the settings say.
+if (RuntimeFeature.IsDynamicCodeSupported)
+	PrintSettings(services.GetRequiredService<IOptions<WhyDidYouRenderConfig>>().Value);
 
 await RunBothAsync<Immutable>();
 await RunBothAsync<Mutable>();
 await RunBothAsync<HoldsMutable>();
 await RunBothAsync<UnusedMember>();
 await RunAsync<RefersToItself>();
+
+void PrintSettings(WhyDidYouRenderConfig bound) =>
+	Console.WriteLine(
+		$"settings {bound.Output} {bound.Verbosity} {bound.TrackPerformance} {bound.MaxTrackedFieldsPerComponent} "
+			+ FormattableString.Invariant($"{bound.FrequentRerenderThreshold} {string.Join('+', bound.ExcludeComponents ?? [])}")
+	);
 
 async Task RunBothAsync<T>()
 	where T : IValue<T>

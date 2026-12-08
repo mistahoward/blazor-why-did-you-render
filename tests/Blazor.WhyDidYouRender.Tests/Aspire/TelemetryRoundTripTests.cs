@@ -1,11 +1,9 @@
 using System.Diagnostics;
 using Blazor.WhyDidYouRender.Aspire;
-using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
+using Blazor.WhyDidYouRender.Tests.Tracking;
 using Bunit;
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
@@ -129,18 +127,5 @@ public class TelemetryRoundTripTests
 		foreach (ref readonly var point in metric.GetMetricPoints())
 			sum += point.GetSumLong();
 		return sum;
-	}
-
-	private sealed class Counter : TrackedComponentBase
-	{
-		private int _count;
-
-		protected override void BuildRenderTree(RenderTreeBuilder builder)
-		{
-			builder.OpenElement(0, "button");
-			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => _count++));
-			builder.AddContent(2, _count);
-			builder.CloseElement();
-		}
 	}
 }

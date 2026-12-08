@@ -326,7 +326,7 @@ jobs:
       - name: Show what the tests found
         if: ${{ !cancelled() }}
         working-directory: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs
-        run: cat WebAssembly-interpreted.found.log WebAssembly-AOT.found.log
+        run: cat WebAssembly-net10.0-interpreted.found.log WebAssembly-net10.0-AOT.found.log
 
       # The publish logs, what the browser's console showed, and a trace of each page that failed.
       - uses: actions/upload-artifact@v7

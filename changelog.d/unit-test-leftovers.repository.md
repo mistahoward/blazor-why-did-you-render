@@ -1,1 +1,1 @@
--   A unit test now checks that a browser console call under way is cancelled when the session ends. The unit tests pass whatever way the machine's culture writes a minus sign, and none of them stops early on a slow machine because it ignored a timeout.
+-   A unit test now checks that a browser console call under way is cancelled when the session ends. The unit tests pass whatever way the machine's culture writes a minus sign, and the test that a parameter of an unreadable type gets no tip no longer carries on after its wait has timed out.

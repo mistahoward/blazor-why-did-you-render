@@ -19,7 +19,7 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 	public static string NameOf(string app, string framework, string[] options) =>
 		$"{app}-{framework}{string.Concat(options).Replace("-p:", "-").Replace('=', '-')}";
 
-	/// <summary>Publishes Apps/TrackedPages with RunAOTCompilation, which takes minutes.</summary>
+	/// <summary>Publishes a WebAssembly app with RunAOTCompilation, which takes minutes.</summary>
 	public const string WithAot = "-p:WithAot=true";
 
 	/// <returns>The folder a copy of the app was published to, so nothing is built in the repository.</returns>
@@ -107,12 +107,12 @@ public class PublishedApps : ICollectionFixture<PackedLibraries>
 	}
 
 	/// <summary>Asks in the folder the apps are published in, so it's the same SDK's workloads.</summary>
-	public static async Task AssertHasWebAssemblyToolsAsync(PackedLibraries packages)
+	public static async Task AssertHasWorkloadAsync(PackedLibraries packages, string workload)
 	{
 		var list = await RunAsync(PackedLibraries.Dotnet(packages.Work, "workload", "list"), TimeSpan.FromMinutes(1));
 		Assert.True(
-			Regex.IsMatch(list.Output, @"^wasm-tools\s", RegexOptions.Multiline),
-			$"{WebAssemblyAotTests.Switch} asks for AOT compilation, which needs the wasm-tools workload, and this SDK doesn't have it. {list}"
+			Regex.IsMatch(list.Output, $@"^{Regex.Escape(workload)}\s", RegexOptions.Multiline),
+			$"{WebAssemblyAotTests.Switch} asks for AOT compilation, which needs the {workload} workload here, and this SDK doesn't have it. {list}"
 		);
 	}
 

@@ -333,7 +333,8 @@ first. Where there's an event id, the library logs it through `ILogger`, under `
 6. **Tracking failed for that component** (event id 1100).
 7. **The app is compiled with Native AOT** (event id 1107). Use `dotnet run` to track it.
 
-Can't tell which? Set the log level of `Blazor.WhyDidYouRender` to `Debug` and load the page again. On a server, that goes
+Can't tell which? Remove any log level for `Blazor.WhyDidYouRender.Renders`, since the more specific one wins. Then set
+the level of `Blazor.WhyDidYouRender` to `Debug` and load the page again. On a server, that goes
 [in `appsettings.json`](configuration.md#fewer-log-lines). In WebAssembly and MAUI, it's
 `builder.Logging.AddFilter("Blazor.WhyDidYouRender", LogLevel.Debug);`, and in WebAssembly the browser's console also has
 to show the Verbose level, which Chromium's dev tools hide at first.

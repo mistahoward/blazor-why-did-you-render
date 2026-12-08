@@ -326,21 +326,30 @@ internal static class RenderEventFormatter
 		}
 	}
 
-	private static string UnobservedStateTip(RenderEvent render)
+	private static string? UnobservedStateTip(RenderEvent render)
 	{
+		var attributes = render.UnseenCapturedAttributes;
 		const string MarkIt = "doesn't change what this component shows, mark it [IgnoreState]";
 		const string OnAService = "on its [Inject] property (an @inject line can't take it) or its primary constructor parameter.";
-		const string ShowInstead = $"Keep what the component shows in {ComparableValues}.";
+		var showInstead =
+			$"{(attributes is null ? "Keep" : $"Apart from {attributes}, keep")} what the component shows in {ComparableValues}.";
 		var ownedService = OwnsAService(render.ComponentType)
 			? " For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field."
 			: "";
-		return (render.UnobservedFields.Count > 0, render.UnobservedServices.Count > 0) switch
+		return (render.UnobservedFields.Any(name => name != attributes), render.UnobservedServices.Count > 0) switch
 		{
-			(true, true) => $"If a field, property or service {MarkIt}, a service {OnAService}{ownedService} {ShowInstead}",
+			(true, true) => $"If a field, property or service {MarkIt}, a service {OnAService}{ownedService} {showInstead}",
 			(false, true) => $"If a service {MarkIt}, {OnAService}{ownedService}",
-			_ => $"If a field or property {MarkIt}. {ShowInstead}",
+			(true, false) => $"If a field or property {MarkIt}. {showInstead}",
+			_ => CapturedAttributesTip(render),
 		};
 	}
+
+	/// <summary>Only for the component's own renders: [IgnoreState] leaves captured attributes in for the ones its parent asks for.</summary>
+	private static string? CapturedAttributesTip(RenderEvent render) =>
+		render.UnseenCapturedAttributes is { } attributes && !render.Triggers.ParametersSet
+			? $"If nothing in {attributes} changes unless the parent passes new attributes, mark that property [IgnoreState]."
+			: null;
 
 	/// <summary>Whether Blazor declares the property that holds the component's service, where nobody can put an attribute.</summary>
 	private static bool OwnsAService(Type componentType)

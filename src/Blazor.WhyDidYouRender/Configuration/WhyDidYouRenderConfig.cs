@@ -40,8 +40,9 @@ public partial class WhyDidYouRenderConfig
 	/// <summary>
 	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values
 	/// the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component
-	/// has a parameter that counts as unseen, unless a field changed or the render was marked intentional. Handlers,
-	/// <c>RenderFragment</c>s and parameters marked <c>[IgnoreState]</c> don't count. Default: <c>true</c>.
+	/// has a parameter that counts as unseen, unless a field changed or the render was marked intentional. A handler,
+	/// <c>RenderFragment</c> or expression only counts when it was replaced since the last render. Parameters marked
+	/// <c>[IgnoreState]</c> don't count. Default: <c>true</c>.
 	/// </summary>
 	public bool TrackParameterChanges { get; set; } = true;
 

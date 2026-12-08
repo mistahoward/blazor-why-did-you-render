@@ -20,6 +20,12 @@ public class ParameterListedOnceTests
 	[Fact]
 	public Task With_a_tracked_override() => AssertIsListedOnceAsync<TrackedOverride>();
 
+	[Fact]
+	public Task With_a_hand_written_property_and_the_field_behind_it() => AssertIsListedOnceAsync<HandWritten<string>>();
+
+	[Fact]
+	public Task With_a_field_behind_an_override_and_one_behind_what_it_overrides() => AssertIsListedOnceAsync<HandWrittenTwice>();
+
 	private static async Task AssertIsListedOnceAsync<T>()
 		where T : Holder
 	{
@@ -96,6 +102,29 @@ public class ParameterListedOnceTests
 		{
 			get => base.Value;
 			set => base.Value = value;
+		}
+	}
+
+	private class HandWritten<T> : Holder
+	{
+		private T? _value;
+
+		[Parameter, TrackState]
+		public virtual T? Value
+		{
+			get => _value;
+			set => _value = value;
+		}
+	}
+
+	private sealed class HandWrittenTwice : HandWritten<string>
+	{
+		private string? value;
+
+		public override string? Value
+		{
+			get => value;
+			set => base.Value = this.value = value;
 		}
 	}
 }

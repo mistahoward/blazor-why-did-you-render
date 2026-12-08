@@ -67,11 +67,20 @@ internal sealed record TrackedMember(
 	/// </summary>
 	public bool IsSameParameterAs(PropertyInfo parameter)
 	{
-		var isNamedAfterIt = Property?.Name == parameter.Name || Field?.Name == TrackedFieldCatalog.BackingFieldName(parameter.Name);
+		var isNamedAfterIt =
+			Property?.Name == parameter.Name
+			|| Field?.Name == TrackedFieldCatalog.BackingFieldName(parameter.Name)
+			|| IsNamedAsTheFieldBehind(parameter.Name);
 		return isNamedAfterIt
 			&& TrackedFieldCatalog.FindDeclaredProperty(DeclaringType, parameter.Name) is { } property
 			&& TypeThatIntroduced(property) == TypeThatIntroduced(parameter);
 	}
+
+	/// <summary><c>_text</c> or <c>text</c> for <c>Text</c>, unless the compiler made a field for that property.</summary>
+	private bool IsNamedAsTheFieldBehind(string property) =>
+		Field is not null
+		&& string.Equals(Field.Name.StartsWith('_') ? Field.Name[1..] : Field.Name, property, StringComparison.OrdinalIgnoreCase)
+		&& DeclaringType.GetField(TrackedFieldCatalog.BackingFieldName(property), TrackedFieldCatalog.DeclaredInstanceMembers) is null;
 
 	private static Type? TypeThatIntroduced(PropertyInfo property) =>
 		(property.GetMethod ?? property.SetMethod)?.GetBaseDefinition().DeclaringType;
@@ -159,7 +168,7 @@ internal sealed class FieldPlan(
 /// </summary>
 internal sealed class TrackedFieldCatalog
 {
-	private const BindingFlags DeclaredInstanceMembers =
+	internal const BindingFlags DeclaredInstanceMembers =
 		BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
 	private static ConditionalWeakTable<Type, TrackedFieldCatalog> _catalogs = new();

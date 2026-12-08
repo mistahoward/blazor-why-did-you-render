@@ -221,9 +221,11 @@ To get a real verdict instead:
 - Mark collections `[TrackState(TrackCollectionContents = true)]`, and keep their items immutable. Use a
   plain collection there, like `List<T>`, `HashSet<T>` or `Dictionary<TKey, TValue>`, and keep anything else, like a
   page's total count, in a field or parameter of its own.
-- If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't tell
-  that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
-  the field. Don't use `[IgnoreState]` there: it hides the component's own changes to what the field holds.
+- If you write a parameter's `get` and `set` yourself, mark the field behind it `[TrackState]`. The tracker can't be
+  sure that field belongs to the parameter, so without it a new but equal object from the parent shows up as a change to
+  the field. When the parent passes a change, a field named after the parameter, like `_text` for `Text`, usually isn't
+  listed too if it went from the same value to the same value. Don't use `[IgnoreState]` there: it hides the component's
+  own changes to what the field holds.
 - Mark anything that doesn't change what the component shows with `[IgnoreState]`: a cache, a cancellation token
   source, a service that only does work (one that saves an order, say). An `@inject` directive can't take an
   attribute, so declare the service in `@code` as `[Inject, IgnoreState]`. A primary constructor's parameter can take

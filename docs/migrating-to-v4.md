@@ -157,11 +157,12 @@ them. 4.0 only calls a render avoidable when it can see everything in the compon
 can't, the verdict is "can't tell", and the report names what it couldn't see. Whether the component or its parent
 asked for the render, expect "can't tell" when nothing 4.0 compares changed and the component has:
 
-- a field holding a mutable object, or a collection not marked `[TrackState(TrackCollectionContents = true)]`;
-- a parameter holding a mutable object;
+- a field or parameter holding a mutable object, like a list that isn't marked
+  `[TrackState(TrackCollectionContents = true)]`;
+- any field that isn't `readonly`, when state tracking is off;
 - an injected service, other than ones that never hold what a component shows, like `ILogger` and `IJSRuntime`.
 
-[How it works](how-it-works.md#what-makes-it-say-cant-tell) lists every case, plus how to get a verdict instead:
+[How it works](how-it-works.md#what-makes-it-say-cant-tell) goes into more detail, and says how to get a verdict instead:
 immutable records (`sealed`, for one inside another), collection tracking, and `[IgnoreState]` on whatever doesn't
 change what the component shows.
 

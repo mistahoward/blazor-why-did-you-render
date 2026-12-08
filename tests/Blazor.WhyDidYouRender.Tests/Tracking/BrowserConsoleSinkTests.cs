@@ -294,6 +294,26 @@ public class BrowserConsoleSinkTests
 	}
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Disposing_mid_call_cancels_the_call(bool isAsyncDispose)
+	{
+		// The call never times out by itself, so only the cancellation can end it, and the loop with it.
+		var (sink, js, logs) = CreateSink(callTimeout: Timeout.InfiniteTimeSpan);
+		js.Module.HangNextCall();
+		sink.Write(Render(1), _session, _browserOn);
+		await js.Module.WaitForCallsStartedAsync(1);
+
+		if (isAsyncDispose)
+			await sink.DisposeAsync();
+		else
+			sink.Dispose();
+
+		await LoopEndedAsync(sink);
+		Assert.Empty(logs.GetSnapshot());
+	}
+
+	[Theory]
 	[InlineData(false, typeof(JSException))]
 	[InlineData(false, typeof(JSDisconnectedException))]
 	[InlineData(false, typeof(InvalidOperationException))]

@@ -45,7 +45,7 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 
 		using var playwright = await Playwright.CreateAsync();
 		await using var browser = await TrackedPageTests.LaunchAsync(playwright, compilation);
-		var alone = await TrackedPageTests.ClickPageAsync(browser, published, compilation, PageAlone);
+		var alone = await TrackedPageTests.ClickPageAsync(browser, published, $"alone-{compilation}", PageAlone);
 		var scenarios = await TrackedPageTests.VisitAsync(
 			browser,
 			published,
@@ -65,7 +65,7 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 		problems.AddRange(visits.SelectMany(visit => visit.Problems));
 
 		output.WriteLine(report.ToString());
-		var console = visits.SelectMany(visit => visit.Console.Select(line => $"{line}").Prepend($"=== /{visit.Address}"));
+		var console = visits.SelectMany(visit => visit.Console.Select(line => $"{line}").Prepend($"=== {visit.Which}"));
 		await File.WriteAllTextAsync(PublishedApps.LogPath($"WebAssembly-{compilation}.found.log"), report.ToString());
 		await File.WriteAllLinesAsync(PublishedApps.LogPath($"WebAssembly-{compilation}.console.log"), console);
 		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
@@ -115,7 +115,7 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 	{
 		report.AppendLine($"Page opened alone:{Environment.NewLine}  {Describe(alone)}");
 		if (ReportOf(alone, render: 1) is null || HasLostMessages(alone))
-			yield return $"/{alone.Address}, opened alone, lost a message. {Describe(alone)}";
+			yield return $"{alone.Which} lost a message. {Describe(alone)}";
 	}
 
 	private static string Describe(PageVisit visit) =>
@@ -128,7 +128,7 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 			: $"#{render} not reported";
 
 	private static ConsoleLine? ReportOf(PageVisit visit, int render) =>
-		visit.Console.Find(line => line.Text.Contains($"{TrackedPageTests.NameIn(visit.Address)} render #{render}"));
+		visit.Console.FirstOrDefault(line => line.Text.Contains($"{TrackedPageTests.NameIn(visit.Address)} render #{render}"));
 
-	private static bool HasLostMessages(PageVisit visit) => visit.Console.Exists(line => line.Text.Contains("weren't shown"));
+	private static bool HasLostMessages(PageVisit visit) => visit.Console.Any(line => line.Text.Contains("weren't shown"));
 }

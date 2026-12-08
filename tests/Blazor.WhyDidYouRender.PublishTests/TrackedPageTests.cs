@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Blazor.WhyDidYouRender.PackageTests;
 using Microsoft.Playwright;
@@ -115,8 +116,8 @@ public class TrackedPageTests(PackedLibraries packages)
 			ClickAsync,
 			expectedWarning
 		);
-		if (visit.Problems.Count > 0 && verdict == KnownWrong)
-			visit.Problems.Add(
+		if (!visit.Problems.IsEmpty && verdict == KnownWrong)
+			visit.Problems.Enqueue(
 				$"/{address} ({variant}) is there for a wrong \"avoidable\". If it's called necessary now, that limit is gone: take it out of "
 					+ "\"Trimmed apps and Native AOT\" in docs/how-it-works.md, and expect \"necessary\" here."
 			);
@@ -148,19 +149,19 @@ public class TrackedPageTests(PackedLibraries packages)
 		var files = Path.Combine(published, "wwwroot");
 		await using var context = await browser.NewContextAsync();
 		// An app compiled with AOT is several times the size, which a CI runner's browser needs longer to load.
-		context.SetDefaultTimeout(variant == WebAssemblyAotTests.Aot ? 60_000 : 15_000);
+		context.SetDefaultTimeout(variant.EndsWith(WebAssemblyAotTests.Aot, StringComparison.Ordinal) ? 60_000 : 15_000);
 		await context.RouteAsync("**/*", route => route.FulfillAsync(FileFor(route.Request.Url, files)));
 		await context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
 		var page = await context.NewPageAsync();
-		var visit = new PageVisit(address, [], []);
+		var visit = new PageVisit(address, which, [], []);
 		var clock = Stopwatch.StartNew();
-		page.PageError += (_, error) => visit.Problems.Add($"{which} threw: {error}");
+		page.PageError += (_, error) => visit.Problems.Enqueue($"{which} threw: {error}");
 		page.Console += (_, message) =>
 		{
-			visit.Console.Add(new(clock.ElapsedMilliseconds, message.Type, message.Text));
+			visit.Console.Enqueue(new(clock.ElapsedMilliseconds, message.Type, message.Text));
 			var isExpected = expectedWarning is not null && message.Text.Contains(expectedWarning);
 			if (message.Type is "error" or "warning" && !isExpected)
-				visit.Problems.Add($"{which} logged: {message.Text} ({message.Location})");
+				visit.Problems.Enqueue($"{which} logged: {message.Text} ({message.Location})");
 		};
 
 		try
@@ -171,13 +172,13 @@ public class TrackedPageTests(PackedLibraries packages)
 		catch (Exception exception) when (exception is TimeoutException or PlaywrightException)
 		{
 			var shown = string.Join(Environment.NewLine, visit.Console.Select(line => $"  {line}"));
-			visit.Problems.Add(
+			visit.Problems.Enqueue(
 				$"{which} didn't {expectation}: {exception.Message}{Environment.NewLine}Its console:{Environment.NewLine}{shown}"
 			);
 		}
 
 		var trace = PublishedApps.LogPath($"{NameIn(address)}-{variant}.trace.zip");
-		await context.Tracing.StopAsync(new() { Path = visit.Problems.Count > 0 ? trace : null });
+		await context.Tracing.StopAsync(new() { Path = !visit.Problems.IsEmpty ? trace : null });
 		return visit;
 	}
 
@@ -211,10 +212,12 @@ public class TrackedPageTests(PackedLibraries packages)
 	}
 }
 
+/// <summary>The page can still add to the queues while the test reads them, like after a timeout.</summary>
 /// <param name="Address">The page's, without the host.</param>
+/// <param name="Which">The page and how the app was published, for people.</param>
 /// <param name="Problems">What was wrong, in words for a failed test.</param>
 /// <param name="Console">Everything the browser's console showed, in order.</param>
-internal sealed record PageVisit(string Address, List<string> Problems, List<ConsoleLine> Console);
+internal sealed record PageVisit(string Address, string Which, ConcurrentQueue<string> Problems, ConcurrentQueue<ConsoleLine> Console);
 
 /// <param name="Milliseconds">Since the test started to open the page.</param>
 /// <param name="Type">The console method's, like "log" or "warning".</param>

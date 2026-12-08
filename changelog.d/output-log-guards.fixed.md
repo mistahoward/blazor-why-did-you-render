@@ -1,0 +1,2 @@
+-   **Browser console output resumes after a lost connection even if that couldn't be logged.** A logging provider that threw on WhyDidYouRender's "paused browser console output" entry used to stop the output for the rest of the session.
+-   **A logging provider that can't create the log for renders no longer stops the other outputs.** If it threw for the `Blazor.WhyDidYouRender.Renders` category, no output got any renders. Now only the logger output turns off, for that session, and WhyDidYouRender logs a warning that says so.

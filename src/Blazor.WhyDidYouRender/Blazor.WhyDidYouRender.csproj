@@ -2,6 +2,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <!-- Also turns on the trim analyzer. Not IsAotCompatible: tracking turns itself off under Native AOT (FieldVisibility). -->
+    <IsTrimmable>true</IsTrimmable>
     <PackageId>Blazor.WhyDidYouRender</PackageId>
     <Product>Blazor WhyDidYouRender</Product>
     <Description>Tells you why a Blazor component rendered, and whether it needed to. Every render of a tracked component gets one report: a verdict (necessary, avoidable or can't tell), what changed, and what asked for it, in the browser console, through ILogger, or to OpenTelemetry. Works on Blazor Server, WebAssembly, static SSR and MAUI Hybrid. Like React's why-did-you-render, for Blazor.</Description>
@@ -13,65 +15,96 @@
     <SupportedPlatform Include="browser" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <!-- The package's own default turns source maps on whatever tsconfig.json says; the shipped script has none. -->
-    <TypeScriptSourceMap>false</TypeScriptSourceMap>
-  </PropertyGroup>
-
   <ItemGroup>
     <InternalsVisibleTo Include="Blazor.WhyDidYouRender.Tests" />
   </ItemGroup>
 
   <!--
-    Scripts/*.ts compile to wwwroot/*.js during the build (tsconfig.json), and the Razor SDK ships wwwroot as
-    static web assets. PrivateAssets keeps the compiler out of the package's dependencies.
+    Scripts/*.ts compile to wwwroot/*.js during the build, and the Razor SDK ships wwwroot as static web assets.
+    PrivateAssets keeps the compiler out of the package's dependencies. The package's own compile step passes
+    options that override tsconfig.json (target, noEmitOnError, source maps), so it's off, and
+    CompileBrowserScripts runs the compiler with tsconfig.json alone.
   -->
   <ItemGroup>
     <PackageReference Include="Microsoft.TypeScript.MSBuild" PrivateAssets="all" />
   </ItemGroup>
 
-  <!--
-    The three framework builds run in parallel and would all write the same wwwroot file, so only one of them
-    runs the compiler and the others ask it for the result.
-  -->
   <PropertyGroup>
-    <_BrowserScriptsTargetFramework>net10.0</_BrowserScriptsTargetFramework>
-    <TypeScriptCompileBlocked
-      Condition="'$(TargetFramework)' != '$(_BrowserScriptsTargetFramework)'"
-      >true</TypeScriptCompileBlocked
-    >
+    <TypeScriptCompileBlocked>true</TypeScriptCompileBlocked>
   </PropertyGroup>
 
+  <!-- The Razor SDK makes every .json file content, copied to the output of each project that uses the library. -->
+  <ItemGroup>
+    <Content Remove="tsconfig.json" />
+    <None Include="tsconfig.json" />
+  </ItemGroup>
+
   <!--
-    The Razor SDK lists wwwroot's static web assets before AssignTargetPaths, long before the compile step
-    where the TypeScript package runs the compiler. On a clean checkout (CI, every release) the script would be
-    missing from the package. So compile first, then list what's in wwwroot again. Removing before including
-    keeps an incremental build, where the evaluation glob already found the file, from listing it twice.
+    Each script's output is listed here by name, not found by the SDK's wwwroot glob, because on a clean checkout
+    (CI, every release) it doesn't exist yet when the glob runs. Removing what the glob found keeps the script from
+    being listed twice, and keeps the old output of a renamed or deleted script out of the package.
+  -->
+  <ItemGroup>
+    <BrowserScript Include="Scripts\**\*.ts" Exclude="Scripts\**\*.d.ts" />
+    <CompiledBrowserScript Include="@(BrowserScript->'wwwroot\%(RecursiveDir)%(Filename).js')" />
+    <Content Remove="wwwroot\**\*.js" />
+    <Content
+      Include="@(CompiledBrowserScript)"
+      ExcludeFromSingleFile="true"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+    <!-- `dotnet clean` deletes Clean items. One framework's clean is enough. -->
+    <Clean Include="wwwroot\**\*.js" Condition="'$(TargetFramework)' == 'net10.0'" />
+  </ItemGroup>
+
+  <!--
+    Runs only when an input is newer than the output. Directory.Packages.props is an input because it holds the
+    compiler's version; the compiler's own file date is no use, because NuGet keeps the one from the package.
+  -->
+  <Target
+    Name="CompileBrowserScripts"
+    Inputs="@(BrowserScript);tsconfig.json;$(DirectoryPackagesPropsPath);$(MSBuildProjectFullPath)"
+    Outputs="@(CompiledBrowserScript)"
+  >
+    <Error
+      Condition="!Exists('$(TscExe)')"
+      Text="The browser script can't be compiled: Microsoft.TypeScript.MSBuild has no TypeScript compiler at '$(TscExe)'. It ships one for x64 and Arm64 on Windows, Linux and macOS, so build in a 64-bit shell on one of those. If this is one, delete the package from the NuGet cache and restore again."
+    />
+    <!-- As the package's own step does: NuGet doesn't always leave the compiler executable. -->
+    <Exec Command="chmod +x &quot;$(TscExe)&quot;" Condition="'$(OS)' != 'Windows_NT'" />
+    <Exec Command="&quot;$(TscExe)&quot; --project tsconfig.json" />
+  </Target>
+
+  <!--
+    The compiler has to run before the Razor SDK reads the static web assets. The three framework builds run in
+    parallel and would all write the same wwwroot file, so they all ask the net10.0 build to compile. MSBuild runs
+    its target once, however many ask for it.
   -->
   <Target
     Name="CompileBrowserScriptsBeforeStaticWebAssets"
     BeforeTargets="ResolveProjectStaticWebAssets"
-    Condition="'$(TargetFramework)' != '' AND '$(NoBuild)' != 'true'"
+    Condition="'$(NoBuild)' != 'true'"
   >
-    <CallTarget
-      Targets="RunTscCompile"
-      Condition="'$(TargetFramework)' == '$(_BrowserScriptsTargetFramework)'"
-    />
     <MSBuild
       Projects="$(MSBuildProjectFullPath)"
-      Targets="RunTscCompile"
-      Properties="TargetFramework=$(_BrowserScriptsTargetFramework)"
-      Condition="'$(TargetFramework)' != '$(_BrowserScriptsTargetFramework)'"
+      Targets="CompileBrowserScripts"
+      Properties="TargetFramework=net10.0"
     />
-    <ItemGroup>
-      <_CompiledBrowserScript Include="wwwroot\**\*.js" />
-      <Content Remove="@(_CompiledBrowserScript)" />
-      <Content
-        Include="@(_CompiledBrowserScript)"
-        ExcludeFromSingleFile="true"
-        CopyToPublishDirectory="PreserveNewest"
-      />
-    </ItemGroup>
+  </Target>
+
+  <!--
+    Without the script the library would still build and pack, with no browser console output. This runs in each
+    framework's build, and again before the package is written, because CI packs without building.
+  -->
+  <Target
+    Name="CheckBrowserScript"
+    AfterTargets="CompileBrowserScriptsBeforeStaticWebAssets"
+    BeforeTargets="GenerateNuspec"
+  >
+    <Error
+      Condition="!Exists('wwwroot\whydidyourender.js')"
+      Text="wwwroot/whydidyourender.js is missing, and the library can't write to the browser console without it. The build compiles it from Scripts/whydidyourender.ts into the outDir in tsconfig.json. Check both, then build without --no-build."
+    />
   </Target>
 
   <!-- Versions live in Directory.Packages.props, one set per target framework. -->

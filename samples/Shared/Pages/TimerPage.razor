@@ -10,8 +10,12 @@
 
 <div class="explain">
 	<p>
-		A timer re-renders this page every second from a background thread, through <code>InvokeAsync</code>. Each tick
-		is <em>necessary</em>, <code>_ticks</code> changed, asked for by <em>StateHasChanged (via InvokeAsync)</em>.
+		A timer re-renders this page every second, through <code>InvokeAsync</code>. Each tick is <em>necessary</em>,
+		<em>_ticks changed</em>, asked for by <em>StateHasChanged (via InvokeAsync)</em>.
+	</p>
+	<p>
+		On Interactive Server and in MAUI Hybrid the timer ticks on a background thread, so it needs
+		<code>InvokeAsync</code>. WebAssembly has a single thread, and the same code works there too.
 	</p>
 	<p>
 		In 3.x on Interactive Server, every tick logged a session error, because the library read
@@ -20,7 +24,10 @@
 </div>
 
 @code {
+	// The page doesn't show the timer, so the tracker leaves it out.
+	[IgnoreState]
 	private Timer? _timer;
+
 	private int _ticks;
 
 	protected override void OnAfterRender(bool firstRender)

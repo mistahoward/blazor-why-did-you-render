@@ -19,9 +19,15 @@ In a Blazor Web App or Blazor Server app, call it on the `WebApplicationBuilder`
 - adds WhyDidYouRender's activity source and meter to the tracing and metrics the app sets up with
   `services.AddOpenTelemetry()`, as the Aspire service defaults do.
 
+In WebAssembly, also put `<MetricsSupport>true</MetricsSupport>` in a `PropertyGroup` in the project file (the `.Client`
+project's, in a Blazor Web App). .NET leaves metrics out of WebAssembly apps by default, to make them smaller, so without
+it you get none, and nothing tells you why. On .NET 10 that's every build. On .NET 8 and 9 it's only a published, trimmed
+app, so it looks fine until you publish. Spans don't need it.
+
 Configure WhyDidYouRender itself with `AddWhyDidYouRender`, before or after:
 
 ```csharp
+using Blazor.WhyDidYouRender.Aspire;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Extensions;
 
@@ -42,12 +48,24 @@ The meter and the activity source are both called `Blazor.WhyDidYouRender`.
 
 ## Your own OpenTelemetry setup
 
-If the app builds its tracer or meter provider itself, add WhyDidYouRender to it:
+If the app builds its tracer or meter provider itself, it needs the OpenTelemetry SDK and an exporter, which this package
+doesn't bring. For OTLP:
+
+```bash
+dotnet add package OpenTelemetry
+dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
+```
+
+Turn on WhyDidYouRender's OpenTelemetry output, and add WhyDidYouRender to the provider:
 
 ```csharp
 using Blazor.WhyDidYouRender.Aspire;
+using Blazor.WhyDidYouRender.Configuration;
+using Blazor.WhyDidYouRender.Extensions;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
+
+builder.Services.AddWhyDidYouRender(config => config.Output |= TrackingOutput.OpenTelemetry);
 
 using var meterProvider = Sdk.CreateMeterProviderBuilder()
     .AddWhyDidYouRenderInstrumentation()
@@ -55,7 +73,8 @@ using var meterProvider = Sdk.CreateMeterProviderBuilder()
     .Build();
 ```
 
-`AddWhyDidYouRenderInstrumentation()` works on a `TracerProviderBuilder` the same way.
+Nothing is recorded unless `Output` includes `OpenTelemetry`. `AddWhyDidYouRenderInstrumentation()` works on a
+`TracerProviderBuilder` the same way, and spans also need `OpenTelemetrySpans` set to `Avoidable` or `All`.
 
 ## More
 

@@ -86,6 +86,23 @@ public class TelemetryRoundTripTests
 	}
 
 	[Fact]
+	public void A_provider_the_app_builds_itself_gets_nothing_until_Output_includes_OpenTelemetry()
+	{
+		var exported = new List<Metric>();
+		using var meterProvider = Sdk.CreateMeterProviderBuilder()
+			.AddWhyDidYouRenderInstrumentation()
+			.AddInMemoryExporter(exported)
+			.Build();
+		using var bunit = new BunitContext();
+		bunit.Services.AddWhyDidYouRender();
+
+		bunit.Render<Counter>();
+		meterProvider.ForceFlush();
+
+		Assert.Empty(exported);
+	}
+
+	[Fact]
 	public void A_tracer_the_app_builds_itself_collects_render_spans_through_the_instrumentation_hook()
 	{
 		var exported = new List<Activity>();

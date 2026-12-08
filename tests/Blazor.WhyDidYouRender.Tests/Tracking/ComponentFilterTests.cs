@@ -1,4 +1,3 @@
-using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
@@ -64,48 +63,5 @@ public class ComponentFilterTests
 		Assert.True(new ComponentFilter(null, ["", "  "]).Allows(typeof(CounterWidget)));
 	}
 
-	[Fact]
-	public void Options_build_both_filters_from_config()
-	{
-		var options = TrackingOptions.From(
-			new WhyDidYouRenderConfig { ExcludeComponents = ["CounterWidget"], ExcludeFromStateTracking = [typeof(GridWidget).FullName!] }
-		);
-
-		Assert.False(options.Components.Allows(typeof(CounterWidget)));
-		Assert.True(options.Components.Allows(typeof(GridWidget)));
-		Assert.False(options.StateTrackedComponents.Allows(typeof(GridWidget)));
-	}
-
-	[Fact]
-	public void Options_copy_every_setting_the_tracker_reads_from_config()
-	{
-		var options = TrackingOptions.From(
-			new WhyDidYouRenderConfig
-			{
-				Enabled = false,
-				TrackParameterChanges = false,
-				DetectUnnecessaryRerenders = false,
-				EnableStateTracking = false,
-				AutoTrackSimpleTypes = false,
-				TrackInheritedFields = false,
-				MaxTrackedFieldsPerComponent = 7,
-				TrackPerformance = false,
-				FrequentRerenderThreshold = 12.5,
-			}
-		);
-
-		Assert.False(options.Enabled);
-		Assert.False(options.TrackParameterChanges);
-		Assert.False(options.DetectAvoidableRenders);
-		Assert.False(options.EnableStateTracking);
-		Assert.False(options.AutoTrackFields);
-		Assert.False(options.TrackInheritedFields);
-		Assert.Equal(7, options.MaxTrackedFieldsPerComponent);
-		Assert.False(options.TrackRenderDuration);
-		Assert.Equal(12.5, options.FrequentRenderThreshold);
-	}
-
 	private sealed class CounterWidget;
-
-	private sealed class GridWidget;
 }

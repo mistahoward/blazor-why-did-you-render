@@ -1,0 +1,1 @@
+-   Tests click through every sample page and check that the verdicts and report text it quotes match what WhyDidYouRender really reports.

@@ -32,12 +32,12 @@ set E2E_APP_URL=http://127.0.0.1:5280
 dotnet test tests\Blazor.WhyDidYouRender.E2E -c Release
 ```
 
-The tests can't read that app's log from another process, so `AssertNoErrorsAsync` skips its server-log check and `HarnessSelfTests` is skipped. Look in the app's window for `warn: Blazor.WhyDidYouRender[...]` lines instead; CI does that with `grep`. Close the window to stop the app, and run `set E2E_APP_URL=` to go back to the in-process app.
+The tests can't read that app's log from another process, so `AssertNoErrorsAsync` skips its server-log check, and the `HarnessSelfTests` test for that check is skipped. Another test there fails if the app was published without trimming this library. Look in the app's window for `warn: Blazor.WhyDidYouRender[...]` lines instead; CI does that with `grep`. Close the window to stop the app, and run `set E2E_APP_URL=` to go back to the in-process app.
 
 ## How they work
 
 - **One app, one browser.** `E2EAppFixture` starts the app and Chromium once for the whole run. Every test gets a fresh browser context, so cookies, storage and circuits never carry over. Tests run one at a time so their server logs don't mix.
-- **Every scenario in every render mode.** The app serves `/e2e/{mode}/{scenario}`, where mode is `static`, `server`, `wasm` or `auto`. Scenario components live in the `.Client` project so the same component runs in all four. Add a scenario there, then a `case` in `ScenarioHost.razor`.
+- **Every scenario in every render mode.** The app serves `/e2e/{mode}/{scenario}`, where mode is `static`, `server`, `wasm` or `auto`. Scenario components live in the `.Client` project so the same component runs in all four. Add a scenario there, then a `case` in `ScenarioHost.razor`. `routed-page` is the exception: it's a page itself, with a class and a route per mode in `RoutedPages.cs`.
 - **Auto both ways.** Auto runs on WebAssembly only when `blazor.web.js` finds the runtime already cached (its `blazor-resource-hash` entry in localStorage), so in a fresh context it's always Server. The tests' `auto-cached` mode first loads a WebAssembly page in another tab of the same context, then opens the Auto page and expects WebAssembly; plain `auto` expects Server.
 - **No clicking too early.** `OpenScenarioAsync` waits until the scenario's `data-interactive` attribute is `true`, then checks `data-renderer` is the renderer the mode asked for.
 - **The console as people see it.** Playwright reports a console message's raw arguments, format string and styles included. `ConsoleEntry` reads the arguments as each message arrives and formats them the way the browser does (`%s` replaced, `%c` dropped), so the tests compare exactly what a developer sees. `WaitForGroupAsync` waits for a whole render group, up to its `groupEnd`.

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Blazor.WhyDidYouRender.Extensions;
 
@@ -20,16 +22,16 @@ public static partial class ServiceCollectionExtensions
 	/// <param name="services">The app's services.</param>
 	/// <returns>The same services, for chaining.</returns>
 	public static IServiceCollection AddWhyDidYouRender(this IServiceCollection services) =>
-		AddTracking(services, configuration: null, configure: null);
+		AddTracking(services, configuration: null, configureOptions: null);
 
 	/// <summary>Adds WhyDidYouRender with settings set in code.</summary>
 	/// <param name="services">The app's services.</param>
-	/// <param name="configure">Sets the settings.</param>
+	/// <param name="configureOptions">Sets the settings.</param>
 	/// <returns>The same services, for chaining.</returns>
-	public static IServiceCollection AddWhyDidYouRender(this IServiceCollection services, Action<WhyDidYouRenderConfig> configure)
+	public static IServiceCollection AddWhyDidYouRender(this IServiceCollection services, Action<WhyDidYouRenderConfig> configureOptions)
 	{
-		ArgumentNullException.ThrowIfNull(configure);
-		return AddTracking(services, configuration: null, configure);
+		ArgumentNullException.ThrowIfNull(configureOptions);
+		return AddTracking(services, configuration: null, configureOptions);
 	}
 
 	/// <summary>
@@ -39,48 +41,46 @@ public static partial class ServiceCollectionExtensions
 	/// <param name="services">The app's services.</param>
 	/// <param name="configuration">
 	/// The section holding the settings, such as <c>builder.Configuration.GetSection("WhyDidYouRender")</c>.
+	/// Null is the same as an empty section: it sets nothing.
 	/// </param>
 	/// <returns>The same services, for chaining.</returns>
-	public static IServiceCollection AddWhyDidYouRender(this IServiceCollection services, IConfiguration configuration)
-	{
-		ArgumentNullException.ThrowIfNull(configuration);
-		return AddTracking(services, configuration, configure: null);
-	}
+	public static IServiceCollection AddWhyDidYouRender(this IServiceCollection services, IConfiguration? configuration) =>
+		AddTracking(services, configuration, configureOptions: null);
 
 	/// <summary>
 	/// Adds WhyDidYouRender with settings read from configuration, then adjusted in code. What
-	/// <paramref name="configure"/> sets wins over the configuration.
+	/// <paramref name="configureOptions"/> sets wins over the configuration.
 	/// </summary>
 	/// <param name="services">The app's services.</param>
 	/// <param name="configuration">
 	/// The section holding the settings, such as <c>builder.Configuration.GetSection("WhyDidYouRender")</c>.
+	/// Null is the same as an empty section: it sets nothing.
 	/// </param>
-	/// <param name="configure">Adjusts the settings after they're read from configuration.</param>
+	/// <param name="configureOptions">Adjusts the settings after they're read from configuration.</param>
 	/// <returns>The same services, for chaining.</returns>
 	public static IServiceCollection AddWhyDidYouRender(
 		this IServiceCollection services,
-		IConfiguration configuration,
-		Action<WhyDidYouRenderConfig> configure
+		IConfiguration? configuration,
+		Action<WhyDidYouRenderConfig> configureOptions
 	)
 	{
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(configure);
-		return AddTracking(services, configuration, configure);
+		ArgumentNullException.ThrowIfNull(configureOptions);
+		return AddTracking(services, configuration, configureOptions);
 	}
 
 	private static IServiceCollection AddTracking(
 		IServiceCollection services,
 		IConfiguration? configuration,
-		Action<WhyDidYouRenderConfig>? configure
+		Action<WhyDidYouRenderConfig>? configureOptions
 	)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
 		var options = services.AddOptions<WhyDidYouRenderConfig>();
 		if (configuration is not null)
-			options.Bind(configuration);
-		if (configure is not null)
-			options.Configure(configure);
+			Bind(options, configuration);
+		if (configureOptions is not null)
+			options.Configure(configureOptions);
 
 		services.AddLogging();
 		// AddMetrics registers one more options validator every time it's called, so only call it once.
@@ -99,4 +99,12 @@ public static partial class ServiceCollectionExtensions
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupValidation>());
 		return services;
 	}
+
+	[UnconditionalSuppressMessage(
+		"Trimming",
+		"IL2026",
+		Justification = "Bind has the trimmer keep the settings class's own members, and they only hold simple values, enums and lists of "
+			+ "strings. PublishTests binds one of each in a trimmed app."
+	)]
+	private static void Bind(OptionsBuilder<WhyDidYouRenderConfig> options, IConfiguration configuration) => options.Bind(configuration);
 }

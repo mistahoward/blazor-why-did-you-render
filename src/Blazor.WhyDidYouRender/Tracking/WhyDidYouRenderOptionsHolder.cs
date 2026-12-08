@@ -4,75 +4,193 @@ using Blazor.WhyDidYouRender.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
 /// <summary>
 /// Holds the current <see cref="TrackingOptions"/> for the whole app: one subscription to configuration
-/// changes, however many circuits or sessions there are. A reload with invalid settings keeps the last good
-/// snapshot instead of breaking every render; invalid settings at startup switch tracking off. With tracking switched
-/// off in the settings, invalid ones are only a warning.
+/// changes, however many circuits or sessions there are. A reload with invalid or unreadable settings keeps the last good
+/// snapshot instead of breaking every render; invalid or unreadable settings at startup switch tracking off until a
+/// reload fixes them. With tracking switched off in the settings, invalid ones are only a warning. Under Native AOT,
+/// tracking stays off whatever the settings say: see <see cref="FieldVisibility"/>.
 /// </summary>
+/// <remarks>
+/// It reads the settings through the options factory and not <c>IOptionsMonitor</c>: once a monitor exists, a reload it
+/// can't read throws out of the app's own <c>IConfigurationRoot.Reload()</c>, and its subscribers never hear of it.
+/// </remarks>
 internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 {
 	private static readonly PropertyInfo[] _settings = typeof(WhyDidYouRenderConfig).GetProperties(
 		BindingFlags.Public | BindingFlags.Instance
 	);
 
-	private readonly object _reloadLock = new();
 	private readonly ILogger _logger;
 	private readonly IHostEnvironment? _serverEnvironment;
-	private readonly IDisposable? _subscription;
-	private TrackingOptions _current;
-	private object?[] _lastInputs;
+	private readonly bool _areFieldsHidden;
+	private readonly IOptionsFactory<WhyDidYouRenderConfig> _factory;
+	private readonly IDisposable[] _subscriptions;
+	private TrackingOptions _current = TrackingOptions.Disabled;
+	private object?[] _lastInputs = [];
 	private IReadOnlyList<string> _lastWarnings = [];
+	private string? _lastUnreadableProblem;
 	private int _hasLoggedBrowserConsoleHeldBack;
+	private int _hasLoggedFieldsHidden;
+
+	/// <summary>0 when nobody is reading, otherwise how many reads were asked for since the thread that's reading began. It starts at 1 for the first read.</summary>
+	private int _pendingReads = 1;
 
 	public WhyDidYouRenderOptionsHolder(
-		IOptionsMonitor<WhyDidYouRenderConfig> monitor,
+		IOptionsFactory<WhyDidYouRenderConfig> factory,
+		IEnumerable<IOptionsChangeTokenSource<WhyDidYouRenderConfig>> changeSources,
 		ILoggerFactory loggerFactory,
 		IServiceProvider services
 	)
-		: this(monitor, loggerFactory, FindServerEnvironment(services, WebHostEnvironmentType())) { }
+		: this(
+			factory,
+			changeSources,
+			loggerFactory,
+			FindServerEnvironment(services, WebHostEnvironmentType()),
+			FieldVisibility.AreFieldsHidden
+		) { }
 
-	/// <param name="monitor">The settings.</param>
+	/// <param name="factory">Reads the settings.</param>
+	/// <param name="changeSources">Say when to read them again.</param>
 	/// <param name="loggerFactory">Where the library's own messages go.</param>
 	/// <param name="serverEnvironment">The ASP.NET Core host's environment, or null when the app isn't served by ASP.NET Core.</param>
+	/// <param name="areFieldsHidden">Whether reflection can't see fields, so tracking has to stay off.</param>
 	internal WhyDidYouRenderOptionsHolder(
-		IOptionsMonitor<WhyDidYouRenderConfig> monitor,
+		IOptionsFactory<WhyDidYouRenderConfig> factory,
+		IEnumerable<IOptionsChangeTokenSource<WhyDidYouRenderConfig>> changeSources,
 		ILoggerFactory loggerFactory,
-		IHostEnvironment? serverEnvironment = null
+		IHostEnvironment? serverEnvironment = null,
+		bool areFieldsHidden = false
 	)
 	{
-		_logger = loggerFactory.CreateLogger(LogCategories.Library);
+		_logger = NonThrowingLogger.Create(loggerFactory);
 		_serverEnvironment = serverEnvironment;
-		_lastInputs = InputsOf(monitor.CurrentValue);
-		_current = Build(monitor.CurrentValue, isStartup: true) ?? TrackingOptions.Disabled;
-		_subscription = monitor.OnChange(Reload);
+		_areFieldsHidden = areFieldsHidden;
+		_factory = factory;
+		// Subscribed before the first read, so a reload during it isn't missed.
+		_subscriptions = [.. changeSources.Where(IsForOurSettings).Select(source => ChangeToken.OnChange(source.GetChangeToken, Reload))];
+		ReadUntilUpToDate(isStartup: true);
 	}
 
 	public TrackingOptions Current => Volatile.Read(ref _current);
 
-	public void Dispose() => _subscription?.Dispose();
+	public void Dispose()
+	{
+		foreach (var subscription in _subscriptions)
+			subscription.Dispose();
+	}
+
+	/// <summary>An app can have named settings of the same type. The library's are the unnamed ones, as for <c>IOptionsMonitor</c>.</summary>
+	private static bool IsForOurSettings(IOptionsChangeTokenSource<WhyDidYouRenderConfig> source) =>
+		(source.Name ?? Options.DefaultName) == Options.DefaultName;
+
+	/// <summary>
+	/// Tells one unreadable value from another, inner exceptions included, because on .NET 8 and 9 only those quote the
+	/// value. For comparing, never for logging: see <see cref="DescribeUnreadable"/>.
+	/// </summary>
+	private static string ProblemOf(Exception exception)
+	{
+		var problem = "";
+		for (var current = exception; current is not null; current = current.InnerException)
+			problem += $"{current.GetType()}: {MessageOf(current)}; ";
+		return problem;
+	}
+
+	/// <summary>An exception from the app's own code can have a message that's null or throws.</summary>
+	private static string MessageOf(Exception exception)
+	{
+		try
+		{
+			return exception.Message ?? "";
+		}
+		catch (Exception)
+		{
+			return "";
+		}
+	}
+
+	/// <summary>
+	/// Names the settings a configuration binder exception is about, and the exception's type. Its message and inner
+	/// exceptions stay out of the log: they quote the value, or hold whatever the app's own code put there, and either
+	/// could be a secret.
+	/// </summary>
+	private static string DescribeUnreadable(Exception exception)
+	{
+		// The binder quotes the path of the setting it couldn't convert: 'WhyDidYouRender:Output'.
+		var messageParts = MessageOf(exception).Split('\'', ':');
+		var settingNames = _settings.Select(setting => setting.Name).Intersect(messageParts, StringComparer.OrdinalIgnoreCase).ToList();
+		var what = settingNames.Count == 0 ? "the settings" : string.Join(", ", settingNames);
+		return $"{what} couldn't be read ({exception.GetType()}). The exception's message isn't logged, because it can contain a setting's value.";
+	}
+
+	/// <summary>
+	/// One thread reads at a time and nobody waits for it, because reading and logging run the app's own code, which may
+	/// wait for a lock the app holds around its reload. So a reload during a read returns at once, before its settings are
+	/// in use: the thread that's reading reads them next.
+	/// </summary>
+	private void Reload()
+	{
+		var isNobodyReading = Interlocked.Increment(ref _pendingReads) == 1;
+		if (isNobodyReading)
+			ReadUntilUpToDate(isStartup: false);
+	}
+
+	/// <summary>Stops being the reader only if no reload arrived since the last read started, in one step, so none is lost.</summary>
+	private void ReadUntilUpToDate(bool isStartup)
+	{
+		int answered;
+		do
+		{
+			answered = Volatile.Read(ref _pendingReads);
+			Read(isStartup);
+			isStartup = false;
+		} while (Interlocked.CompareExchange(ref _pendingReads, 0, answered) != answered);
+	}
+
+	/// <summary>
+	/// Nothing may escape: this runs inside the app's own configuration reload, and the next read depends on this one
+	/// ending. One reload can bring several reads, so the same unreadable value is logged once until the settings can be
+	/// read again.
+	/// </summary>
+	private void Read(bool isStartup)
+	{
+		try
+		{
+			Apply(_factory.Create(Options.DefaultName), isStartup);
+			_lastUnreadableProblem = null;
+		}
+		catch (Exception exception)
+		{
+			var problem = ProblemOf(exception);
+			if (problem == _lastUnreadableProblem)
+				return;
+			_lastUnreadableProblem = problem;
+			if (isStartup)
+				LogMessages.ConfigurationInvalidAtStartup(_logger, DescribeUnreadable(exception));
+			else
+				LogMessages.ConfigurationInvalidOnReload(_logger, DescribeUnreadable(exception));
+		}
+	}
 
 	/// <summary>
 	/// A bound section reloads when any key in the file changes, even one that isn't ours. Equal settings keep the same
 	/// snapshot, because a new one makes every component's next render a first render again.
 	/// </summary>
-	private void Reload(WhyDidYouRenderConfig config)
+	private void Apply(WhyDidYouRenderConfig config, bool isStartup)
 	{
-		lock (_reloadLock)
-		{
-			var inputs = InputsOf(config);
-			if (AreEqual(inputs, _lastInputs))
-				return;
-			var options = Build(config, isStartup: false);
-			// Null: the reload was rejected, so the current snapshot and its inputs stay the ones to compare with.
-			if (options is null)
-				return;
-			_lastInputs = inputs;
-			Volatile.Write(ref _current, options);
-		}
+		var inputs = InputsOf(config);
+		if (AreEqual(inputs, _lastInputs))
+			return;
+		var options = Build(config, isStartup);
+		// Null: the reload was rejected, so the current snapshot and its inputs stay the ones to compare with.
+		if (options is null)
+			return;
+		_lastInputs = inputs;
+		Volatile.Write(ref _current, options);
 	}
 
 	/// <summary>
@@ -134,6 +252,14 @@ internal sealed class WhyDidYouRenderOptionsHolder : IDisposable
 				]
 				: validation.Warnings
 		);
+
+		var isAskedForInVain = validation.IsValid && config.Enabled && _areFieldsHidden;
+		if (isAskedForInVain)
+		{
+			if (Interlocked.Exchange(ref _hasLoggedFieldsHidden, 1) == 0)
+				LogMessages.FieldsHidden(_logger);
+			return TrackingOptions.Disabled;
+		}
 
 		if (validation.IsValid)
 		{

@@ -1,0 +1,1 @@
+-   The sample pages say what the console really shows, on the server, in WebAssembly and in MAUI. The page about state changed after a render now has a render that's necessary only because of `OnAfterRender`, and the `InvokeAsync` button on the background thread page no longer logs avoidable renders.

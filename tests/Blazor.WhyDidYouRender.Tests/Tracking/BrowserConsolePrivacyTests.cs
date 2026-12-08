@@ -149,7 +149,8 @@ public class BrowserConsolePrivacyTests
 		var services = new ServiceCollection();
 		services.AddWhyDidYouRender();
 		services.AddSingleton(provider => new WhyDidYouRenderOptionsHolder(
-			provider.GetRequiredService<IOptionsMonitor<WhyDidYouRenderConfig>>(),
+			provider.GetRequiredService<IOptionsFactory<WhyDidYouRenderConfig>>(),
+			provider.GetServices<IOptionsChangeTokenSource<WhyDidYouRenderConfig>>(),
 			provider.GetRequiredService<ILoggerFactory>(),
 			new FakeEnvironment(Environments.Production)
 		));
@@ -184,7 +185,7 @@ public class BrowserConsolePrivacyTests
 		var logs = new FakeLogCollector();
 		var monitor = new TestOptionsMonitor(config);
 		var environment = environmentName is null ? null : new FakeEnvironment(environmentName);
-		var holder = new WhyDidYouRenderOptionsHolder(monitor, new LoggerFactory([new FakeLoggerProvider(logs)]), environment);
+		var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], new LoggerFactory([new FakeLoggerProvider(logs)]), environment);
 		return (holder, logs, monitor);
 	}
 

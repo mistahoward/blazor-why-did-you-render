@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A library with base classes for tracked pages. It's marked trimmable, so TrimMode partial trims it too. -->
+  <PropertyGroup>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
+  </ItemGroup>
+</Project>

@@ -7,6 +7,8 @@ on:
   # Weekly on main, so a new Blazor, SDK patch or Chromium that breaks something shows up without a pull request.
   schedule:
     - cron: "0 5 * * 1"
+  # By hand, for the WebAssembly apps that only the weekly run compiles with AOT (see wasm-aot).
+  workflow_dispatch:
   # publish.yml calls this workflow, so a release is built, tested and packed exactly like a PR.
   workflow_call:
     inputs:
@@ -21,10 +23,10 @@ on:
 
 # Called from publish.yml, github.workflow and github.ref are the caller's, so a dry run and a real retry from
 # one branch would share a group and one could cancel the other's CI. publish.yml always passes a ref and
-# queues its own runs, so a call gets a group of its own run. The weekly run gets its own group too, so it and a
-# push to main never replace each other's pending run.
+# queues its own runs, so a call gets a group of its own run. A run by hand does too. The weekly run gets its own group,
+# so it and a push to main never replace each other's pending run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.ref && github.run_id || github.event_name == 'schedule' && 'schedule' || github.ref }}
+  group: ci-${{ github.workflow }}-${{ (inputs.ref || github.event_name == 'workflow_dispatch') && github.run_id || github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -222,10 +224,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Packs the library, creates a new Blazor Web App with `dotnet new`, sets it up with README.md's own code and
-  # builds it, so the README's setup always compiles for someone starting from nuget.org.
+  # Packs both libraries, creates new Blazor Web Apps with `dotnet new` on each supported framework, sets them up with
+  # the docs' own code, builds them and runs them, so the setup always works for someone starting from nuget.org.
   readme:
-    name: README setup builds
+    name: README setup works
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -236,12 +238,120 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # As in build-test: the 8.0 and 9.0 SDKs bring the runtimes the apps run on.
       - uses: actions/setup-dotnet@v6
         with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
           global-json-file: global.json
 
       - name: Test
         run: dotnet test tests/Blazor.WhyDidYouRender.PackageTests -c Release
+
+  # Publishes small apps against the packed library. One is trimmed and compiled with Native AOT, to check the verdicts
+  # it gives. The other is a trimmed WebAssembly app with tracked pages, opened in Chromium.
+  publish-modes:
+    name: Trimmed and Native AOT apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      PUBLISH_TEST_FRAMEWORKS: ${{ github.event_name == 'schedule' && 'net8.0 net9.0 net10.0' || 'net10.0' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          global-json-file: global.json
+
+      # Native AOT needs clang, which the runner has. On .NET 8 it also needs this, which the runner may not have.
+      - name: Install zlib for .NET 8
+        if: contains(env.PUBLISH_TEST_FRAMEWORKS, 'net8.0')
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.PublishTests -c Release
+
+      - name: Install Chromium
+        run: pwsh tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.PublishTests -c Release --no-build
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: publish-logs
+          path: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Publishes a WebAssembly app with tracked pages and the verdict scenarios, as usual and with RunAOTCompilation, and checks
+  # in Chromium that both give the same verdicts. A job of its own, because AOT needs a workload and takes minutes. Pull
+  # requests, pushes and releases only try the first app. The weekly run and one by hand try them all, each in its own job.
+  # publish.yml can be run by hand too, but it passes a ref.
+  wasm-aot:
+    name: WebAssembly app compiled with AOT (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.ref)) && '[
+          {"app": "net10.0", "workload": "wasm-tools"},
+          {"app": "net10.0-full", "workload": "wasm-tools"},
+          {"app": "net10.0-web-app", "workload": "wasm-tools"},
+          {"app": "net9.0", "workload": "wasm-tools-net9"},
+          {"app": "net8.0", "workload": "wasm-tools-net8"}
+          ]' || '[{"app": "net10.0", "workload": "wasm-tools"}]') }}
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      PUBLISH_TEST_WASM_AOT: "true"
+      PUBLISH_TEST_WASM_APPS: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install the WebAssembly tools
+        run: dotnet workload install ${{ matrix.workload }}
+
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.PublishTests -c Release
+
+      - name: Install Chromium
+        run: pwsh tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.PublishTests -c Release --no-build --filter FullyQualifiedName~WebAssemblyAotTests
+
+      # Passing or not. Without the AOT file this fails, so the job can't pass if the AOT case didn't run.
+      - name: Show what the tests found
+        if: ${{ !cancelled() }}
+        working-directory: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs
+        run: cat WebAssembly-${{ matrix.app }}-interpreted.found.log WebAssembly-${{ matrix.app }}-AOT.found.log
+
+      # The publish logs, what the browser's console showed, and a trace of each page that failed.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: wasm-aot-logs-${{ matrix.app }}
+          path: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Each pull request adds its changelog lines as a changelog.d/ fragment instead of editing CHANGELOG.md, so
   # pull requests running side by side never conflict there. See changelog.d/README.md.
@@ -273,7 +383,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme, changelog]
+    needs: [build-test, e2e, e2e-published, readme, publish-modes, wasm-aot, changelog]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

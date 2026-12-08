@@ -18,6 +18,12 @@ Drop both lines in an `_Imports.razor` and every component in that folder (and b
 a `ComponentBase`, so nothing else about the component changes. Your overrides don't have to call their `base`
 methods for tracking to work, either.
 
+With the lines in `_Imports.razor`, a component whose code-behind names another base class, like
+`partial class Orders : ComponentBase`, stops compiling (error CS0263). Take the base class off the code-behind, or
+change it to `TrackedComponentBase`. If the component needs its own base class, put an `@inherits` for that one in its
+`.razor` file, which wins over `_Imports.razor`, and see
+[Components that already have a base class](#components-that-already-have-a-base-class).
+
 ## Blazor Web App
 
 Register it in the server's `Program.cs`:
@@ -52,6 +58,7 @@ gets its own session, so each user's browser console only shows that user's rend
 
 ```csharp
 using Blazor.WhyDidYouRender.Extensions;
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -75,6 +82,8 @@ builder.Services.AddWhyDidYouRender();
 Both outputs are on by default, and in MAUI they end up in two different places. `ILogger` output goes to the
 debugger's Output window, thanks to `AddDebug`. The browser console output lives in the WebView's own developer tools,
 which `AddBlazorWebViewDeveloperTools` turns on - just press F12 in the app's window.
+
+CI runs the MAUI sample on Windows only, not on Android, iOS or Mac.
 
 ## Settings
 
@@ -110,6 +119,8 @@ you set `AllowBrowserConsoleOutsideDevelopment`, and still writes them through `
 [Privacy](configuration.md#privacy) says more. To leave it out entirely, only register it where you want it:
 
 ```csharp
+using Blazor.WhyDidYouRender.Extensions;
+
 if (builder.Environment.IsDevelopment())
     builder.Services.AddWhyDidYouRender();
 ```
@@ -117,12 +128,45 @@ if (builder.Environment.IsDevelopment())
 In WebAssembly that's `builder.HostEnvironment.IsDevelopment()`. `TrackedComponentBase` is fine with nothing
 registered - it just doesn't track. Or you can keep it registered and switch it off with `"Enabled": false`.
 
+Publishing your app trimmed is fine, and so is WebAssembly with `RunAOTCompilation`. With Native AOT, tracking stays off.
+[Trimmed apps and Native AOT](how-it-works.md#trimmed-apps-and-native-aot) has the details.
+
+Want to show the session id that a page's renders are logged under? Don't inject `IRenderTrackingSession`: that throws
+where nothing is registered. Ask for it with `GetService`, which returns null there:
+
+```razor
+@using Blazor.WhyDidYouRender
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+
+@if (Services.GetService<IRenderTrackingSession>() is { } session)
+{
+    <p>WhyDidYouRender session @session.Id</p>
+}
+```
+
+If that component is tracked, swap the `@inject` line for a property marked `[IgnoreState]`, since `@inject` can't take
+an attribute:
+
+```razor
+@using Blazor.WhyDidYouRender.Attributes
+
+@code {
+    [Inject, IgnoreState]
+    private IServiceProvider Services { get; set; } = default!;
+}
+```
+
+Without it, a render that changed nothing is always "can't tell", since the component could show any service it gets
+from there. If yours shows another one, leave `[IgnoreState]` off.
+
 ## Components that already have a base class
 
 Some components have to inherit from a component library's base class (MudBlazor's or Telerik's, say), and those
 can't also inherit `TrackedComponentBase`. No worries - they can host a `ComponentRenderTracker` themselves:
 
 ```csharp
+using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
 
@@ -130,7 +174,7 @@ public class OrderGrid : SomeLibraryComponentBase
 {
     private readonly ComponentRenderTracker _tracker;
 
-    [Inject]
+    [Inject, IgnoreState]
     private IServiceProvider Services { get; set; } = default!;
 
     public OrderGrid() => _tracker = ComponentRenderTracker.Attach(this);
@@ -143,9 +187,23 @@ public class OrderGrid : SomeLibraryComponentBase
 }
 ```
 
-Call `_tracker.OnStateHasChanged()` right before your own `StateHasChanged()` calls to get them counted, and
-`_tracker.OnStateHasChangedIntentionally()` for a render you mean to make. A hosted tracker can't see event handlers,
-so a render that only an event asked for gets "can't tell" when nothing the tracker compares changed.
+`[IgnoreState]` is there because the component only passes `Services` on to the tracker. Without it, a render that
+changed nothing is always "can't tell". If yours shows something it gets from there
+(`Services.GetRequiredService<Cart>().Count`), leave `[IgnoreState]` off.
+
+Call `_tracker.BeforeStateHasChanged()` right before your own `StateHasChanged()` calls to get them counted, or
+`_tracker.BeforeStateHasChangedIntentionally()` for a render you mean to make. Called after, they can miss that render
+and land on the next one. If the component or its base class overrides `ShouldRender`, also call
+`_tracker.AfterStateHasChanged()` right after `StateHasChanged()`, so a call it says no to isn't counted on a later
+render. A hosted tracker can't see event handlers, so a render that only an event asked for gets
+"can't tell" when nothing the tracker compares changed.
+
+Expect more "can't tell" here in general. The tracker looks at the library's own fields too, private ones included, and
+you can't put `[IgnoreState]` on those. If one holds something that can change in place, like a list, or the library's
+class has [a service that counts](how-it-works.md#what-makes-it-say-cant-tell), a render that changed nothing is always
+"can't tell". No state-tracking setting gets around that. `TrackInheritedFields = false` stops comparing those fields,
+but then every one that could change counts as unseen. You still see what asked for each render, what changed and how
+long it took. To get "avoidable" verdicts, move what you show into a child component that inherits `TrackedComponentBase`.
 
 ## OpenTelemetry and the Aspire dashboard
 
@@ -158,7 +216,9 @@ using Blazor.WhyDidYouRender.Aspire;
 builder.AddWhyDidYouRenderTelemetry();
 ```
 
-Its [README](../src/Blazor.WhyDidYouRender.Aspire/README.md) has the details.
+In WebAssembly or MAUI Hybrid, call `builder.Services.AddWhyDidYouRenderTelemetry()` instead. In WebAssembly, also put
+`<MetricsSupport>true</MetricsSupport>` in a `PropertyGroup` in the project file, or .NET can leave the metrics out. The
+package's [README](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up) says when.
 
 ## Next
 

@@ -42,6 +42,8 @@
       line will get. Apps on OpenTelemetry 1.15.3 get 10.0 from OpenTelemetry either way.
     -->
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="9.0.23" />
+    <!-- PublishTests only: the WebAssembly app it publishes on each framework. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="8.0.34" />
   </ItemGroup>
 
   <ItemGroup Condition="$(TargetFramework.StartsWith('net9.0'))">
@@ -71,6 +73,8 @@
       Version="9.0.2"
     />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="9.10.0" />
+    <!-- PublishTests only: the WebAssembly app it publishes on each framework. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="9.0.23" />
   </ItemGroup>
 
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0'))">
@@ -98,7 +102,7 @@
       Include="Microsoft.Extensions.Options.ConfigurationExtensions"
       Version="10.0.1"
     />
-    <!-- E2E test app and harness (net10.0 only) -->
+    <!-- E2E test app and harness (net10.0 only), and the WebAssembly apps that PublishTests publishes -->
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
     <PackageVersion
       Include="Microsoft.AspNetCore.Components.WebAssembly.Server"

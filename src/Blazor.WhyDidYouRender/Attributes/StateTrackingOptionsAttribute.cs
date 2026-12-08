@@ -1,8 +1,9 @@
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Changes the state-tracking settings for one component. When the attribute is there, all of its
-/// <c>true</c>/<c>false</c> values apply, including the ones you didn't set, which are <c>true</c>.
+/// Changes the state-tracking settings for one component. When the attribute is there, its <see cref="AutoTrackFields"/>
+/// and <see cref="TrackInheritedFields"/> win over the app's settings, even if you didn't set them: they're <c>true</c>
+/// then. <see cref="EnableStateTracking"/> can only turn comparing fields off.
 /// </summary>
 /// <remarks>
 /// <code>
@@ -13,14 +14,17 @@ namespace Blazor.WhyDidYouRender.Attributes;
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed partial class StateTrackingOptionsAttribute : Attribute
 {
-	/// <summary>Whether this component's fields are compared. Its parameters are either way. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// <c>false</c> stops comparing this component's fields. Its parameters still are. <c>true</c>, the default, leaves it
+	/// to the app's settings: it can't turn this back on when they have it off, or leave the component out.
+	/// </summary>
 	public bool EnableStateTracking { get; set; } = true;
 
 	/// <summary>
-	/// Whether fields without <c>[TrackState]</c> are compared: simple types by value, everything else by reference.
-	/// When <c>false</c>, only <c>[TrackState]</c> members are. Default: <c>true</c>.
+	/// Whether fields without <c>[TrackState]</c> are compared: simple values and structs, tuples included, by value, and
+	/// other objects by reference. When <c>false</c>, only <c>[TrackState]</c> members are. Default: <c>true</c>.
 	/// </summary>
-	public bool AutoTrackSimpleTypes { get; set; } = true;
+	public bool AutoTrackFields { get; set; } = true;
 
 	/// <summary>
 	/// The most fields compared for this component, <c>[TrackState]</c> members first. Default: <c>-1</c>, which uses
@@ -28,7 +32,11 @@ public sealed partial class StateTrackingOptionsAttribute : Attribute
 	/// </summary>
 	public int MaxFields { get; set; } = -1;
 
-	/// <summary>Whether fields declared in base classes are compared. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// Whether fields declared in base classes are compared. When <c>false</c>, only the ones marked <c>[TrackState]</c>
+	/// are. The others can still change, so a component that has any gets "can't tell" instead of avoidable. Default:
+	/// <c>true</c>.
+	/// </summary>
 	public bool TrackInheritedFields { get; set; } = true;
 
 	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>

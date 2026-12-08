@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Blazor.WhyDidYouRender.Tracking;
 using Microsoft.AspNetCore.Components;
 
@@ -18,7 +19,13 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 {
 	private readonly ComponentRenderTracker _tracker;
 
+	// Blazor sets the [Inject] property by reflection, and the router finds pages that way too, so the trimmer sees no use
+	// of its setter. Every tracked component runs this constructor, so the properties stay wherever one can be created.
 	/// <summary>Attaches this component's tracker.</summary>
+	[DynamicDependency(
+		DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties,
+		typeof(TrackedComponentBase)
+	)]
 	protected TrackedComponentBase() => _tracker = ComponentRenderTracker.Attach(this);
 
 	[Inject]
@@ -53,8 +60,9 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// </summary>
 	protected new void StateHasChanged()
 	{
-		_tracker.OnStateHasChanged();
+		_tracker.BeforeStateHasChanged();
 		base.StateHasChanged();
+		_tracker.AfterStateHasChanged();
 	}
 
 	/// <summary>
@@ -107,10 +115,9 @@ public abstract class TrackedComponentBase : ComponentBase, IComponent, IHandleE
 	/// </remarks>
 	protected void StateHasChangedIntentionally()
 	{
-		var isMarkedOnRendererThread = _tracker.MarkStateHasChangedIntentionally();
+		_tracker.BeforeStateHasChangedIntentionally();
 		base.StateHasChanged();
-		if (isMarkedOnRendererThread)
-			_tracker.AfterStateHasChangedIntentionally();
+		_tracker.AfterStateHasChanged();
 	}
 
 	private async Task RenderWhenHandlerCompletesAsync(Task task, EventCallbackWorkItem callback, object? arg)

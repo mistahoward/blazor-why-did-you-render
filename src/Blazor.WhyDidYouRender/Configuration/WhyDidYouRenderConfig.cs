@@ -3,6 +3,8 @@ namespace Blazor.WhyDidYouRender.Configuration;
 /// <summary>
 /// Configuration options for the WhyDidYouRender tracking system.
 /// </summary>
+// The configuration binder sets the properties in the order they're declared. A renamed setting's old name has to stay
+// above its new one, in this file, so that the new one is set last and wins when configuration has both.
 public partial class WhyDidYouRenderConfig
 {
 	/// <summary>
@@ -37,8 +39,10 @@ public partial class WhyDidYouRenderConfig
 
 	/// <summary>
 	/// Compares the parameters a component receives with the ones it had, and watches them between renders for values
-	/// the component sets itself. With it off, renders the parent asks for are "can't tell", and so are events in a
-	/// component with any parameter besides handlers and <c>RenderFragment</c>s. Default: <c>true</c>.
+	/// the component sets itself. With it off, a render is "can't tell" whenever the parent asked for it, or the component
+	/// has a parameter that counts as unseen, unless a field changed or the render was marked intentional. A handler,
+	/// <c>RenderFragment</c> or expression only counts when it was replaced since the last render. Parameters marked
+	/// <c>[IgnoreState]</c> don't count. Default: <c>true</c>.
 	/// </summary>
 	public bool TrackParameterChanges { get; set; } = true;
 
@@ -63,16 +67,33 @@ public partial class WhyDidYouRenderConfig
 	/// <summary>Full type names never tracked, with <c>*</c> wildcards. Exclusions win. Default: none.</summary>
 	public List<string>? ExcludeNamespaces { get; set; }
 
-	/// <summary>
-	/// How many changes, parameters and fields together, each render lists. The rest are counted. Default: <c>10</c>.
-	/// </summary>
-	public int MaxParameterChangesToLog { get; set; } = 10;
+	/// <summary>Still works in 4.0: the 3.x name of <see cref="MaxChangesListed"/>, which wins when configuration has both.</summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public int MaxParameterChangesToLog
+	{
+		get => MaxChangesListed;
+		set => MaxChangesListed = SetByOldName(value, MaxChangesListed, nameof(MaxChangesListed));
+	}
 
 	/// <summary>
-	/// Calls renders avoidable. With it off, a render that would have been avoidable is "can't tell". Default:
+	/// How many changes, parameters and fields together, each render lists. The rest are counted, and <c>0</c> lists
+	/// none and only counts them. Default: <c>10</c>.
+	/// </summary>
+	public int MaxChangesListed { get; set; } = 10;
+
+	/// <summary>Still works in 4.0: the 3.x name of <see cref="DetectAvoidableRenders"/>, which wins when configuration has both.</summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public bool DetectUnnecessaryRerenders
+	{
+		get => DetectAvoidableRenders;
+		set => DetectAvoidableRenders = SetByOldName(value, DetectAvoidableRenders, nameof(DetectAvoidableRenders));
+	}
+
+	/// <summary>
+	/// Calls renders avoidable. With it off, every render that isn't a first render or necessary is "can't tell". Default:
 	/// <c>true</c>.
 	/// </summary>
-	public bool DetectUnnecessaryRerenders { get; set; } = true;
+	public bool DetectAvoidableRenders { get; set; } = true;
 
 	/// <summary>
 	/// Renders per second, per component, above which a render is flagged as frequent and logged as a warning.
@@ -86,12 +107,20 @@ public partial class WhyDidYouRenderConfig
 	/// </summary>
 	public bool EnableStateTracking { get; set; } = true;
 
+	/// <summary>Still works in 4.0: the 3.x name of <see cref="AutoTrackFields"/>, which wins when configuration has both.</summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public bool AutoTrackSimpleTypes
+	{
+		get => AutoTrackFields;
+		set => AutoTrackFields = SetByOldName(value, AutoTrackFields, nameof(AutoTrackFields));
+	}
+
 	/// <summary>
-	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple types by
-	/// value, everything else by reference. Despite the name, it isn't only simple types. With it off, only
-	/// <c>[TrackState]</c> members are compared. Default: <c>true</c>.
+	/// Compares every field and auto-property that isn't <c>readonly</c>, without <c>[TrackState]</c>: simple values
+	/// and structs, tuples included, by value, and other objects by reference. With it off, only <c>[TrackState]</c> members
+	/// are compared. Default: <c>true</c>.
 	/// </summary>
-	public bool AutoTrackSimpleTypes { get; set; } = true;
+	public bool AutoTrackFields { get; set; } = true;
 
 	/// <summary>
 	/// The most fields compared per component, <c>[TrackState]</c> members first. Fields past the limit aren't compared,
@@ -99,7 +128,11 @@ public partial class WhyDidYouRenderConfig
 	/// </summary>
 	public int MaxTrackedFieldsPerComponent { get; set; } = 50;
 
-	/// <summary>Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c>. Default: <c>true</c>.</summary>
+	/// <summary>
+	/// Compares fields declared in the component's base classes too, up to <c>TrackedComponentBase</c> or
+	/// <c>ComponentBase</c>. With it off, only the ones marked <c>[TrackState]</c> are compared. The others can still
+	/// change, so a component that has any gets "can't tell" instead of avoidable. Default: <c>true</c>.
+	/// </summary>
 	public bool TrackInheritedFields { get; set; } = true;
 
 	/// <summary>
@@ -113,6 +146,27 @@ public partial class WhyDidYouRenderConfig
 	/// components' fields aren't. Default: none.
 	/// </summary>
 	public List<string>? IncludeInStateTracking { get; set; }
+
+	/// <summary>
+	/// Still works in 4.0, through <see cref="OpenTelemetrySpans"/>: <c>true</c> turns on <see cref="TelemetrySpans.All"/>
+	/// unless some spans are on already, and <c>false</c> turns spans off. It reads as whether any are on. In code the last
+	/// assignment wins. When configuration has both, <see cref="OpenTelemetrySpans"/> wins. Defaults to <c>false</c>, because
+	/// spans are opt-in in 4.0.
+	/// </summary>
+	[Obsolete(ObsoleteMessages.SettingMoved, DiagnosticId = ObsoleteMessages.DiagnosticId, UrlFormat = ObsoleteMessages.UrlFormat)]
+	public bool EnableOtelTraces
+	{
+		get => OpenTelemetrySpans != TelemetrySpans.None;
+		set
+		{
+			// The binder writes this back when it has no key, and that mustn't turn Avoidable into All.
+			var changesNothing = value == EnableOtelTraces;
+			if (changesNothing)
+				return;
+			var spans = value ? TelemetrySpans.All : TelemetrySpans.None;
+			OpenTelemetrySpans = SetByOldName(spans, OpenTelemetrySpans, nameof(OpenTelemetrySpans));
+		}
+	}
 
 	/// <summary>
 	/// Which renders get an OpenTelemetry span when OpenTelemetry output is on. Each span is its own trace,

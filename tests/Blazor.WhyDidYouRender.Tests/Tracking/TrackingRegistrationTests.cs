@@ -10,9 +10,12 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -35,14 +38,28 @@ public class TrackingRegistrationTests
 	}
 
 	[Fact]
-	public void The_tracker_treats_a_root_provider_that_refuses_scoped_services_as_unregistered()
+	public async Task A_component_rendered_from_a_root_provider_that_refuses_scoped_services_renders_untracked()
 	{
 		// HtmlRenderer on app.Services renders from the root provider, which can't hand out a scoped session.
-		using var provider = BuildProvider(validateScopes: true);
+		await using var provider = BuildProvider(
+			validateScopes: true,
+			s => s.AddFakeLogging().AddWhyDidYouRender(c => c.Output = TrackingOutput.Console)
+		);
 		Assert.Throws<InvalidOperationException>(() => provider.GetService<IRenderTrackingContext>());
 
-		var tracker = ComponentRenderTracker.Attach(new EmptyComponent());
-		tracker.OnSetParameters(ParameterView.Empty, provider);
+		Assert.Equal("<button>0</button>", await RenderFrom(provider));
+		Assert.Empty(provider.GetFakeLogCollector().GetSnapshot());
+
+		// From a scope, the same component is tracked.
+		await using var scope = provider.CreateAsyncScope();
+		await RenderFrom(scope.ServiceProvider);
+		Assert.Single(provider.GetFakeLogCollector().GetSnapshot(), r => r.Category == LogCategories.Renders);
+
+		static async Task<string> RenderFrom(IServiceProvider services)
+		{
+			await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
+			return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<Counter>()).ToHtmlString());
+		}
 	}
 
 	[Fact]
@@ -116,6 +133,44 @@ public class TrackingRegistrationTests
 	}
 
 	[Fact]
+	public void A_setting_that_cannot_be_read_turns_tracking_off_and_names_it_without_its_value()
+	{
+		// WebAssembly and MAUI run no startup check, so the first tracked render is what reads the settings.
+		var configuration = JsonConfiguration("""{ "WhyDidYouRender": { "Output": "hunter2" } }""");
+
+		var error = RenderWithUnreadableSettings(s => s.AddWhyDidYouRender(configuration.GetSection("WhyDidYouRender")));
+
+		Assert.Contains("tracking is off: Output couldn't be read (System.InvalidOperationException)", error);
+	}
+
+	[Fact]
+	public void An_exception_from_the_code_that_sets_the_settings_is_logged_instead_of_thrown_into_the_render()
+	{
+		var error = RenderWithUnreadableSettings(s => s.AddWhyDidYouRender(_ => throw new FormatException("hunter2 isn't a number")));
+
+		Assert.Contains("tracking is off: the settings couldn't be read (System.FormatException)", error);
+	}
+
+	/// <returns>The one error logged, which never holds the settings' value, <c>hunter2</c>.</returns>
+	private static string RenderWithUnreadableSettings(Action<IServiceCollection> register)
+	{
+		using var bunit = new BunitContext();
+		bunit.Services.AddFakeLogging();
+		register(bunit.Services);
+
+		Assert.Equal("0", bunit.Render<Counter>().Find("button").TextContent);
+		bunit.Render<Counter>();
+
+		var logs = bunit.Services.GetFakeLogCollector().GetSnapshot();
+		Assert.DoesNotContain(logs, r => r.Category == LogCategories.Renders);
+		var error = Assert.Single(logs, r => r.Level >= LogLevel.Warning);
+		Assert.Equal((LogLevel.Error, 1200), (error.Level, error.Id.Id));
+		Assert.DoesNotContain("hunter2", error.Message);
+		Assert.Null(error.Exception);
+		return error.Message;
+	}
+
+	[Fact]
 	public void Invalid_settings_while_tracking_is_off_log_no_error_when_a_component_renders()
 	{
 		using var bunit = new BunitContext();
@@ -165,8 +220,6 @@ public class TrackingRegistrationTests
 		new ConfigurationBuilder().AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json))).Build();
 
 	private sealed class GridWidget;
-
-	private sealed class EmptyComponent : ComponentBase;
 
 	private sealed class Counter : TrackedComponentBase
 	{
@@ -228,20 +281,21 @@ public class OptionsHolderTests
 	}
 
 	[Theory]
-	[InlineData(-1, 10, 5.0)]
-	[InlineData(50, -1, 5.0)]
-	[InlineData(50, 10, -0.5)]
-	[InlineData(50, 10, double.PositiveInfinity)]
-	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold)
+	[InlineData(-1, 10, 5.0, "MaxTrackedFieldsPerComponent can't be negative (it's -1).")]
+	[InlineData(50, -1, 5.0, "MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).")]
+	[InlineData(50, 10, -0.5, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
+	[InlineData(50, 10, double.PositiveInfinity, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
+	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold, string expected)
 	{
 		var config = new WhyDidYouRenderConfig
 		{
 			MaxTrackedFieldsPerComponent = maxFields,
-			MaxParameterChangesToLog = maxChanges,
+			MaxChangesListed = maxChanges,
 			FrequentRerenderThreshold = threshold,
 		};
 
-		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		// The threshold is printed the way the current culture writes numbers.
+		Assert.Equal([string.Format(expected, threshold)], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -249,7 +303,7 @@ public class OptionsHolderTests
 	{
 		var config = new WhyDidYouRenderConfig { OpenTelemetrySpans = (TelemetrySpans)42 };
 
-		Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		Assert.Equal(["OpenTelemetrySpans has no setting 42."], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -257,19 +311,17 @@ public class OptionsHolderTests
 	{
 		var config = new WhyDidYouRenderConfig { Verbosity = (TrackingVerbosity)7 };
 
-		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
-		Assert.Contains("Verbosity", error);
+		Assert.Equal(["Verbosity has no setting 7."], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Theory]
-	[InlineData(16)]
-	[InlineData(1 | 32)]
-	public void An_output_with_a_flag_that_does_not_exist_is_an_error(int output)
+	[InlineData(16, "Output has no setting 16 (it's 16).")]
+	[InlineData(1 | 32, "Output has no setting 32 (it's 33).")]
+	public void An_output_with_a_flag_that_does_not_exist_is_an_error(int output, string expected)
 	{
 		var config = new WhyDidYouRenderConfig { Output = (TrackingOutput)output };
 
-		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
-		Assert.Contains("Output", error);
+		Assert.Equal([expected], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -303,7 +355,7 @@ public class OptionsHolderTests
 		var config = new WhyDidYouRenderConfig
 		{
 			MaxTrackedFieldsPerComponent = 0,
-			MaxParameterChangesToLog = 0,
+			MaxChangesListed = 0,
 			FrequentRerenderThreshold = 0,
 		};
 
@@ -315,8 +367,10 @@ public class OptionsHolderTests
 	{
 		var config = new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, EnableOtelMetrics = false };
 
-		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
-		Assert.Contains("nothing is written anywhere", warning);
+		Assert.Equal(
+			["Tracking is on but nothing is written anywhere: Output is OpenTelemetry."],
+			WhyDidYouRenderConfigValidator.Validate(config).Warnings
+		);
 	}
 
 	[Fact]
@@ -347,9 +401,10 @@ public class OptionsHolderTests
 			EnableOtelMetrics = false,
 		};
 
-		var warning = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Warnings);
-		Assert.Contains("EnableOtelMetrics", warning);
-		Assert.Contains("OpenTelemetrySpans", warning);
+		Assert.Equal(
+			["OpenTelemetry output is on, but with EnableOtelMetrics off and OpenTelemetrySpans None it records nothing."],
+			WhyDidYouRenderConfigValidator.Validate(config).Warnings
+		);
 	}
 
 	[Fact]
@@ -391,7 +446,22 @@ public class OptionsHolderTests
 
 		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
 
-		Assert.Contains(exception.Failures, f => f.Contains("FrequentRerenderThreshold"));
+		Assert.Equal(["FrequentRerenderThreshold must be zero or more renders per second (it's -1)."], exception.Failures);
+	}
+
+	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	public async Task Startup_validation_stops_a_hosted_app_with_a_setting_that_cannot_be_read(string enabled)
+	{
+		var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Enabled", enabled), new("Output", "Browser")]).Build();
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRender(configuration);
+		using var provider = services.BuildServiceProvider();
+
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartupValidationOf(provider).StartAsync(default));
+
+		Assert.Contains("'Output'", exception.Message);
 	}
 
 	[Fact]
@@ -418,6 +488,30 @@ public class OptionsHolderTests
 		var warning = Assert.Single(provider.GetFakeLogCollector().GetSnapshot());
 		Assert.Equal((LogLevel.Warning, 1202), (warning.Level, warning.Id.Id));
 		Assert.Contains("MaxTrackedFieldsPerComponent can't be negative", warning.Message);
+	}
+
+	[Fact]
+	public void Settings_that_cannot_be_read_write_nowhere_until_a_reload_fixes_them()
+	{
+		var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Output", "Browser")]).Build();
+		var services = new ServiceCollection();
+		services.AddWhyDidYouRender(configuration);
+		using var provider = services.BuildServiceProvider();
+		using var holder = new WhyDidYouRenderOptionsHolder(
+			provider.GetRequiredService<IOptionsFactory<WhyDidYouRenderConfig>>(),
+			provider.GetServices<IOptionsChangeTokenSource<WhyDidYouRenderConfig>>(),
+			new LoggerFactory(),
+			new HostingEnvironment { EnvironmentName = Environments.Production }
+		);
+		Assert.Same(TrackingOptions.Disabled, holder.Current);
+		Assert.False(holder.Current.WritesToBrowserConsole);
+
+		configuration["Output"] = "Both";
+		configuration.Reload();
+
+		// The server's browser console guard still holds for settings that only became readable later.
+		Assert.Equal((true, true), (holder.Current.Enabled, holder.Current.WritesToLogger));
+		Assert.False(holder.Current.WritesToBrowserConsole);
 	}
 
 	[Fact]
@@ -562,35 +656,28 @@ public class OptionsHolderTests
 	{
 		var logs = new FakeLogCollector();
 		var monitor = new TestOptionsMonitor(config);
-		var holder = new WhyDidYouRenderOptionsHolder(monitor, new LoggerFactory([new FakeLoggerProvider(logs)]));
+		var holder = new WhyDidYouRenderOptionsHolder(monitor, [monitor], new LoggerFactory([new FakeLoggerProvider(logs)]));
 		return (holder, logs, monitor);
 	}
 }
 
-/// <summary>An options monitor tests can push new values through, as a configuration reload would.</summary>
-internal sealed class TestOptionsMonitor(WhyDidYouRenderConfig initial) : IOptionsMonitor<WhyDidYouRenderConfig>
+/// <summary>Stands in for .NET's options: settings tests can push new values through, as a configuration reload would.</summary>
+internal sealed class TestOptionsMonitor(WhyDidYouRenderConfig initial)
+	: IOptionsFactory<WhyDidYouRenderConfig>,
+		IOptionsChangeTokenSource<WhyDidYouRenderConfig>
 {
-	private readonly List<Action<WhyDidYouRenderConfig, string?>> _listeners = [];
+	private WhyDidYouRenderConfig _config = initial;
+	private CancellationTokenSource _change = new();
 
-	public WhyDidYouRenderConfig CurrentValue { get; private set; } = initial;
+	public string? Name => Options.DefaultName;
 
-	public WhyDidYouRenderConfig Get(string? name) => CurrentValue;
+	public WhyDidYouRenderConfig Create(string name) => _config;
 
-	public IDisposable OnChange(Action<WhyDidYouRenderConfig, string?> listener)
-	{
-		_listeners.Add(listener);
-		return new Subscription(() => _listeners.Remove(listener));
-	}
+	public IChangeToken GetChangeToken() => new CancellationChangeToken(_change.Token);
 
 	public void Change(WhyDidYouRenderConfig config)
 	{
-		CurrentValue = config;
-		foreach (var listener in _listeners.ToList())
-			listener(config, Options.DefaultName);
-	}
-
-	private sealed class Subscription(Action unsubscribe) : IDisposable
-	{
-		public void Dispose() => unsubscribe();
+		_config = config;
+		Interlocked.Exchange(ref _change, new()).Cancel();
 	}
 }

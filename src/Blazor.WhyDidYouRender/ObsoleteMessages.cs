@@ -41,6 +41,9 @@ internal static class ObsoleteMessages
 		+ MigrationGuide
 		+ "#validate-and-adaptforenvironment";
 
+	public const string AttributePropertyRenamed =
+		"This property still works in 4.0, but has a new name, and is removed in 5.0. See " + MigrationGuide + "#settings-that-moved";
+
 	public const string AttributePropertyDoesNothing =
 		"This property does nothing in 4.0, and is removed in 5.0. See " + MigrationGuide + "#attribute-properties-that-do-nothing";
 

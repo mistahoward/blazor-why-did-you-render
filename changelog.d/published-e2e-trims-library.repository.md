@@ -1,0 +1,1 @@
+-   The browser tests that run against a published app check that this library really was trimmed in it.

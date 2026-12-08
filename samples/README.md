@@ -1,7 +1,8 @@
 # Samples
 
 Every page lives in [`Shared`](Shared), a Razor class library. Each page says what to look for in the browser console.
-The hosts add only their startup and point their router at it.
+The hosts add only their startup and point their router at it. The E2E tests' scenarios don't go here: they live in
+[`tests/Blazor.WhyDidYouRender.E2E.App.Client`](../tests/Blazor.WhyDidYouRender.E2E.App.Client).
 
 | Sample | What it is | Run it |
 | --- | --- | --- |
@@ -21,12 +22,17 @@ look at the console.
   re-renders when its parent does, even though the parameter never changes.
 - **What the tracker can see:** a plain list, a list marked `[TrackState(TrackCollectionContents = true)]`, and a record.
 - **State changed after a render ([#8](https://github.com/mistahoward/blazor-why-did-you-render/issues/8)).**
-- **A timer ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)):** renders from a background
-  thread through `InvokeAsync`.
+- **A timer ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)):** renders a timer
+  asks for through `InvokeAsync`.
 - **Intentional renders ([#2](https://github.com/mistahoward/blazor-why-did-you-render/issues/2)):**
   `StateHasChangedIntentionally()`.
 - **StateHasChanged from another thread ([#6](https://github.com/mistahoward/blazor-why-did-you-render/issues/6)):** the
   warning, and the fix.
+- **Several StateHasChanged calls, one render:** how Blazor folds the calls in one event handler into one render.
+- **Frequent renders:** a stopwatch that renders often enough to be flagged.
+- **Two-way binding:** a text box that sets its own parameter before it tells its parent.
+- **An injected service:** why it makes a render "can't tell", and when `[Inject, IgnoreState]` is the way out.
+- **A component with its own base class:** one that can't inherit `TrackedComponentBase` and hosts its own tracker.
 
 ## The MAUI sample
 
@@ -43,8 +49,10 @@ a newer SDK band, run it again.
 `ILogger` output goes to Visual Studio's Output window when you run it under the debugger. The browser console output
 is in the WebView's own developer tools: press F12 in the app's window.
 
-It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. CI builds it on Windows
-whenever the library, the shared pages or the sample change.
+It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. Whenever the library, the
+shared pages or the sample change, CI builds it on Windows, starts it, opens every page and checks the browser console
+output, with [`tests/Blazor.WhyDidYouRender.MauiTests`](../tests/Blazor.WhyDidYouRender.MauiTests). It doesn't check the
+`ILogger` output, which needs a debugger. Nothing runs on Android, iOS or Mac.
 
 ## Telemetry in the Aspire dashboard
 

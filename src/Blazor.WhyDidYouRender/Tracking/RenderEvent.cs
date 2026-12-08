@@ -30,7 +30,7 @@ internal enum RenderReason
 	/// <summary>Nothing the tracker hooks asked for this render: Blazor itself, Hot Reload, or a hosted tracker's events.</summary>
 	NoObservedTrigger,
 
-	/// <summary>A render that continues an async lifecycle method, after an <c>await</c>.</summary>
+	/// <summary>An async lifecycle method was running or had just finished, so the render may be one Blazor makes for it.</summary>
 	LifecycleContinuation,
 
 	/// <summary>A parameter can't be compared: a new <c>RenderFragment</c> or lambda, or the same mutable instance.</summary>
@@ -103,7 +103,6 @@ internal sealed record RenderEvent(
 	RenderReason Reason,
 	RenderTriggers Triggers,
 	IReadOnlyList<FieldChange> StateChanges,
-	bool HasTrackedState,
 	IReadOnlyList<string> UnobservedFields,
 	TimeSpan? Duration,
 	int RendersInLastSecond,
@@ -120,4 +119,7 @@ internal sealed record RenderEvent(
 
 	/// <summary>Injected services the tracker can't see inside. Like <see cref="UnobservedFields"/>, they keep a render from being called avoidable.</summary>
 	public IReadOnlyList<string> UnobservedServices { get; init; } = [];
+
+	/// <summary>The <c>CaptureUnmatchedValues</c> property, if it's one of the <see cref="UnobservedFields"/>, or null.</summary>
+	public string? UnseenCapturedAttributes { get; init; }
 }

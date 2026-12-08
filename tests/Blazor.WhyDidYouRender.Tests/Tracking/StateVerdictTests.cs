@@ -44,13 +44,13 @@ public class StateVerdictTests
 	}
 
 	[Fact]
-	public void StateHasChanged_with_nothing_changed_is_avoidable()
+	public async Task StateHasChanged_with_nothing_changed_is_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<Counter>();
 
-		cut.InvokeAsync(cut.Instance.RequestRender);
+		await cut.InvokeAsync(cut.Instance.RequestRender);
 
 		var render = tracking.LastFor<Counter>();
 		Assert.Equal(RenderVerdict.Avoidable, render.Verdict);
@@ -200,7 +200,7 @@ public class StateVerdictTests
 		cut.Find("#increment").Click();
 
 		var render = tracking.LastFor<Counter>();
-		Assert.False(render.HasTrackedState);
+		Assert.Empty(render.StateChanges);
 		Assert.Equal(RenderVerdict.Undetermined, render.Verdict);
 		Assert.Equal(RenderReason.UnobservedState, render.Reason);
 	}

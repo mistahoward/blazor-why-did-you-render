@@ -1,0 +1,1 @@
+await Verdicts.Scenarios.RunAsync();

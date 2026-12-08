@@ -1,0 +1,3 @@
+-   **A configuration reload with a value that can't be read, like `"Verbosity": "Lots"`, is logged now.** WhyDidYouRender keeps the previous settings, as before, and logs one warning (event 1201) that names the setting but not its value. Before, it logged nothing, and the exception came out of the app's own `IConfigurationRoot.Reload()` call. An app that uses `IOptionsMonitor<WhyDidYouRenderConfig>` itself still gets that exception from .NET.
+-   **Reloading named `WhyDidYouRenderConfig` options no longer changes how components are tracked.** WhyDidYouRender follows only the unnamed ones it's set up with.
+-   **Two configuration sources reloading at the same moment can't leave WhyDidYouRender on the older settings.**

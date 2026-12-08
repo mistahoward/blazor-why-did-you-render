@@ -1,30 +1,25 @@
 name: MAUI sample
 
-# Builds the MAUI Hybrid sample (#13) on Windows, only when something it's built from changes. It isn't part of the
-# required `ci` check: the MAUI workload makes it slow, and a path filter would leave a required check pending forever
-# on pull requests it skips.
+# Builds the MAUI Hybrid sample (#13) on Windows, starts it and drives its WebView with Playwright, only when something
+# it's built or tested from changes. It isn't part of the required `ci` check: the MAUI workload makes it slow, and a
+# path filter would leave a required check pending forever on pull requests it skips.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "src/**"
       - "samples/MauiHybrid/**"
       - "samples/Shared/**"
       - "samples/Directory.Build.props"
-      - "Directory.Build.props"
-      - "Directory.Packages.props"
+      - "tests/Blazor.WhyDidYouRender.MauiTests/**"
+      - "tests/Blazor.WhyDidYouRender.E2E/ConsoleEntry.cs"
+      - "Directory.*.props"
       - "global.json"
+      - "nuget.config"
+      - ".editorconfig"
       - ".github/workflows/maui.yml"
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "samples/MauiHybrid/**"
-      - "samples/Shared/**"
-      - "samples/Directory.Build.props"
-      - "Directory.Build.props"
-      - "Directory.Packages.props"
-      - "global.json"
-      - ".github/workflows/maui.yml"
+    paths: *paths
 
 concurrency:
   group: maui-${{ github.ref }}
@@ -53,3 +48,26 @@ jobs:
 
       - name: Build
         run: dotnet build samples/MauiHybrid/Blazor.WhyDidYouRender.Samples.MauiHybrid.csproj -c Release -f net10.0-windows10.0.19041.0
+
+      # On the runner, where everything is elevated, WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS and the
+      # per-user policy, but not this machine policy. Port 0 lets the WebView pick a free one.
+      - name: Let the tests reach the sample's WebView
+        run: reg add HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v Blazor.WhyDidYouRender.Samples.MauiHybrid.exe /d "--remote-debugging-port=0"
+
+      - name: Run the sample
+        timeout-minutes: 10
+        env:
+          MAUI_SAMPLE_EXE: ${{ github.workspace }}\samples\MauiHybrid\bin\Release\net10.0-windows10.0.19041.0\win-x64\Blazor.WhyDidYouRender.Samples.MauiHybrid.exe
+        run: dotnet test tests/Blazor.WhyDidYouRender.MauiTests -c Release
+
+      - name: Show the app's crashes
+        if: failure()
+        run: Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = ".NET Runtime", "Application Error" } -ErrorAction Ignore | Format-List TimeCreated, Message
+
+      # Each failing test's trace (open it at https://trace.playwright.dev), a picture of the desktop and the app's output.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: maui-test-results
+          path: tests/Blazor.WhyDidYouRender.MauiTests/bin/Release/net10.0/test-results/
+          retention-days: 14

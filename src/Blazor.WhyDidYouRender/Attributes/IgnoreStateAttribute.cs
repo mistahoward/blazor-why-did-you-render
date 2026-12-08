@@ -1,8 +1,9 @@
 namespace Blazor.WhyDidYouRender.Attributes;
 
 /// <summary>
-/// Leaves a field, property or parameter out: the tracker doesn't compare it, and doesn't count it as something it
-/// can't see into. Use it for members that don't change what the component shows.
+/// Leaves a field or property out: the tracker doesn't compare it, and doesn't count it as something it can't see into.
+/// Use it for members that don't change what the component shows. On a <c>[Parameter]</c>, what the parent passes is still
+/// compared, and its values still printed.
 /// </summary>
 /// <remarks>
 /// <code>
@@ -16,9 +17,19 @@ namespace Blazor.WhyDidYouRender.Attributes;
 /// [Inject, IgnoreState]
 /// private NavigationManager Navigation { get; set; } = default!;
 /// </code>
-/// On a <c>[Parameter]</c>, it leaves the parameter out of what the tracker watches between renders.
+/// Leave it off if the component shows something from the service, like <c>Navigation.Uri</c>.
+/// On a primary constructor's parameter, it says the same about a service the component gets that way (.NET 9 and
+/// later). Another constructor with a parameter of the same name has to mark it too. Without a primary constructor, put
+/// it on the field the service is kept in: on the parameter it does nothing.
+/// <code>
+/// public class OrderList([IgnoreState] NavigationManager navigation) : TrackedComponentBase
+/// </code>
+/// On a <c>[Parameter]</c>, it only stops the tracker from watching the parameter between renders, for a value the component
+/// sets itself or an object that's changed in place. Only mark one that doesn't change what the component shows, or a
+/// render that shows such a change can be called avoidable. For one it shows, use immutable values, or mark a collection
+/// <c>[TrackState(TrackCollectionContents = true)]</c> instead.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = true)]
 public sealed partial class IgnoreStateAttribute : Attribute
 {
 	/// <summary>A note for whoever reads the code. WhyDidYouRender doesn't show it.</summary>

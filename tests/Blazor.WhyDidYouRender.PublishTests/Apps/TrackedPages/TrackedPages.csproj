@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <!--
+    Nothing in this app may name a tracked component, in markup or in [Layout(typeof(...))]. Blazor tells the trimmer to
+    keep every member of a component named that way, TrackedComponentBase's included, for all the pages. The router finds
+    these by reflection instead, which is how the trimmer came to remove a setter that Blazor needs.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <OverrideHtmlAssetPlaceholders Condition="'$(AppFramework)' == 'net10.0'"
+      >true</OverrideHtmlAssetPlaceholders
+    >
+    <DefaultItemExcludes>$(DefaultItemExcludes);TrimmedLibrary/**;KeptLibrary/**</DefaultItemExcludes>
+    <!-- WebAssembly apps don't show trim warnings unless they ask. The tests look for the library's. Blazor has some too. -->
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <!-- Razor's code for the Router and LayoutView has these. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2110;IL2111</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(WithAot)' == 'true'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+  </PropertyGroup>
+
+  <!--
+    These name tracked components, so they're never in the app where the tests check what the trimmer does to the pages.
+    They're in this one because AOT compilation is slow, and this way it takes one for the pages and the scenarios.
+  -->
+  <ItemGroup Condition="'$(WithScenarios)' == 'true'">
+    <Compile Include="../Verdicts/*.cs;../Verdicts/Browser/*.cs" Exclude="../Verdicts/Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
+    <!-- With TrimMode full, an app has to keep its own pages. -->
+    <TrimmerRootAssembly Include="TrackedPages" />
+    <ProjectReference Include="TrimmedLibrary/TrimmedLibrary.csproj" />
+    <ProjectReference Include="KeptLibrary/KeptLibrary.csproj" />
+    <TrimmerRootAssembly Include="KeptLibrary" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,2 @@
+-   **`EnableOtelTraces = false` still turns spans off in `AddWhyDidYouRenderAspire`,** as it did in 3.x. `EnableOtelTraces` now sets the new `OpenTelemetrySpans`: if code sets both, the last assignment wins, and if a configuration section has both, `OpenTelemetrySpans` wins.
+-   **The docs say what an OpenTelemetry provider your app builds itself needs:** `Output |= TrackingOutput.OpenTelemetry` (3.x's `EnableOpenTelemetry = true`), without which nothing is recorded, and the OpenTelemetry packages. The Aspire package's README has the code.

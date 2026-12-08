@@ -1,6 +1,11 @@
+using System.Reflection;
 using Blazor.WhyDidYouRender.Attributes;
+using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Tracking;
+using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -50,12 +55,88 @@ public class TrackedFieldCatalogTests
 	}
 
 	[Fact]
+	public void Counts_the_service_an_OwningComponentBase_owns_and_none_of_its_plumbing()
+	{
+		var catalog = TrackedFieldCatalog.For(typeof(CartOwner));
+		var plan = catalog.GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["Service"], catalog.Members.Select(m => m.DisplayName));
+		Assert.Equal(["Service"], plan.UnobservedServices);
+		Assert.Empty(plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Compares_an_error_boundarys_parameters_and_exception_and_none_of_its_plumbing()
+	{
+		var catalog = TrackedFieldCatalog.For(typeof(Boundary));
+		var plan = catalog.GetPlan(TestTrackingOptions.Default);
+
+		Assert.Equal(["ChildContent", "ErrorContent", "MaximumErrorCount"], catalog.Parameters.Select(p => p.Name).Order());
+		Assert.Equal(
+			["ChildContent", "CurrentException", "ErrorContent", "MaximumErrorCount"],
+			plan.Members.Select(m => m.DisplayName).Order()
+		);
+		Assert.Equal(ComparisonMode.Reference, ModeOf(plan, "CurrentException"));
+		// An exception is mutable, so comparing it by reference misses changes inside it.
+		Assert.Equal(["CurrentException"], plan.UnobservedFields);
+		Assert.Empty(plan.UnobservedServices);
+	}
+
+	[Fact]
+	public void Blazors_own_bases_compute_no_other_property_a_component_could_show()
+	{
+		// The catalog finds auto-properties on these by itself. If a Blazor release adds a computed one, decide here.
+		const BindingFlags declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+		var bases = typeof(ComponentBase).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(ComponentBase)));
+		var computed = bases.SelectMany(t =>
+			t.GetProperties(declared)
+				.Where(p => p.GetMethod is { IsPrivate: false } && t.GetField($"<{p.Name}>k__BackingField", declared) is null)
+				.Select(p => p.Name)
+		);
+
+		Assert.Equal(["ScopedServices", "Service"], computed.Order());
+	}
+
+	[Fact]
 	public void Prefixes_a_base_type_field_that_shares_a_name_with_one_in_the_derived_type()
 	{
 		var names = TrackedFieldCatalog.For(typeof(ShadowingComponent)).Members.Select(m => m.DisplayName).ToList();
 
 		Assert.Contains("_shared", names);
 		Assert.Contains("ShadowedBase._shared", names);
+	}
+
+	[Fact]
+	public async Task Prefixes_a_generic_base_types_field_with_the_types_arguments()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<People>();
+
+		await cut.InvokeAsync(() => cut.Instance.Select(new Person("Ann")));
+
+		Assert.Equal("ListBase<Person>._selected", Assert.Single(tracking.LastFor<People>().StateChanges).Name);
+	}
+
+	[Fact]
+	public void Fields_of_two_base_types_with_the_same_name_get_names_of_their_own()
+	{
+		var names = TrackedFieldCatalog.For(typeof(Card)).Members.Select(m => m.DisplayName);
+
+		Assert.Equal(["_open", "CardBase._open", "CardBase._open (2)"], names);
+	}
+
+	[Fact]
+	public async Task Ignoring_one_of_two_members_with_the_same_type_and_name_still_reports_the_other()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Shelf>();
+
+		await cut.InvokeAsync(() => cut.Instance.Restock("books"));
+
+		var change = Assert.Single(tracking.LastFor<Shelf>().StateChanges);
+		Assert.Equal(("ShelfBase.Items", "books"), (change.Name, change.Current));
 	}
 
 	[Fact]
@@ -141,8 +222,8 @@ public class TrackedFieldCatalogTests
 			.GetPlan(TestTrackingOptions.Default with { EnableStateTracking = false });
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.State);
 		Assert.Contains("_count", plan.UnobservedFields);
-		Assert.True(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(TestTrackingOptions.Default).IsEmpty);
-		Assert.True(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(TestTrackingOptions.Default).IsEmpty);
+		Assert.Empty(TrackedFieldCatalog.For(typeof(OptedOutComponent)).GetPlan(TestTrackingOptions.Default).Members);
+		Assert.Empty(TrackedFieldCatalog.For(typeof(OptionsOffComponent)).GetPlan(TestTrackingOptions.Default).Members);
 	}
 
 	[Fact]
@@ -201,9 +282,9 @@ public class TrackedFieldCatalogTests
 		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
 		var watched = plan.Members.Where(m => m.Kind == MemberKind.Parameter).Select(m => m.DisplayName);
-		Assert.Equal(["Basket", "Label", "Position"], watched.Order());
-		// A mutable object can change in place. Strings and immutable records can't, and handlers and fragments
-		// are left to the parameter diff.
+		Assert.Equal(["Basket", "ChildContent", "Label", "OnSave", "Position"], watched.Order());
+		// A mutable object can change in place. Strings and immutable records can't. Handlers and fragments are only
+		// unseen at a render that has a new one that can't be compared.
 		Assert.Equal(["Basket"], plan.UnobservedFields);
 	}
 
@@ -212,8 +293,8 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(ParameterAndServiceComponent)).GetPlan(TestTrackingOptions.Default);
 
-		// Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Services.
-		Assert.Equal(["Cart"], plan.UnobservedServices);
+		// Configuration can reload, and Services hands out any service. Not IgnoredCart ([IgnoreState]), Logger, JS, Http or Session.
+		Assert.Equal(["Cart", "Configuration", "Services"], plan.UnobservedServices.Order());
 		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.InjectedService);
 	}
 
@@ -224,16 +305,45 @@ public class TrackedFieldCatalogTests
 			.For(typeof(ParameterAndServiceComponent))
 			.GetPlan(TestTrackingOptions.Default with { TrackParameterChanges = false });
 
-		Assert.DoesNotContain(plan.Members, m => m.Kind == MemberKind.Parameter);
+		Assert.Equal(
+			["ChildContent", "OnSave"],
+			plan.Members.Where(m => m.Kind == MemberKind.Parameter).Select(m => m.DisplayName).Order()
+		);
 		Assert.Equal(["Basket", "Label", "Position"], plan.UnobservedFields.Order());
 	}
 
 	[Fact]
 	public void Finds_services_captured_from_a_primary_constructor()
 	{
-		var plan = TrackedFieldCatalog.For(typeof(ConstructorInjectedComponent)).GetPlan(TestTrackingOptions.Default);
+		// Not logger (stateless) or ignored ([IgnoreState]).
+		var plan = TrackedFieldCatalog
+			.For(typeof(ConstructorInjectedComponent))
+			.GetPlan(TestTrackingOptions.Default with { MaxTrackedFieldsPerComponent = 1 });
 
-		Assert.Equal(["cart"], plan.UnobservedFields);
+		Assert.Equal(["cart"], plan.UnobservedServices);
+		// Services don't use up the cap, so _count is still compared.
+		Assert.Equal(["_count"], plan.Members.Select(m => m.DisplayName));
+		Assert.Empty(plan.UnobservedFields);
+	}
+
+	[Fact]
+	public void Finds_services_a_base_class_captures_from_its_own_primary_constructor()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(DerivedInjectedComponent)).GetPlan(TestTrackingOptions.Default);
+
+		// The base class marks its own "basket". The derived class's [IgnoreState] covers only what it captures itself.
+		Assert.Equal(["CapturingBase.cart"], plan.UnobservedServices);
+		Assert.Empty(plan.UnobservedFields);
+		Assert.Empty(plan.Members);
+	}
+
+	[Fact]
+	public void IgnoreState_counts_only_when_every_constructor_marks_the_parameter()
+	{
+		var plan = TrackedFieldCatalog.For(typeof(TwoConstructorsComponent)).GetPlan(TestTrackingOptions.Default);
+
+		// Nothing says which constructor is the primary one, so a mark on just one of them isn't trusted.
+		Assert.Equal(["onlyPrimary", "onlySecond"], plan.UnobservedServices.Order());
 	}
 
 	[Fact]
@@ -249,7 +359,7 @@ public class TrackedFieldCatalogTests
 	{
 		var plan = TrackedFieldCatalog.For(typeof(FailureReportingComponent)).GetPlan(TestTrackingOptions.Default);
 
-		Assert.True(plan.IsEmpty);
+		Assert.Empty(plan.Members);
 		Assert.Empty(plan.UnobservedFields);
 	}
 
@@ -266,11 +376,11 @@ public class TrackedFieldCatalogTests
 	[Fact]
 	public void Each_failure_kind_is_reported_once_per_type()
 	{
-		var catalog = TrackedFieldCatalog.For(typeof(FailureReportingComponent));
+		var component = typeof(FailureReportingComponent);
 
-		Assert.True(catalog.TryMarkFailureReported(TrackingFailure.State));
-		Assert.False(catalog.TryMarkFailureReported(TrackingFailure.State));
-		Assert.True(catalog.TryMarkFailureReported(TrackingFailure.Render));
+		Assert.True(TrackedFieldCatalog.TryMarkFailureReported(component, TrackingFailure.State));
+		Assert.False(TrackedFieldCatalog.TryMarkFailureReported(component, TrackingFailure.State));
+		Assert.True(TrackedFieldCatalog.TryMarkFailureReported(component, TrackingFailure.Render));
 	}
 
 	private static ComparisonMode ModeOf(FieldPlan plan, string displayName) =>
@@ -358,13 +468,54 @@ public class TrackedFieldCatalogTests
 		[Inject]
 		private IServiceProvider Services { get; set; } = default!;
 
+		[Inject]
+		private IConfiguration Configuration { get; set; } = default!;
+
+		[Inject]
+		private IRenderTrackingSession Session { get; set; } = default!;
+
 		public int Touch() =>
-			Cart.Count + IgnoredCart.Count + Logger.GetHashCode() + JS.GetHashCode() + Http.GetHashCode() + Services.GetHashCode();
+			Configuration.GetHashCode()
+			+ Session.GetHashCode()
+			+ Cart.Count
+			+ IgnoredCart.Count
+			+ Logger.GetHashCode()
+			+ JS.GetHashCode()
+			+ Http.GetHashCode()
+			+ Services.GetHashCode();
 	}
 
-	private sealed class ConstructorInjectedComponent(Cart cart, ILogger<ConstructorInjectedComponent> logger) : ComponentBase
+	private sealed class ConstructorInjectedComponent(Cart cart, [IgnoreState] Cart ignored, ILogger<ConstructorInjectedComponent> logger)
+		: ComponentBase
 	{
-		public int Touch() => cart.Count + logger.GetHashCode();
+		private int _count = 1;
+
+		public int Touch() => _count + cart.Count + ignored.Count + logger.GetHashCode();
+	}
+
+	private abstract class CapturingBase(Cart cart, [IgnoreState] Cart basket) : ComponentBase
+	{
+		protected int BaseCount => cart.Count + basket.Count;
+	}
+
+	private sealed class DerivedInjectedComponent([IgnoreState] Cart cart) : CapturingBase(new Cart(), new Cart())
+	{
+		public int Touch() => cart.Count + BaseCount;
+	}
+
+	private sealed class TwoConstructorsComponent([IgnoreState] Cart both, [IgnoreState] Cart onlyPrimary, Cart onlySecond) : ComponentBase
+	{
+		public TwoConstructorsComponent([IgnoreState] Cart both, Cart onlyPrimary, [IgnoreState] Cart onlySecond, int count)
+			: this(both, onlyPrimary, onlySecond) => both.Count = count;
+
+		public int Touch() => both.Count + onlyPrimary.Count + onlySecond.Count;
+	}
+
+	private sealed class CartOwner : OwningComponentBase<Cart>;
+
+	private sealed class Boundary : ErrorBoundaryBase
+	{
+		protected override Task OnErrorAsync(Exception exception) => Task.CompletedTask;
 	}
 
 	private abstract class IntermediateBase : ComponentBase
@@ -393,6 +544,72 @@ public class TrackedFieldCatalogTests
 		private int _shared = 1;
 
 		public int Touch() => _shared + BaseShared;
+	}
+
+	private sealed record Person(string Name);
+
+	private abstract class ListBase<T> : TrackedComponentBase
+	{
+		private T? _selected;
+
+		public void Select(T item)
+		{
+			_selected = item;
+			StateHasChanged();
+		}
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _selected?.ToString());
+	}
+
+	private sealed class People : ListBase<Person>
+	{
+		private int _selected = 1;
+
+		public int Touch() => _selected;
+	}
+
+	private static class Library
+	{
+		public abstract class CardBase : ComponentBase
+		{
+			private bool _open = true;
+
+			public bool IsLibraryOpen => _open;
+		}
+
+		public abstract class ShelfBase : TrackedComponentBase
+		{
+			[Parameter, IgnoreState, TrackState(TrackCollectionContents = true)]
+			public List<string>? Items { get; set; }
+		}
+	}
+
+	private abstract class ShelfBase : Library.ShelfBase
+	{
+		private new string Items = "";
+
+		public void Restock(string items)
+		{
+			Items = items;
+			base.Items = [Items];
+			StateHasChanged();
+		}
+	}
+
+	private sealed class Shelf : ShelfBase;
+
+	private abstract class CardBase : Library.CardBase
+	{
+		private bool _open = true;
+
+		public bool IsBaseOpen => _open;
+	}
+
+	private sealed class Card : CardBase
+	{
+		private bool _open = true;
+
+		public bool IsOpen => _open;
 	}
 
 	private sealed class SplattingComponent : ComponentBase

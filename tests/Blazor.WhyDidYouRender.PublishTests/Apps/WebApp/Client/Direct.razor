@@ -1,0 +1,10 @@
+@inherits TrackedComponentBase
+@* The server shows the button first. It's disabled until the component runs in the browser, so the test can't click too early. *@
+
+<button @onclick="Increment" disabled="@(!RendererInfo.IsInteractive)">Count: @_count</button>
+
+@code {
+	private int _count;
+
+	private void Increment() => _count++;
+}

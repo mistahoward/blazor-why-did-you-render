@@ -15,10 +15,10 @@ Don't see anything? Go to [When nothing shows up](#when-nothing-shows-up).
 
 | Verdict | Meaning |
 | --- | --- |
-| `first render` | The component's first render, the baseline later renders are compared with. |
-| `necessary` | Something the component shows changed: a parameter, or a field it tracks. Or the component asked for the render with `StateHasChangedIntentionally()`, which says so instead. |
-| `avoidable` | Nothing it tracks changed, and it could see everything that could have. |
-| `can't tell` | It can't see inside something that might have changed, like a mutable object, an injected service or a `RenderFragment`. It's never called avoidable then. |
+| `first render` | The component's first render, or its first since tracking started over: the baseline later renders are compared with. |
+| `necessary` | A parameter or a field it compares changed. Or the component asked for the render with `StateHasChangedIntentionally()`, which says so instead. |
+| `avoidable` | Nothing it compares changed, and it could see everything in the component that could have. |
+| `can't tell` | Nothing it compares changed, but it can't be sure the render was avoidable. Usually it can't see inside something, like a mutable object, an injected service or a `RenderFragment`. |
 
 [How it works](how-it-works.md#the-verdict) has the rules.
 
@@ -88,9 +88,8 @@ start a log line of its own, or end its own quotes. The browser console shows va
 ## Browser console
 
 Each render is one collapsed group, in the browser console of the user whose render it was. Other users' renders never
-show up there. On Server the values in it are server memory, so a server outside the Development environment keeps it
-off unless you set `AllowBrowserConsoleOutsideDevelopment`; see [Privacy](configuration.md#privacy). The title has the
-verdict, colored by verdict, and how long it took. Inside, in this order:
+show up there. A server outside the Development environment keeps it off [by default](configuration.md#privacy). The
+title has the verdict, colored by verdict, and how long it took. Inside, in this order:
 
 1. why it got that verdict;
 2. what asked for the render;

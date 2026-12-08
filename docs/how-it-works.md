@@ -51,8 +51,8 @@ event in a component that hosts its own tracker.
   objects included, and a difference in any of them is a change.
 - A mutable object can't be compared when it's the same instance again, since the parent may have changed it in
   place, or when a new one is equal to the old. Equal says nothing about what it holds: a record or tuple holding a
-  `List<T>` compares the list by reference, and an entity's `Equals` may compare only its `Id`. That holds with
-  `[TrackState(MaxComparisonDepth = 0)]` too.
+  `List<T>` compares the list by reference, and an entity's `Equals` may compare only its `Id`. With
+  `[TrackState(MaxComparisonDepth = 0)]`, a new instance of a class is a change instead, equal or not.
 - A collection marked `[TrackState(TrackCollectionContents = true)]` by its items, against a copy from the last render
   instead of what the component has now, since either side can change a list in place. Items the component added and
   already showed aren't a change when the parent passes the list again. Ones that haven't been shown yet are. If the
@@ -84,9 +84,10 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 - `[TrackState]` members by value, every field of an immutable type included, and
   `[TrackState(TrackCollectionContents = true)]` collections by their elements.
   [Configuration](configuration.md#attributes) has the details.
-- `readonly` fields aren't compared. One that holds an immutable value can't change at all. But one that holds a
-  mutable object, like a `readonly List<T>`, can change on the inside without ever being reassigned, so it counts as
-  something the tracker can't see into.
+- `readonly` fields aren't compared, unless they're marked `[TrackState]`. One that holds an immutable value can't change
+  at all. But one that holds a mutable object, like a `readonly List<T>`, can change on the inside without ever being
+  reassigned, so it counts as something the tracker can't see into. For a collection,
+  `[TrackState(TrackCollectionContents = true)]` helps, and `[TrackState]` alone doesn't.
 - On Blazor's own base classes (`LayoutComponentBase`, `ErrorBoundaryBase` and `OwningComponentBase`), only properties
   your component can read count, like an error boundary's `CurrentException`. Their private fields are skipped, since
   your component can't show them, and so is `IsDisposed`, since a disposed component never renders.
@@ -172,8 +173,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   doesn't count when it refers to the component itself, `T` is the class that declares the field, and the field isn't
   `readonly`. An `ElementReference` or `IJSObjectReference` only counts right after it's set.
 - Code in a field: an `EventCallback`, an expression, or a generic delegate with a mutable type in its angle brackets, like
-  an `Action<List<string>>` or a `Func<Task>`. Other delegates don't count, a `RenderFragment` included. Code in a parameter
-  has [rules of its own](#what-it-compares).
+  an `Action<List<string>>` or a `Func<Task>`. Other delegates don't count, a `RenderFragment` included, so a change in
+  what they read [goes unseen](#what-it-cant-see-at-all). Code in a parameter has [rules of its own](#what-it-compares).
 - A collection, unless it's marked `[TrackState(TrackCollectionContents = true)]`. One from `System.Collections.Immutable`
   with immutable items, like an `ImmutableList<string>`, doesn't need the mark. A marked one still counts when:
   - its items are mutable objects, since the copy holds the same objects, or could be anything, like an `ArrayList`'s;
@@ -211,7 +212,7 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
   `TrackParameterChanges` is off. Captured attributes count then when there are any, or were at the last render, whatever
   they hold. A handler, `RenderFragment` or expression parameter only counts when it isn't the one from the last render,
-  whether the component or its parent replaced it.
+  whether the component or its parent replaced it. Parameters marked `[IgnoreState]` don't count.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. One declared as a class that
   can't change doesn't count. Neither do services that never hold what a component shows: `ILogger`, `ILoggerFactory`,
   `IJSRuntime`, `HttpClient`, `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.
@@ -245,9 +246,8 @@ To get a real verdict instead:
   listed too if it went from the same value to the same value. Don't use `[IgnoreState]` there: it hides the component's
   own changes to what the field holds.
 - Mark anything that doesn't change what the component shows with `[IgnoreState]`: a cache, a cancellation token
-  source, a service that only does work (one that saves an order, say). An `@inject` directive can't take an
-  attribute, so declare the service in `@code` as `[Inject, IgnoreState]`. A primary constructor's parameter can take
-  it: `OrderList([IgnoreState] NavigationManager navigation)`.
+  source, a service that only does work (one that saves an order, say). [Configuration](configuration.md#ignorestate)
+  shows where the mark goes for a service.
 
 ## What it can't see at all
 
@@ -324,15 +324,13 @@ is tracked.
 
 ## Where renders show up
 
-Static SSR and prerendered renders happen on the server before there's a browser connection. They're logged there,
-and the browser console picks up at the first interactive render. In WebAssembly, `ILogger` already writes to the
-browser console, so with `Output` at `Both` each render still only shows there once.
+[What it prints](output.md) shows each output word for word, says
+[which renders don't reach the browser](output.md#what-doesnt-reach-the-browser), and has
+[where to look](output.md#when-nothing-shows-up) on each hosting model. In WebAssembly, `ILogger` already writes to the
+browser console, so with `Output` at `Both` no render shows there twice.
 
-A component that calls `StateHasChanged` from another thread, like a timer's, gets one warning. Blazor throws there,
-or quietly ignores the call when a render is already queued (the sneaky one). The warning tells you to use
-`await InvokeAsync(StateHasChanged)`. Single-threaded WebAssembly only has the one thread, so it never warns there.
-
-[What it prints](output.md) shows each output word for word.
+A component that calls `StateHasChanged` from another thread, like a timer's, gets [one warning](output.md#log-lines),
+which says what to do instead. Single-threaded WebAssembly only has the one thread, so it never warns there.
 
 ## What it costs
 

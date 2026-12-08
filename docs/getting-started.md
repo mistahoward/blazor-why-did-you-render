@@ -188,7 +188,7 @@ public class OrderGrid : SomeLibraryComponentBase
 ```
 
 `[IgnoreState]` is there because the component only passes `Services` on to the tracker. Without it, a render that
-changed nothing is always "can't tell", since the component could show any service it gets from there. If yours does
+changed nothing is always "can't tell". If yours shows something it gets from there
 (`Services.GetRequiredService<Cart>().Count`), leave `[IgnoreState]` off.
 
 Call `_tracker.BeforeStateHasChanged()` right before your own `StateHasChanged()` calls to get them counted, or
@@ -216,10 +216,9 @@ using Blazor.WhyDidYouRender.Aspire;
 builder.AddWhyDidYouRenderTelemetry();
 ```
 
-In WebAssembly, call `builder.Services.AddWhyDidYouRenderTelemetry()` instead, and put
-`<MetricsSupport>true</MetricsSupport>` in a `PropertyGroup` in the project file. .NET leaves metrics out without it.
-
-Its [README](../src/Blazor.WhyDidYouRender.Aspire/README.md) has the details.
+In WebAssembly or MAUI Hybrid, call `builder.Services.AddWhyDidYouRenderTelemetry()` instead. In WebAssembly, also put
+`<MetricsSupport>true</MetricsSupport>` in a `PropertyGroup` in the project file, or .NET can leave the metrics out. The
+package's [README](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up) says when.
 
 ## Next
 

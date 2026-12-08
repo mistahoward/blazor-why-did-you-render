@@ -39,6 +39,21 @@ public sealed class TelemetrySpanTests : IDisposable
 		Assert.Empty(RenderSpans());
 	}
 
+	[Theory]
+	[InlineData(TelemetrySpans.Avoidable)]
+	[InlineData(TelemetrySpans.All)]
+	public void Asking_for_spans_records_none_until_Output_includes_OpenTelemetry(TelemetrySpans spans)
+	{
+		var sink = Sink();
+		var avoidable = Renders.Create(RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged, Renders.Event("Click"));
+
+		sink.Write(avoidable, new FakeSession("s"), Options(spans, TrackingOutput.Both));
+		Assert.Empty(RenderSpans());
+
+		sink.Write(avoidable, new FakeSession("s"), Options(spans, TrackingOutput.Both | TrackingOutput.OpenTelemetry));
+		Assert.Single(RenderSpans());
+	}
+
 	[Fact]
 	public void Avoidable_mode_records_only_avoidable_renders()
 	{
@@ -127,8 +142,8 @@ public sealed class TelemetrySpanTests : IDisposable
 
 	private TelemetrySink Sink() => new(_meters.MeterFactory());
 
-	private static TrackingOptions Options(TelemetrySpans spans) =>
-		TrackingOptions.From(new WhyDidYouRenderConfig { Output = TrackingOutput.OpenTelemetry, OpenTelemetrySpans = spans }, false);
+	private static TrackingOptions Options(TelemetrySpans spans, TrackingOutput output = TrackingOutput.OpenTelemetry) =>
+		TrackingOptions.From(new WhyDidYouRenderConfig { Output = output, OpenTelemetrySpans = spans }, false);
 
 	private List<Activity> RenderSpans() => [.. _spans.Where(a => a.Source.Name == WhyDidYouRenderTelemetry.ActivitySourceName)];
 }

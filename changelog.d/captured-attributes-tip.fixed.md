@@ -1,0 +1,1 @@
+-   **The tip for attributes captured with `CaptureUnmatchedValues` is about those.** When the component asked for the render, it says when marking the property `[IgnoreState]` helps, instead of suggesting records and collections. When the parent asked for it there's no tip, since the mark doesn't help then.

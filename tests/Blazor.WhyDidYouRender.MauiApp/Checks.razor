@@ -1,0 +1,78 @@
+@using System.Runtime.CompilerServices
+@using System.Runtime.InteropServices
+@using Microsoft.Extensions.Logging
+@inject IJSRuntime JS
+
+<IntField />
+<StructField />
+<HashSetField />
+<PrivateClassField />
+
+@code {
+	private const string NothingChanged = "nothing it tracks changed since the last render";
+	private int _run;
+	private int _passed;
+
+	/// <summary>The workflow waits for the last line, and knows how many checks have to pass.</summary>
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		try
+		{
+			CheckSetup();
+			await ClickAsync("IntField", "change", "render #2", "necessary", "_count changed");
+			await ClickAsync("IntField", "nothing", "render #3", "avoidable", NothingChanged);
+			await ClickAsync("StructField", "change", "render #2", "necessary", "_position changed");
+			await ClickAsync("StructField", "nothing", "render #3", "avoidable", NothingChanged);
+			await ClickAsync("HashSetField", "change", "render #2", "necessary", "_picked changed");
+			await ClickAsync("HashSetField", "nothing", "render #3", "avoidable", NothingChanged);
+			// What it shows changed, inside an object. "Avoidable" would be wrong.
+			await ClickAsync("PrivateClassField", "change", "render #2", "can't tell", "it can't see inside _tally");
+
+			// 2000 is a render, and an avoidable one is a warning. 1107 says that tracking is off, 1100 that it failed.
+			var problems = AppLog.Entries.Where(entry => entry.Level >= LogLevel.Warning && entry.Id != 2000);
+			Check("no warnings or errors in the log, such as 1100 or 1107", !problems.Any(), string.Join("; ", problems));
+			var errors = await JS.InvokeAsync<string>("checks.allErrors");
+			Check("no errors in the page", errors == "", errors);
+		}
+		catch (Exception exception)
+		{
+			Check("the checks ran to the end", false, exception.ToString());
+		}
+		Console.WriteLine($"{(_passed == _run ? "PASS" : "FAIL")}: {_passed} of {_run} checks");
+	}
+
+	private void CheckSetup()
+	{
+		Console.WriteLine($"{RuntimeInformation.OSDescription}, {RuntimeInformation.RuntimeIdentifier}, {RuntimeInformation.FrameworkDescription}");
+		Check("no dynamic code, as on an iPhone", !RuntimeFeature.IsDynamicCodeSupported, $"IsDynamicCodeSupported: {RuntimeFeature.IsDynamicCodeSupported}");
+		var library = typeof(TrackedComponentBase).Assembly;
+		var compiled = Directory.GetFiles(AppContext.BaseDirectory, $"{library.GetName().Name}.aotdata.*", SearchOption.AllDirectories);
+		Check("the library is compiled ahead of time", compiled.Length == 1, string.Join(", ", compiled.Select(Path.GetFileName)));
+		// It only has constants, which the compiler copies, so no code uses the class.
+		var unused = library.GetType($"Blazor.WhyDidYouRender.{nameof(WhyDidYouRenderTelemetry)}");
+		Check("the library is trimmed", unused is null, $"a class that no code uses: {unused?.Name ?? "gone"}");
+	}
+
+	private async Task ClickAsync(string component, string button, string render, string verdict, string why)
+	{
+		await JS.InvokeVoidAsync("checks.click", $"#{component} .{button}");
+		string? logged = null, firstLine = null;
+		var deadline = DateTime.UtcNow.AddSeconds(10);
+		while ((logged is null || firstLine is null) && DateTime.UtcNow < deadline)
+		{
+			await Task.Delay(100);
+			logged = AppLog.Entries.FirstOrDefault(entry => entry.Message.StartsWith($"{component} {render}: ")).Message;
+			firstLine = await JS.InvokeAsync<string?>("checks.firstLineIn", $"[WhyDidYouRender] {component} {render} {verdict} ");
+		}
+		var shown = await JS.InvokeAsync<string>("checks.textOf", $"#{component} output");
+		var isRight = shown == "1" && firstLine == why && logged?.StartsWith($"{component} {render}: {verdict} — {why} [") == true;
+		Check($"{component}, {button}: {verdict}", isRight, $"shown: {shown}; log: {logged}; browser console: {firstLine}");
+	}
+
+	private void Check(string name, bool passed, string seen)
+	{
+		_run++;
+		_passed += passed ? 1 : 0;
+		Console.WriteLine($"{(passed ? "ok" : "NOT OK")} {_run}: {name} ({seen})");
+	}
+}

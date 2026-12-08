@@ -1,0 +1,13 @@
+@inherits TrackedComponentBase
+<p id="PrivateClassField">
+	<output>@_tally.Count</output>
+	<button class="change" @onclick="() => _tally.Count++">Change</button>
+</p>
+@code {
+	private readonly Tally _tally = new();
+
+	private sealed class Tally
+	{
+		public int Count { get; set; }
+	}
+}

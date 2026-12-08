@@ -1,0 +1,10 @@
+@inherits TrackedComponentBase
+<p id="HashSetField">
+	<output>@_picked.Count</output>
+	<button class="change" @onclick="() => _picked.Add(_picked.Count)">Change</button>
+	<button class="nothing" @onclick="() => { }">Change nothing</button>
+</p>
+@code {
+	[TrackState(TrackCollectionContents = true)]
+	private readonly HashSet<int> _picked = [];
+}

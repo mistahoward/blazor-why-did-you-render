@@ -39,7 +39,7 @@ dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0
 
 | Command | What it does |
 | --- | --- |
-| `dotnet build Blazor.WhyDidYouRender.sln` | Builds everything but the MAUI sample. Warnings are errors. |
+| `dotnet build Blazor.WhyDidYouRender.sln` | Builds everything but the MAUI sample and the MAUI test app. Warnings are errors. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests -f net10.0` | The unit tests, on .NET 10 only. Takes a few seconds. |
 | `dotnet test tests/Blazor.WhyDidYouRender.Tests` | The unit tests on .NET 8, 9 and 10, the way CI runs them. |
 | `dotnet test tests/Blazor.WhyDidYouRender.E2E` | The Playwright tests, in every render mode. About a minute. The first run downloads Chromium. |
@@ -151,7 +151,8 @@ CI checks the changelog fragment and formatting, builds, runs the unit tests on 
 packages, runs the package tests, runs the publish tests (trimmed, Native AOT and WebAssembly AOT apps), and runs the
 E2E tests twice: against the app in-process, and published with trimming.
 If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample,
-runs it and clicks through its pages. Android, iOS and Mac aren't run.
+runs it and clicks through its pages. If you change the library or `tests/Blazor.WhyDidYouRender.MauiApp`, a macOS job
+runs that app on Mac Catalyst, where it checks itself. Android and iOS aren't run.
 
 ## Releases
 

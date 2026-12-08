@@ -281,10 +281,10 @@ public class OptionsHolderTests
 	}
 
 	[Theory]
-	[InlineData(-1, 10, 5.0, "MaxTrackedFieldsPerComponent can't be negative (it's -1).")]
-	[InlineData(50, -1, 5.0, "MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).")]
-	[InlineData(50, 10, -0.5, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
-	[InlineData(50, 10, double.PositiveInfinity, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
+	[InlineData(-1, 10, 5.0, "MaxTrackedFieldsPerComponent can't be negative (it's {0}).")]
+	[InlineData(50, -1, 5.0, "MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's {1}).")]
+	[InlineData(50, 10, -0.5, "FrequentRerenderThreshold must be zero or more renders per second (it's {2}).")]
+	[InlineData(50, 10, double.PositiveInfinity, "FrequentRerenderThreshold must be zero or more renders per second (it's {2}).")]
 	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold, string expected)
 	{
 		var config = new WhyDidYouRenderConfig
@@ -294,8 +294,8 @@ public class OptionsHolderTests
 			FrequentRerenderThreshold = threshold,
 		};
 
-		// The threshold is printed the way the current culture writes numbers.
-		Assert.Equal([string.Format(expected, threshold)], WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		// The value is printed the way the current culture writes numbers: Swedish, for one, has its own minus sign.
+		Assert.Equal([string.Format(expected, maxFields, maxChanges, threshold)], WhyDidYouRenderConfigValidator.Validate(config).Errors);
 	}
 
 	[Fact]
@@ -442,11 +442,12 @@ public class OptionsHolderTests
 	[Fact]
 	public async Task Startup_validation_stops_a_hosted_app_with_invalid_settings()
 	{
-		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = -1);
+		const double invalid = -1;
+		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = invalid);
 
 		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
 
-		Assert.Equal(["FrequentRerenderThreshold must be zero or more renders per second (it's -1)."], exception.Failures);
+		Assert.Equal([$"FrequentRerenderThreshold must be zero or more renders per second (it's {invalid})."], exception.Failures);
 	}
 
 	[Theory]

@@ -1,2 +1,2 @@
--   CI now runs the MAUI Hybrid sample on Windows instead of only building it: it opens every page, clicks, and checks the browser console output. Android, iOS and Mac aren't run.
+-   CI now runs the MAUI Hybrid sample on Windows instead of only building it: it opens every page, clicks, and checks the browser console output. The sample itself only runs on Windows.
 -   The MAUI Hybrid sample's console no longer shows a failed request for an icon it doesn't have.

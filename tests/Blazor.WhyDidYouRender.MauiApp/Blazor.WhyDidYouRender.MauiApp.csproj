@@ -1,14 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <!--
     A MAUI Hybrid app that checks the library from the inside, for where Playwright can't reach the WebView. It needs the
-    MAUI workload, so it's not in Blazor.WhyDidYouRender.sln; .github/workflows/maui-apple.yml builds and runs it.
+    MAUI workload, so it's not in Blazor.WhyDidYouRender.sln; maui-apple.yml and maui-android.yml in .github/workflows
+    build and run it. It's one framework at a time because only a Mac has the Mac Catalyst workload.
   -->
-  <PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
     <TargetFramework>net10.0-maccatalyst</TargetFramework>
     <!-- Release compiles arm64 ahead of time, as for an iPhone, and x64 not. -->
     <RuntimeIdentifier>maccatalyst-arm64</RuntimeIdentifier>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <CreatePackage>false</CreatePackage>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('OSX'))">
+    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- What the emulator on a GitHub runner is. -->
+    <RuntimeIdentifier>android-x64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+  </PropertyGroup>
+
+  <PropertyGroup>
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>

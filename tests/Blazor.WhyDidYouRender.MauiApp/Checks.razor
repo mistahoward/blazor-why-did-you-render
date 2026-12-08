@@ -2,6 +2,7 @@
 @using System.Runtime.InteropServices
 @using Microsoft.Extensions.Logging
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 
 <IntField />
 <StructField />
@@ -44,10 +45,18 @@
 	private void CheckSetup()
 	{
 		Console.WriteLine($"{RuntimeInformation.OSDescription}, {RuntimeInformation.RuntimeIdentifier}, {RuntimeInformation.FrameworkDescription}");
-		Check("no dynamic code, as on an iPhone", !RuntimeFeature.IsDynamicCodeSupported, $"IsDynamicCodeSupported: {RuntimeFeature.IsDynamicCodeSupported}");
 		var library = typeof(TrackedComponentBase).Assembly;
-		var compiled = Directory.GetFiles(AppContext.BaseDirectory, $"{library.GetName().Name}.aotdata.*", SearchOption.AllDirectories);
-		Check("the library is compiled ahead of time", compiled.Length == 1, string.Join(", ", compiled.Select(Path.GetFileName)));
+		var dynamicCode = $"IsDynamicCodeSupported: {RuntimeFeature.IsDynamicCodeSupported}";
+		if (OperatingSystem.IsAndroid())
+		{
+			Check("dynamic code, which Android has in Release too", RuntimeFeature.IsDynamicCodeSupported, dynamicCode);
+		}
+		else
+		{
+			Check("no dynamic code, as on an iPhone", !RuntimeFeature.IsDynamicCodeSupported, dynamicCode);
+			var compiled = Directory.GetFiles(AppContext.BaseDirectory, $"{library.GetName().Name}.aotdata.*", SearchOption.AllDirectories);
+			Check("the library is compiled ahead of time", compiled.Length == 1, string.Join(", ", compiled.Select(Path.GetFileName)));
+		}
 		// It only has constants, which the compiler copies, so no code uses the class.
 		var unused = library.GetType($"Blazor.WhyDidYouRender.{nameof(WhyDidYouRenderTelemetry)}");
 		Check("the library is trimmed", unused is null, $"a class that no code uses: {unused?.Name ?? "gone"}");
@@ -56,12 +65,14 @@
 	private async Task ClickAsync(string component, string button, string render, string verdict, string why)
 	{
 		await JS.InvokeVoidAsync("checks.click", $"#{component} .{button}");
+		// Android can start the page again in the same process, and the log is for the whole process.
+		var session = $"[session {Services.GetService<IRenderTrackingSession>()?.Id}]";
 		string? logged = null, firstLine = null;
 		var deadline = DateTime.UtcNow.AddSeconds(10);
 		while ((logged is null || firstLine is null) && DateTime.UtcNow < deadline)
 		{
 			await Task.Delay(100);
-			logged = AppLog.Entries.FirstOrDefault(entry => entry.Message.StartsWith($"{component} {render}: ")).Message;
+			logged = AppLog.Entries.FirstOrDefault(entry => entry.Message.StartsWith($"{component} {render}: ") && entry.Message.EndsWith(session)).Message;
 			firstLine = await JS.InvokeAsync<string?>("checks.firstLineIn", $"[WhyDidYouRender] {component} {render} {verdict} ");
 		}
 		var shown = await JS.InvokeAsync<string>("checks.textOf", $"#{component} output");

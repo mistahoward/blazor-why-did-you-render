@@ -388,6 +388,7 @@ jobs:
     outputs:
       maui: ${{ steps.changes.outputs.maui }}
       maui-apple: ${{ steps.changes.outputs.maui-apple }}
+      maui-android: ${{ steps.changes.outputs.maui-android }}
     steps:
       # GitHub checks out the pull request merged into its base branch, so the first parent is the base.
       - uses: actions/checkout@v7
@@ -432,8 +433,8 @@ jobs:
           maui="$(needs_run "${maui_paths[@]}")"
           echo "maui=$maui" | tee -a "$GITHUB_OUTPUT"
 
-          # What the Mac Catalyst app is built from.
-          maui_apple_paths=(
+          # What the test app for Mac Catalyst and Android is built from.
+          maui_app_paths=(
             src
             tests/Blazor.WhyDidYouRender.MauiApp
             ':(glob)Directory.*'
@@ -441,11 +442,12 @@ jobs:
             global.json
             nuget.config
             .editorconfig
-            .github/workflows/maui-apple.yml
             .github/workflows/ci.yml
           )
-          maui_apple="$(needs_run "${maui_apple_paths[@]}")"
+          maui_apple="$(needs_run "${maui_app_paths[@]}" .github/workflows/maui-apple.yml)"
           echo "maui-apple=$maui_apple" | tee -a "$GITHUB_OUTPUT"
+          maui_android="$(needs_run "${maui_app_paths[@]}" .github/workflows/maui-android.yml)"
+          echo "maui-android=$maui_android" | tee -a "$GITHUB_OUTPUT"
 
   maui:
     name: MAUI
@@ -459,11 +461,17 @@ jobs:
     if: needs.changes.outputs.maui-apple == 'true'
     uses: ./.github/workflows/maui-apple.yml
 
+  maui-android:
+    name: MAUI on Android
+    needs: changes
+    if: needs.changes.outputs.maui-android == 'true'
+    uses: ./.github/workflows/maui-android.yml
+
   # The one required status check for main. Add new jobs to `needs` so they gate merges too.
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme, publish-modes, wasm-aot, changelog, changes, maui, maui-apple]
+    needs: [build-test, e2e, e2e-published, readme, publish-modes, wasm-aot, changelog, changes, maui, maui-apple, maui-android]
     runs-on: ubuntu-latest
     steps:
       # A job may only be skipped if `changes` succeeded and said false about that job.

@@ -84,7 +84,9 @@ debugger's Output window, thanks to `AddDebug`. The browser console output lives
 which `AddBlazorWebViewDeveloperTools` turns on - just press F12 in the app's window.
 
 CI runs the MAUI sample on Windows, and a small MAUI Hybrid test app on Mac Catalyst, built in Release for an Arm64 Mac:
-trimmed, and compiled ahead of time with no dynamic code, as iPhone apps are. Nothing runs on iOS or Android.
+trimmed, and compiled ahead of time with no dynamic code, as iPhone apps are. The same test app runs in an Android 16
+emulator (x64), also trimmed and built in Release. Nothing runs on a real Android phone, or on iOS: not on an iPhone, and
+not in the simulator.
 
 ## Settings
 

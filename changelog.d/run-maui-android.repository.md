@@ -1,0 +1,1 @@
+-   CI now runs the library in a small MAUI Hybrid app in an Android 16 emulator (x64), trimmed and built in Release. The app clicks its own buttons and checks the verdicts in the log and the browser console. It doesn't run on a real Android phone.

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    A Blazor Web App whose components run in WebAssembly. Only the server's markup names them, so the client is trimmed, and
+    compiled with AOT, without anything that says they're used.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Client/WebApp.Client.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
+  </ItemGroup>
+</Project>

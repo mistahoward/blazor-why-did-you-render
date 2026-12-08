@@ -6,7 +6,9 @@
   -->
   <PropertyGroup>
     <TargetFramework>$(AppFramework)</TargetFramework>
-    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <OverrideHtmlAssetPlaceholders Condition="'$(AppFramework)' == 'net10.0'"
+      >true</OverrideHtmlAssetPlaceholders
+    >
     <DefaultItemExcludes>$(DefaultItemExcludes);TrimmedLibrary/**;KeptLibrary/**</DefaultItemExcludes>
     <!-- WebAssembly apps don't show trim warnings unless they ask. The tests look for the library's. Blazor has some too. -->
     <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.ExceptionServices;
@@ -124,6 +125,35 @@ public class UnreadableTypeTests
 		Assert.False(ValueComparer.CannotChangeInPlace(typeof(Drawing)));
 	}
 
+	[Fact]
+	public void Code_that_takes_or_returns_one_is_compared_without_inspecting_it() =>
+		Run(nameof(AssertCodeIsCompared), CreateUnreadable(isSealed: true).GetType());
+
+	private static void AssertCodeIsCompared<T>()
+	{
+		AssertReplacingIsNecessary<Func<T?>>(() => default, () => default);
+		AssertReplacingIsNecessary<RenderFragment<T>>(_ => _ => { }, _ => _ => { });
+		AssertReplacingIsNecessary<EventCallback<T>>(new(null, () => { }), new(null, () => { }));
+		AssertReplacingIsNecessary<Expression<Func<T?>>>(() => default, () => default);
+	}
+
+	private static void AssertReplacingIsNecessary<TCode>(TCode passed, TCode own)
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Receiver<TCode>>(p => p.Add(c => c.Value, passed));
+
+		var thrown = CountLoadFailures(() =>
+		{
+			cut.Instance.Value = own;
+			cut.InvokeAsync(cut.Instance.Refresh);
+		});
+
+		Assert.Equal(RenderVerdict.Necessary, tracking.LastFor<Receiver<TCode>>().Verdict);
+		Assert.Equal(0, thrown);
+		Assert.Empty(tracking.Failures);
+	}
+
 	private static void AssertParameterIsCannotTell<TComponent>(object value)
 		where TComponent : Counter
 	{
@@ -197,11 +227,11 @@ public class UnreadableTypeTests
 	}
 
 	/// <summary>Calls one of the methods above for a type only known at run time.</summary>
-	private static void Run(string method, Type typeArgument, object argument) =>
+	private static void Run(string method, Type typeArgument, params object[] arguments) =>
 		typeof(UnreadableTypeTests)
 			.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!
 			.MakeGenericMethod(typeArgument)
-			.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [argument], null);
+			.Invoke(null, BindingFlags.DoNotWrapExceptions, null, arguments, null);
 
 	/// <summary>How often a type failed to load on this thread, caught or not. bUnit renders on the thread that asks.</summary>
 	private static int CountLoadFailures(Action render)

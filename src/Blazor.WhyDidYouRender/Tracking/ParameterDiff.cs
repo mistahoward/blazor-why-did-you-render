@@ -105,6 +105,25 @@ internal static class ParameterDiff
 			is ParameterChangeKind.Unchanged
 				or ParameterChangeKind.EqualValue;
 
+	/// <summary>
+	/// Compares a parameter that's code with the last render's. A handler for the same method on the same object is
+	/// unchanged, and so is the very same instance of anything. A new <c>RenderFragment</c> for the same method on the same
+	/// object can't be compared, as when the parent passes one: it draws whatever the state is now. Anything else was
+	/// replaced, whatever the new code does. When the parent did that, <see cref="Compute"/> has it too.
+	/// </summary>
+	public static ParameterChangeKind ClassifyCodeSinceTheLastRender(object? previous, object? current)
+	{
+		if (ReferenceEquals(previous, current))
+			return ParameterChangeKind.Unchanged;
+		if (current is not null && IsRenderFragment(current))
+			return Equals(previous, current) ? ParameterChangeKind.CannotCompare : ParameterChangeKind.Changed;
+
+		// It stays null: code is compared without inspecting its type.
+		Exception? failure = null;
+		var isTheSame = ClassifyValue(previous, current, ComparisonMode.Value, ref failure) == ParameterChangeKind.Unchanged;
+		return isTheSame ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
+	}
+
 	/// <summary>Forgets every type, after Hot Reload changed some.</summary>
 	public static void ClearCache() => EventCallbackFields.ClearCache();
 

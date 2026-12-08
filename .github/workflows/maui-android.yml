@@ -70,6 +70,8 @@ jobs:
           adb exec-out screencap -p > "$RUNNER_TEMP/results/screen.png" || true
           adb logcat -d > "$RUNNER_TEMP/results/logcat.log" || true
           cat "$log"
+          # Android can start the page again, so there can be two results. One that failed is enough.
+          if grep -qE " (NOT OK [0-9]+|FAIL): " "$log"; then exit 1; fi
           grep -q " PASS: 11 of 11 checks$" "$log"
 
       - uses: actions/upload-artifact@v7

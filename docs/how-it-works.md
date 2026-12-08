@@ -14,9 +14,9 @@ Everything the tracker knows lives on the tracker, so it goes away when the comp
 of components and nothing to clean up. Each user's renders go to that user's session - one per circuit, static SSR
 request, WebAssembly app or MAUI WebView.
 
-Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for that component
-type. It carries on when it can (one field or parameter it can't read or compare, an event handler's name, a warning
-it couldn't send), and otherwise stops tracking that one component instance.
+Tracking never throws into your code. If something goes sideways in the tracker, it logs it once for each component
+type and kind of failure. It carries on when it can (one field or parameter it can't read or compare, an event handler's
+name, a warning it couldn't send), and otherwise stops tracking that one component instance.
 
 ## What asked for the render
 
@@ -125,7 +125,8 @@ The tracker goes down this list in order, and the first one that applies is the 
 2. **Necessary:** a parameter changed, or a field it compares changed. It names them.
 3. **Necessary,** "asked for with StateHasChangedIntentionally": the component said this render is needed.
 4. **Can't tell,** when `DetectAvoidableRenders` is off.
-5. **Can't tell,** when nothing the tracker can see asked for the render.
+5. **Can't tell,** when no parameters, event or `StateHasChanged` asked for the render. The reason is the async lifecycle
+   method if one is running or has just finished, and otherwise that nothing the tracker can see asked for it.
 6. **Can't tell,** when the parent passed parameters but `TrackParameterChanges` is off.
 7. **Can't tell,** when a parameter can't be compared. It names the parameters.
 8. **Can't tell,** when the component has something the tracker can't see inside, whether the component or its parent
@@ -135,7 +136,7 @@ The tracker goes down this list in order, and the first one that applies is the 
    its own tracker, which can't see those methods.)
 10. **Avoidable:** nothing changed, and the tracker could see everything that could have. A child that its parent
     rendered again gets "the parent re-rendered and passed the same values". A render the component asked for gets
-    "nothing it tracks changed since the last render".
+    "nothing it tracks changed since the last render", even if its parent asked for it too.
 
 So a render only gets called avoidable when the tracker could see everything in the component that might have
 changed what it shows. When it can't, it says "can't tell" and names what it couldn't see. It doesn't guess.
@@ -160,8 +161,8 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - An object whose class the tracker can't look into, because one of its fields is of a type that can't be loaded (its
   assembly wasn't deployed, say). It could hold anything, so it counts as mutable wherever it is: in a field, a
   parameter, a service, a collection or another object. When the tracker finds that out, it logs what couldn't be loaded,
-  once for that component type. It doesn't always look where something else makes it "can't tell" already, like a field
-  declared as an interface.
+  unless it already logged a field or parameter it couldn't read or compare for that component type. It doesn't always
+  look where something else makes it "can't tell" already, like a field declared as an interface.
 - Something that holds a record or class that isn't `sealed`, even an immutable one: a record inside another record or
   a tuple, the items of an `ImmutableList<Shape>`, or a dictionary's keys or values, marked or not. The tracker doesn't
   look at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked

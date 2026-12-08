@@ -96,6 +96,20 @@ public class HowItWorksDocsTests
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Calling>().Verdict);
 	}
 
+	[Fact]
+	public void An_avoidable_render_both_the_component_and_its_parent_asked_for_gets_the_components_reason()
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		var cut = bunit.Render<Parent>();
+
+		cut.Find("button").Click();
+
+		var render = tracking.LastFor<Child>();
+		Assert.Equal((2, true, 1), (render.RenderNumber, render.Triggers.ParametersSet, render.Triggers.Events.Count));
+		Assert.Equal((RenderVerdict.Avoidable, RenderReason.NoTrackedStateChanged), (render.Verdict, render.Reason));
+	}
+
 	private static Func<Task> Field<T>(T value, bool isSeen) => () => AssertIsSeen<WithField<T>, T>(value, isSeen);
 
 	private static Func<Task> MarkedField<T>(T value, bool isSeen) => () => AssertIsSeen<WithMarkedField<T>, T>(value, isSeen);
@@ -194,6 +208,37 @@ public class HowItWorksDocsTests
 		}
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, _count());
+	}
+
+	/// <summary>Renders again, and its child with it, whenever the child's button is clicked.</summary>
+	private sealed class Parent : ComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<Child>(0);
+			builder.AddComponentParameter(1, nameof(Child.OnClick), EventCallback.Factory.Create(this, Ignore));
+			// Blazor skips a child by itself when all it's passed is simple values.
+			builder.AddComponentParameter(2, nameof(Child.Circle), new Circle(1));
+			builder.CloseComponent();
+		}
+
+		private void Ignore() { }
+	}
+
+	private sealed class Child : TrackedComponentBase
+	{
+		[Parameter]
+		public EventCallback OnClick { get; set; }
+
+		[Parameter]
+		public Circle? Circle { get; set; }
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "button");
+			builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => OnClick.InvokeAsync()));
+			builder.CloseElement();
+		}
 	}
 
 	private class Order : Refreshable

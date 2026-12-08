@@ -780,6 +780,16 @@ public sealed class ComponentRenderTracker
 
 			// An older value won't do instead: whether it matches or not says nothing about what the last render showed.
 			var isMissingAValue = ReferenceEquals(captured, _unread) || (compare && ReferenceEquals(previous, _unread));
+			if (member.HoldsCode && !isMissingAValue)
+			{
+				var kind = compare ? ParameterDiff.ClassifyCodeSinceTheLastRender(previous, captured) : ParameterChangeKind.Unchanged;
+				if (kind == ParameterChangeKind.Changed && plan.ReportsParameters)
+					changes.Add(new(member.DisplayName, previous, captured, IsParameter: true));
+				else if (kind != ParameterChangeKind.Unchanged)
+					unseen.Add(member.DisplayName);
+				continue;
+			}
+
 			var isToSomethingElse = member.IsReferenceToItsOwnType && !isMissingAValue && !IsNullOrToThisComponent(captured);
 			var canMissAChange =
 				captured is CollectionSnapshot { ShowsEveryChange: false }

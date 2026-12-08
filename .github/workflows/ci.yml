@@ -291,6 +291,52 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Publishes the WebAssembly app with the tracked pages and the verdict scenarios, as usual and with RunAOTCompilation, and
+  # checks in Chromium that both give the same verdicts. A job of its own, because AOT needs a workload and takes minutes.
+  wasm-aot:
+    name: WebAssembly app compiled with AOT
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      PUBLISH_TEST_WASM_AOT: "true"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install the WebAssembly tools
+        run: dotnet workload install wasm-tools
+
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.PublishTests -c Release
+
+      - name: Install Chromium
+        run: pwsh tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Test
+        run: dotnet test tests/Blazor.WhyDidYouRender.PublishTests -c Release --no-build --filter FullyQualifiedName~WebAssemblyAotTests
+
+      # Passing or not. Without the AOT file this fails, so the job can't pass if the AOT case didn't run.
+      - name: Show what the tests found
+        if: ${{ !cancelled() }}
+        working-directory: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs
+        run: cat WebAssembly-interpreted.found.log WebAssembly-AOT.found.log
+
+      # The publish logs, what the browser's console showed, and a trace of each page that failed.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: wasm-aot-logs
+          path: tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/publish-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Each pull request adds its changelog lines as a changelog.d/ fragment instead of editing CHANGELOG.md, so
   # pull requests running side by side never conflict there. See changelog.d/README.md.
   changelog:
@@ -321,7 +367,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme, publish-modes, changelog]
+    needs: [build-test, e2e, e2e-published, readme, publish-modes, wasm-aot, changelog]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

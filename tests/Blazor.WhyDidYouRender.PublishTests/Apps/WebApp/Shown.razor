@@ -1,0 +1,23 @@
+@page "/{Name}"
+
+@switch (Name)
+{
+	case nameof(Direct):
+		<Direct @rendermode="InteractiveWebAssembly" />
+		break;
+	case nameof(HostsTracker):
+		<HostsTracker @rendermode="InteractiveWebAssembly" />
+		break;
+	case nameof(ShowsStaticState):
+		<ShowsStaticState @rendermode="InteractiveWebAssembly" />
+		break;
+	case "Scenarios":
+		@* Not prerendered, or they'd run on the server too. *@
+		<Verdicts.ScenariosPage @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
+		break;
+}
+
+@code {
+	[Parameter]
+	public string Name { get; set; } = "";
+}

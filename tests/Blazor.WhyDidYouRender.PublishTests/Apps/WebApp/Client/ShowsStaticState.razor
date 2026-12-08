@@ -1,0 +1,13 @@
+@inherits TrackedComponentBase
+@* Only the property says that the count changed, and only the tracker reads the property. *@
+
+<button @onclick="Increment" disabled="@(!RendererInfo.IsInteractive)">Count: @s_count</button>
+
+@code {
+	private static int s_count;
+
+	[TrackState]
+	private int Version => s_count;
+
+	private void Increment() => s_count++;
+}

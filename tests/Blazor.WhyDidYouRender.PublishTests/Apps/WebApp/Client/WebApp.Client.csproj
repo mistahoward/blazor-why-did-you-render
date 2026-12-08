@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <PropertyGroup>
+    <TargetFramework>$(AppFramework)</TargetFramework>
+    <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
+    <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(WithAot)' == 'true'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile
+      Include="../../Verdicts/*.cs;../../Verdicts/Browser/*.cs"
+      Exclude="../../Verdicts/Program.cs"
+    />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Blazor.WhyDidYouRender" VersionOverride="$(LibraryVersion)" />
+  </ItemGroup>
+</Project>

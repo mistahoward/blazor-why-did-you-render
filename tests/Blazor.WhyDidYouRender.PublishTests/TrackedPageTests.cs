@@ -29,7 +29,7 @@ public class TrackedPageTests(PackedLibraries packages)
 	/// "Trimmed apps and Native AOT", with the ways out that the pages after those try. The ones on their own are the app's, which
 	/// the docs say aren't affected.
 	/// </summary>
-	private static readonly Dictionary<string, string> _verdicts = new()
+	internal static readonly Dictionary<string, string> Verdicts = new()
 	{
 		["Direct"] = "necessary",
 		["ThroughBase"] = "necessary",
@@ -66,7 +66,7 @@ public class TrackedPageTests(PackedLibraries packages)
 		using var playwright = await Playwright.CreateAsync();
 		await using var browser = await LaunchAsync(playwright, trimMode);
 
-		var visits = await ClickEveryPageAsync(browser, published, trimMode);
+		var visits = await ClickEveryPageAsync(browser, new(trimMode, published), Verdicts);
 
 		var problems = visits.SelectMany(visit => visit.Problems).ToList();
 		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
@@ -82,17 +82,17 @@ public class TrackedPageTests(PackedLibraries packages)
 		return await playwright.Chromium.LaunchAsync();
 	}
 
-	internal static async Task<PageVisit[]> ClickEveryPageAsync(IBrowser browser, string published, string variant)
+	internal static async Task<PageVisit[]> ClickEveryPageAsync(IBrowser browser, AppToOpen app, Dictionary<string, string> verdicts)
 	{
 		// Each page starts a WebAssembly app of its own. On a CI runner, all of them at once are too slow to start in time.
 		using var turns = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
 		return await Task.WhenAll(
-			_verdicts.Keys.Select(async address =>
+			verdicts.Select(async page =>
 			{
 				await turns.WaitAsync();
 				try
 				{
-					return await ClickPageAsync(browser, published, variant, address);
+					return await ClickPageAsync(browser, app, page.Key, page.Value);
 				}
 				finally
 				{
@@ -102,23 +102,14 @@ public class TrackedPageTests(PackedLibraries packages)
 		);
 	}
 
-	internal static async Task<PageVisit> ClickPageAsync(IBrowser browser, string published, string variant, string address)
+	internal static async Task<PageVisit> ClickPageAsync(IBrowser browser, AppToOpen app, string address, string verdict)
 	{
-		var verdict = _verdicts[address];
 		// The script draws an avoidable render's reason as a warning.
 		var expectedWarning = verdict == KnownWrong ? "nothing it tracks changed since the last render" : null;
-		var visit = await VisitAsync(
-			browser,
-			published,
-			variant,
-			address,
-			$"count a click and report it as {verdict}",
-			ClickAsync,
-			expectedWarning
-		);
+		var visit = await VisitAsync(browser, app, address, $"count a click and report it as {verdict}", ClickAsync, expectedWarning);
 		if (!visit.Problems.IsEmpty && verdict == KnownWrong)
 			visit.Problems.Enqueue(
-				$"/{address} ({variant}) is there for a wrong \"avoidable\". If it's called necessary now, that limit is gone: take it out of "
+				$"/{address} ({app.Variant}) is there for a wrong \"avoidable\". If it's called necessary now, that limit is gone: take it out of "
 					+ "\"Trimmed apps and Native AOT\" in docs/how-it-works.md, and expect \"necessary\" here."
 			);
 		return visit;
@@ -137,20 +128,19 @@ public class TrackedPageTests(PackedLibraries packages)
 	/// <summary>Opens the page in a browser context of its own, and keeps a trace of it if there's a problem.</summary>
 	internal static async Task<PageVisit> VisitAsync(
 		IBrowser browser,
-		string published,
-		string variant,
+		AppToOpen app,
 		string address,
 		string expectation,
 		Func<IPage, Task> use,
 		string? expectedWarning = null
 	)
 	{
-		var which = $"/{address} ({variant})";
-		var files = Path.Combine(published, "wwwroot");
+		var which = $"/{address} ({app.Variant})";
 		await using var context = await browser.NewContextAsync();
 		// An app compiled with AOT is several times the size, which a CI runner's browser needs longer to load.
-		context.SetDefaultTimeout(variant.EndsWith(WebAssemblyAotTests.Aot, StringComparison.Ordinal) ? 60_000 : 15_000);
-		await context.RouteAsync("**/*", route => route.FulfillAsync(FileFor(route.Request.Url, files)));
+		context.SetDefaultTimeout(app.Variant.EndsWith(WebAssemblyAotTests.Aot, StringComparison.Ordinal) ? 60_000 : 15_000);
+		if (app.Server is null)
+			await context.RouteAsync("**/*", route => route.FulfillAsync(FileFor(route.Request.Url, app)));
 		await context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
 		var page = await context.NewPageAsync();
 		var visit = new PageVisit(address, which, [], []);
@@ -166,7 +156,7 @@ public class TrackedPageTests(PackedLibraries packages)
 
 		try
 		{
-			await page.GotoAsync(Address + address);
+			await page.GotoAsync((app.Server ?? Address) + address);
 			await use(page);
 		}
 		catch (Exception exception) when (exception is TimeoutException or PlaywrightException)
@@ -177,7 +167,7 @@ public class TrackedPageTests(PackedLibraries packages)
 			);
 		}
 
-		var trace = PublishedApps.LogPath($"{NameIn(address)}-{variant}.trace.zip");
+		var trace = PublishedApps.LogPath($"{NameIn(address)}-{app.Variant}.trace.zip");
 		await context.Tracing.StopAsync(new() { Path = !visit.Problems.IsEmpty ? trace : null });
 		return visit;
 	}
@@ -189,11 +179,12 @@ public class TrackedPageTests(PackedLibraries packages)
 		$$"""<!--Blazor:{"type":"webassembly","assembly":"TrackedPages","typeName":"TrackedPages.{{component}}","parameterDefinitions":"W10=","parameterValues":"W10="}-->""";
 
 	/// <summary>A path without an extension is one of the app's routes. A file that isn't there is a 404, which the console names.</summary>
-	private static RouteFulfillOptions FileFor(string url, string files)
+	private static RouteFulfillOptions FileFor(string url, AppToOpen app)
 	{
+		var files = Path.Combine(app.Published, "wwwroot");
 		var file = Path.Combine(files, Uri.UnescapeDataString(new Uri(url).AbsolutePath).TrimStart('/'));
 		if (!Path.HasExtension(file))
-			file = Path.Combine(files, "index.html");
+			file = Path.Combine(files, app.Index);
 		if (!File.Exists(file))
 			return new() { Status = 404 };
 		var address = new Uri(url).AbsolutePath.TrimStart('/');
@@ -211,6 +202,12 @@ public class TrackedPageTests(PackedLibraries packages)
 		};
 	}
 }
+
+/// <param name="Variant">How it was published, for messages and file names.</param>
+/// <param name="Published">The folder it was published to.</param>
+/// <param name="Server">The address it's served at, or null if the browser gets the published files from the test.</param>
+/// <param name="Index">The page that starts it, if the test serves it.</param>
+internal sealed record AppToOpen(string Variant, string Published, string? Server = null, string Index = "index.html");
 
 /// <summary>The page can still add to the queues while the test reads them, like after a timeout.</summary>
 /// <param name="Address">The page's, without the host.</param>

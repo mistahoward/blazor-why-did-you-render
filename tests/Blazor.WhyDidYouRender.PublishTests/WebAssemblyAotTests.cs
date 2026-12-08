@@ -8,53 +8,100 @@ using Xunit.Abstractions;
 namespace Blazor.WhyDidYouRender.PublishTests;
 
 /// <summary>
-/// The tracked pages and the verdict scenarios in one WebAssembly app, opened in Chromium. It's published as usual, where the
+/// Tracked pages and the verdict scenarios in one WebAssembly app, opened in Chromium. It's published as usual, where the
 /// browser interprets .NET's code, and with RunAOTCompilation. Both have to give the same verdicts.
 /// </summary>
 [Collection(nameof(PublishedApps))]
 public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper output)
 {
-	/// <summary>Set it to "true" to run the AOT case. CI does in a job of its own, because it needs the wasm-tools workload.</summary>
+	/// <summary>Set it to "true" to publish with AOT too. CI does in jobs of their own, because it needs a workload.</summary>
 	internal const string Switch = "PUBLISH_TEST_WASM_AOT";
+
+	/// <summary>Which of <see cref="_apps"/> to publish, with spaces between them. CI goes through the others once a week.</summary>
+	private const string AppsVariable = "PUBLISH_TEST_WASM_APPS";
 
 	private const string Interpreted = "interpreted";
 	internal const string Aot = "AOT";
 	private const string RuntimeLine = "runtime ";
+	private const string IndexBeforeNet10 = "index-before-net10.html";
 
 	/// <summary>Opened with nothing else running. A page that starts among others can lose a message just because that's slow.</summary>
 	private const string PageAlone = "Direct";
 
-	public static TheoryData<string> Compilations =>
-		Environment.GetEnvironmentVariable(Switch) == "true" ? [Interpreted, Aot] : [Interpreted];
+	private static readonly Dictionary<string, WebAssemblyApp> _apps = new()
+	{
+		["net10.0"] = new("net10.0", "wasm-tools"),
+		["net10.0-full"] = new("net10.0", "wasm-tools", "-p:TrimMode=full"),
+		["net9.0"] = new("net9.0", "wasm-tools-net9") { Index = IndexBeforeNet10 },
+		["net8.0"] = new("net8.0", "wasm-tools-net8") { Index = IndexBeforeNet10 },
+		["net10.0-web-app"] = new("net10.0", "wasm-tools") { Project = "WebApp", Assembly = "WebApp.Client" },
+	};
+
+	/// <summary>Apps/WebApp's. Each shows something new after a click.</summary>
+	private static readonly Dictionary<string, string> _webAppVerdicts = new()
+	{
+		[PageAlone] = "necessary",
+		["HostsTracker"] = "necessary",
+		["ShowsStaticState"] = "necessary",
+	};
+
+	public static TheoryData<string, string> Cases
+	{
+		get
+		{
+			var cases = new TheoryData<string, string>();
+			foreach (var app in (Environment.GetEnvironmentVariable(AppsVariable) ?? "net10.0").Split(' '))
+			{
+				cases.Add(app, Interpreted);
+				if (Environment.GetEnvironmentVariable(Switch) == "true")
+					cases.Add(app, Aot);
+			}
+			return cases;
+		}
+	}
 
 	[Theory]
-	[MemberData(nameof(Compilations))]
-	public async Task Pages_and_scenarios_get_the_verdicts_they_should(string compilation)
+	[MemberData(nameof(Cases))]
+	public async Task Pages_and_scenarios_get_the_verdicts_they_should(string app, string compilation)
 	{
+		Assert.True(_apps.TryGetValue(app, out var tested), $"{AppsVariable} has \"{app}\". It can have {string.Join(", ", _apps.Keys)}.");
+		var variant = $"{app}-{compilation}";
 		var isAot = compilation == Aot;
 		if (isAot)
-			await PublishedApps.AssertHasWebAssemblyToolsAsync(packages);
-		string[] options = isAot ? ["-p:WithScenarios=true", PublishedApps.WithAot] : ["-p:WithScenarios=true"];
+			await PublishedApps.AssertHasWorkloadAsync(packages, tested.Workload);
+		string[] options = ["-p:WithScenarios=true", .. tested.Options, .. isAot ? [PublishedApps.WithAot] : Array.Empty<string>()];
 		var clock = Stopwatch.StartNew();
-		var published = await PublishedApps.PublishAsync(packages, "TrackedPages", "net10.0", options);
-		var report = new StringBuilder().AppendLine($"Published ({compilation}) in {clock.Elapsed.TotalSeconds:0} s.");
+		var published = await PublishedApps.PublishAsync(packages, tested.Project, tested.Framework, options);
+		var report = new StringBuilder().AppendLine($"Published ({variant}) in {clock.Elapsed.TotalSeconds:0} s.");
 		var problems = new List<string>();
 
-		var log = $"{PublishedApps.LogPath(PublishedApps.NameOf("TrackedPages", "net10.0", options))}.publish.log";
-		problems.AddRange(ProblemsWithHowItWasCompiled(isAot, await File.ReadAllTextAsync(log), published, report));
+		var log = $"{PublishedApps.LogPath(PublishedApps.NameOf(tested.Project, tested.Framework, options))}.publish.log";
+		string[] assemblies = [PackedLibraries.Core, tested.Assembly];
+		problems.AddRange(ProblemsWithHowItWasCompiled(isAot, assemblies, await File.ReadAllTextAsync(log), published, report));
 
+		await using var server = tested.IsWebApp ? new RunningApp(published, $"{tested.Project}.dll", "Production") : null;
+		var address = server is null ? null : $"{(await server.WaitForLogAsync(@"Now listening on: (http://\S+)")).Groups[1].Value}/";
+		var opened = new AppToOpen(variant, published, address, tested.Index);
+		var verdicts = tested.IsWebApp ? _webAppVerdicts : TrackedPageTests.Verdicts;
 		using var playwright = await Playwright.CreateAsync();
-		await using var browser = await TrackedPageTests.LaunchAsync(playwright, compilation);
-		var alone = await TrackedPageTests.ClickPageAsync(browser, published, $"alone-{compilation}", PageAlone);
+		await using var browser = await TrackedPageTests.LaunchAsync(playwright, variant);
+		var alone = await TrackedPageTests.ClickPageAsync(
+			browser,
+			opened with
+			{
+				Variant = $"alone-{variant}",
+			},
+			PageAlone,
+			verdicts[PageAlone]
+		);
 		var scenarios = await TrackedPageTests.VisitAsync(
 			browser,
-			published,
-			compilation,
+			opened,
 			"Scenarios",
 			"run every scenario",
 			page => page.GetByText("Done").WaitForAsync()
 		);
-		var together = await TrackedPageTests.ClickEveryPageAsync(browser, published, compilation);
+		var together = await TrackedPageTests.ClickEveryPageAsync(browser, opened, verdicts);
 
 		problems.AddRange(ProblemsWithTheScenarios(scenarios, report));
 		problems.AddRange(ProblemsWithThePageAlone(alone, report));
@@ -66,8 +113,13 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 
 		output.WriteLine(report.ToString());
 		var console = visits.SelectMany(visit => visit.Console.Select(line => $"{line}").Prepend($"=== {visit.Which}"));
-		await File.WriteAllTextAsync(PublishedApps.LogPath($"WebAssembly-{compilation}.found.log"), report.ToString());
-		await File.WriteAllLinesAsync(PublishedApps.LogPath($"WebAssembly-{compilation}.console.log"), console);
+		await File.WriteAllTextAsync(PublishedApps.LogPath($"WebAssembly-{variant}.found.log"), report.ToString());
+		await File.WriteAllLinesAsync(PublishedApps.LogPath($"WebAssembly-{variant}.console.log"), console);
+		if (server is not null)
+		{
+			var everything = await server.WaitForLogAsync(@"(?s)\A.*\z");
+			await File.WriteAllTextAsync(PublishedApps.LogPath($"WebAssembly-{variant}.server.log"), everything.Value);
+		}
 		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
 	}
 
@@ -75,14 +127,20 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 	/// Two signs of AOT, for the library and for the app: the compiler's line in the publish's log, and the assembly's name in the
 	/// runtime the browser downloads. Compiled code is linked into that file, with the name of the assembly it's from.
 	/// </summary>
-	private static IEnumerable<string> ProblemsWithHowItWasCompiled(bool isAot, string log, string published, StringBuilder report)
+	private static IEnumerable<string> ProblemsWithHowItWasCompiled(
+		bool isAot,
+		string[] assemblies,
+		string log,
+		string published,
+		StringBuilder report
+	)
 	{
 		var compiled = Regex.Matches(log, @"\[\d+/\d+\] (\S+)\.dll -> \S+\.bc\b").Select(match => match.Groups[1].Value).ToHashSet();
 		var runtime = Assert.Single(Directory.GetFiles(Path.Combine(published, "wwwroot", "_framework"), "dotnet.native*.wasm"));
 		var code = File.ReadAllBytes(runtime);
 		report.AppendLine($"The AOT compiler's lines in the publish log: {compiled.Count} assemblies.");
 		report.AppendLine($"{Path.GetFileName(runtime)}: {code.Length / 1024.0 / 1024:0.0} MB.");
-		foreach (var assembly in new[] { PackedLibraries.Core, "TrackedPages" })
+		foreach (var assembly in assemblies)
 		{
 			var isInLog = compiled.Contains(assembly);
 			var isInRuntime = code.AsSpan().IndexOf(Encoding.UTF8.GetBytes(assembly)) >= 0;
@@ -131,4 +189,19 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 		visit.Console.FirstOrDefault(line => line.Text.Contains($"{TrackedPageTests.NameIn(visit.Address)} render #{render}"));
 
 	private static bool HasLostMessages(PageVisit visit) => visit.Console.Any(line => line.Text.Contains("weren't shown"));
+
+	/// <param name="Framework">What it targets.</param>
+	/// <param name="Workload">What AOT needs for that framework. The older ones have their own, with the same SDK.</param>
+	/// <param name="Options">How else it's published.</param>
+	private sealed record WebAssemblyApp(string Framework, string Workload, params string[] Options)
+	{
+		public string Project { get; init; } = "TrackedPages";
+
+		/// <summary>The one with the tracked components, which runs in the browser.</summary>
+		public string Assembly { get; init; } = "TrackedPages";
+
+		public string Index { get; init; } = "index.html";
+
+		public bool IsWebApp => Project == "WebApp";
+	}
 }

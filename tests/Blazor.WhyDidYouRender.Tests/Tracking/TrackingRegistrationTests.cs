@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Blazor.WhyDidYouRender.Components;
 using Blazor.WhyDidYouRender.Configuration;
@@ -283,9 +284,14 @@ public class OptionsHolderTests
 	[Theory]
 	[InlineData(-1, 10, 5.0, "MaxTrackedFieldsPerComponent can't be negative (it's -1).")]
 	[InlineData(50, -1, 5.0, "MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).")]
-	[InlineData(50, 10, -0.5, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
-	[InlineData(50, 10, double.PositiveInfinity, "FrequentRerenderThreshold must be zero or more renders per second (it's {0}).")]
-	public void Values_that_cannot_mean_anything_are_errors(int maxFields, int maxChanges, double threshold, string expected)
+	[InlineData(50, 10, -0.5, "FrequentRerenderThreshold must be zero or more renders per second (it's -0.5).")]
+	[InlineData(50, 10, double.PositiveInfinity, "FrequentRerenderThreshold must be zero or more renders per second (it's Infinity).")]
+	public void Values_that_cannot_mean_anything_are_errors_worded_the_same_in_every_culture(
+		int maxFields,
+		int maxChanges,
+		double threshold,
+		string expected
+	)
 	{
 		var config = new WhyDidYouRenderConfig
 		{
@@ -294,8 +300,56 @@ public class OptionsHolderTests
 			FrequentRerenderThreshold = threshold,
 		};
 
-		// The threshold is printed the way the current culture writes numbers.
-		Assert.Equal([string.Format(expected, threshold)], WhyDidYouRenderConfigValidator.Validate(config).Errors);
+		Assert.Equal(expected, Assert.Single(ValidateInAnotherCulture(config).Errors));
+	}
+
+	[Fact]
+	public void Negative_enum_settings_are_worded_the_same_in_every_culture()
+	{
+		var config = new WhyDidYouRenderConfig
+		{
+			OpenTelemetrySpans = (TelemetrySpans)(-1),
+			Verbosity = (TrackingVerbosity)(-2),
+			Output = (TrackingOutput)(-16),
+		};
+
+		Assert.Equal(
+			["OpenTelemetrySpans has no setting -1.", "Verbosity has no setting -2.", "Output has no setting -16 (it's -16)."],
+			ValidateInAnotherCulture(config).Errors
+		);
+	}
+
+	[Fact]
+	public void The_nothing_written_warning_is_worded_the_same_in_every_culture()
+	{
+		var config = new WhyDidYouRenderConfig { Output = (TrackingOutput)(-16) };
+
+		var warning = Assert.Single(ValidateInAnotherCulture(config).Warnings);
+
+		Assert.Equal("Tracking is on but nothing is written anywhere: Output is -16.", warning);
+	}
+
+	/// <summary>
+	/// Validates where numbers are written as in Swedish. The culture is built here, so the machine's own data doesn't
+	/// matter, and nothing awaits while it's set, so no other test sees it.
+	/// </summary>
+	private static ConfigValidationResult ValidateInAnotherCulture(WhyDidYouRenderConfig config)
+	{
+		var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+		culture.NumberFormat.NegativeSign = "\u2212";
+		culture.NumberFormat.NumberDecimalSeparator = ",";
+		culture.NumberFormat.PositiveInfinitySymbol = "\u221e";
+
+		var previous = CultureInfo.CurrentCulture;
+		CultureInfo.CurrentCulture = culture;
+		try
+		{
+			return WhyDidYouRenderConfigValidator.Validate(config);
+		}
+		finally
+		{
+			CultureInfo.CurrentCulture = previous;
+		}
 	}
 
 	[Fact]

@@ -138,6 +138,11 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   boundary's `CurrentException` is one, so a boundary never gets "avoidable".
 - A field, parameter or service declared as a record or class that can't change, when the object in it is of one that
   derives from it and can. A plain `record Shape(string Name)` that isn't `sealed` is fine until it's a `MutableShape`.
+- An object whose class the tracker can't look into, because one of its fields is of a type that can't be loaded (its
+  assembly wasn't deployed, say). It could hold anything, so it counts as mutable wherever it is: in a field, a
+  parameter, a service, a collection or another object. When the tracker finds that out, it logs what couldn't be loaded,
+  once for that component type. It doesn't always look where something else makes it "can't tell" already, like a field
+  declared as an interface.
 - Something that holds a record or class that isn't `sealed`, even an immutable one: a record inside another record or
   a tuple, the items of an `ImmutableList<Shape>`, or a dictionary's keys or values, marked or not. The tracker doesn't
   look at every object in there, and any of them could be a `MutableShape`. The items of a list or set marked

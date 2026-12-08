@@ -28,13 +28,13 @@ public class CatalogVerdictTests
 	}
 
 	[Fact]
-	public void An_error_boundary_that_changes_its_exception_in_place_is_never_called_avoidable()
+	public async Task An_error_boundary_that_changes_its_exception_in_place_is_never_called_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<HostedBoundary>(p => p.AddChildContent<Thrower>());
 
-		cut.InvokeAsync(() => cut.Instance.AddNote("seen by support"));
+		await cut.InvokeAsync(() => cut.Instance.AddNote("seen by support"));
 
 		Assert.Contains("seen by support", cut.Markup);
 		var render = tracking.LastFor<HostedBoundary>();
@@ -48,14 +48,14 @@ public class CatalogVerdictTests
 	}
 
 	[Fact]
-	public void A_component_that_changes_the_service_it_owns_is_never_called_avoidable()
+	public async Task A_component_that_changes_the_service_it_owns_is_never_called_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		bunit.Services.AddScoped<Cart>();
 		var cut = bunit.Render<HostedCartOwner>();
 
-		cut.InvokeAsync(() => cut.Instance.AddToCart());
+		await cut.InvokeAsync(() => cut.Instance.AddToCart());
 
 		Assert.Equal("1", cut.Markup);
 		var render = tracking.LastFor<HostedCartOwner>();

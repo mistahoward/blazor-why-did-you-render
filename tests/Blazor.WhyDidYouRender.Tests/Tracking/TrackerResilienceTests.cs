@@ -13,68 +13,68 @@ namespace Blazor.WhyDidYouRender.Tests.Tracking;
 public class TrackerResilienceTests
 {
 	[Fact]
-	public void A_collection_that_changes_while_it_is_copied_makes_the_render_cannot_tell_and_names_it()
+	public async Task A_collection_that_changes_while_it_is_copied_makes_the_render_cannot_tell_and_names_it()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<ItemList>();
 
 		cut.Instance.Source.AddDuringNextCopy = 3;
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
 	}
 
 	[Fact]
-	public void The_render_after_a_failed_copy_has_nothing_to_compare_with_and_the_one_after_that_does()
+	public async Task The_render_after_a_failed_copy_has_nothing_to_compare_with_and_the_one_after_that_does()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<ItemList>();
 		cut.Instance.Source.AddDuringNextCopy = 3;
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		// Back to what the first render had. The second one showed the 3, so this render is needed.
 		cut.Instance.Source.Remove(3);
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<ItemList>().Verdict);
 		Assert.Empty(tracking.LastFor<ItemList>().UnobservedFields);
 	}
 
 	[Fact]
-	public void A_change_the_failed_copy_missed_is_not_blamed_on_the_next_render()
+	public async Task A_change_the_failed_copy_missed_is_not_blamed_on_the_next_render()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<ItemList>();
 		cut.Instance.Source.AddDuringNextCopy = 3;
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		AssertCannotSee(nameof(ItemList.Items), tracking.LastFor<ItemList>());
 	}
 
 	[Fact]
-	public void A_property_that_throws_on_the_first_render_is_not_a_change_on_the_second()
+	public async Task A_property_that_throws_on_the_first_render_is_not_a_change_on_the_second()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<LateTitle>();
 
 		cut.Instance.IsReady = true;
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		AssertCannotSee(nameof(LateTitle.Title), tracking.LastFor<LateTitle>());
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<LateTitle>().Verdict);
 	}
 
 	[Fact]
-	public void A_property_that_always_throws_keeps_every_render_from_being_called_avoidable()
+	public async Task A_property_that_always_throws_keeps_every_render_from_being_called_avoidable()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -82,7 +82,7 @@ public class TrackerResilienceTests
 
 		for (var i = 0; i < 2; i++)
 		{
-			cut.InvokeAsync(cut.Instance.Refresh);
+			await cut.InvokeAsync(cut.Instance.Refresh);
 			AssertCannotSee(nameof(LateTitle.Title), tracking.LastFor<LateTitle>());
 		}
 	}
@@ -99,7 +99,7 @@ public class TrackerResilienceTests
 	}
 
 	[Fact]
-	public void A_member_whose_Equals_throws_makes_only_that_render_cannot_tell_and_names_it()
+	public async Task A_member_whose_Equals_throws_makes_only_that_render_cannot_tell_and_names_it()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -108,26 +108,26 @@ public class TrackerResilienceTests
 		for (var amount = 1; amount <= 2; amount++)
 		{
 			cut.Instance.Price = new Money(amount);
-			cut.InvokeAsync(cut.Instance.Refresh);
+			await cut.InvokeAsync(cut.Instance.Refresh);
 			AssertCannotSee(nameof(PriceTag<Plain>.Price), tracking.LastFor<PriceTag<Plain>>());
 		}
 
 		// Both values were read, so the next render has the last one's to compare with.
 		cut.Instance.Price = new Money(2);
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<PriceTag<Plain>>().Verdict);
 		AssertReportedOnce<PriceTag<Plain>>(tracking);
 	}
 
 	[Fact]
-	public void A_change_beside_a_member_whose_Equals_throws_is_still_necessary()
+	public async Task A_change_beside_a_member_whose_Equals_throws_is_still_necessary()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<PriceTag<Beside>>();
 
 		(cut.Instance.Price, cut.Instance.Title) = (new Money(1), "new");
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 
 		var render = tracking.LastFor<PriceTag<Beside>>();
 		Assert.Equal(RenderVerdict.Necessary, render.Verdict);

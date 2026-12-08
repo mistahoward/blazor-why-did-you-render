@@ -141,19 +141,19 @@ public class CollectionWithItsOwnStateTests
 
 	[Theory]
 	[MemberData(nameof(CollectionsThatAreOnlyTheirItems))]
-	public void A_collection_with_nothing_but_its_items_still_gets_a_verdict(Type declaredType, object items)
+	public Task A_collection_with_nothing_but_its_items_still_gets_a_verdict(Type declaredType, object items)
 	{
-		var assert = new Action<object>(AssertAvoidableWhenNothingChanged<object>).Method.GetGenericMethodDefinition();
-		assert.MakeGenericMethod(declaredType).Invoke(null, [items]);
+		var assert = new Func<object, Task>(AssertAvoidableWhenNothingChanged<object>).Method.GetGenericMethodDefinition();
+		return (Task)assert.MakeGenericMethod(declaredType).Invoke(null, [items])!;
 	}
 
-	private static void AssertAvoidableWhenNothingChanged<T>(T items)
+	private static async Task AssertAvoidableWhenNothingChanged<T>(T items)
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<Holder<T>>(p => p.Add(c => c.Passed, items));
 
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Holder<T>>().Verdict);
 
 		cut.Render(p => p.Add(c => c.Passed, items));
@@ -239,11 +239,14 @@ public class CollectionWithItsOwnStateTests
 
 		public RenderEvent Refresh(Action change)
 		{
+			// Waited for, not awaited: the constructor calls this too. An exception in there still fails the test.
 			_cut.InvokeAsync(() =>
-			{
-				change();
-				_cut.Instance.Refresh();
-			});
+				{
+					change();
+					_cut.Instance.Refresh();
+				})
+				.GetAwaiter()
+				.GetResult();
 			Assert.Empty(_tracking.Failures);
 			return _tracking.LastFor<Pager>();
 		}

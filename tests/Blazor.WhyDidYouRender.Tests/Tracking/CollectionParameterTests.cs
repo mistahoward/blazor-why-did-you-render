@@ -15,20 +15,20 @@ namespace Blazor.WhyDidYouRender.Tests.Tracking;
 public class CollectionParameterTests
 {
 	[Fact]
-	public void A_change_the_component_already_rendered_is_not_a_change_when_the_parent_renders()
+	public async Task A_change_the_component_already_rendered_is_not_a_change_when_the_parent_renders()
 	{
 		List<string> tags = ["a"];
 		using var editor = new TrackedEditor(tags);
-		AssertChange(editor.Change(() => tags.Add("b")), isSetByTheComponent: true);
+		AssertChange(await editor.Change(() => tags.Add("b")), isSetByTheComponent: true);
 
 		AssertNothingChanged(editor.Pass(tags));
 	}
 
 	[Fact]
-	public void A_parent_that_takes_back_a_rendered_change_is_what_changed_it()
+	public async Task A_parent_that_takes_back_a_rendered_change_is_what_changed_it()
 	{
 		using var editor = new TrackedEditor(["a"]);
-		editor.Change(() => editor.Instance.Tags = ["a", "b"]);
+		await editor.Change(() => editor.Instance.Tags = ["a", "b"]);
 
 		AssertChange(editor.Pass(["a"]), isSetByTheComponent: false);
 		Assert.Equal("a", editor.Markup);
@@ -115,7 +115,7 @@ public class CollectionParameterTests
 	}
 
 	[Fact]
-	public void IgnoreState_leaves_out_the_components_own_changes_and_not_what_the_parent_passes()
+	public async Task IgnoreState_leaves_out_the_components_own_changes_and_not_what_the_parent_passes()
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
@@ -126,7 +126,7 @@ public class CollectionParameterTests
 		AssertNothingChanged(tracking.LastFor<Sorted>());
 
 		cut.Instance.Items.Add("c");
-		cut.InvokeAsync(cut.Instance.Refresh);
+		await cut.InvokeAsync(cut.Instance.Refresh);
 		Assert.Equal(RenderVerdict.Avoidable, tracking.LastFor<Sorted>().Verdict);
 	}
 
@@ -195,10 +195,10 @@ public class CollectionParameterTests
 
 		public int ExpectedFailures { get; init; }
 
-		public RenderEvent Change(Action change)
+		public async Task<RenderEvent> Change(Action change)
 		{
 			change();
-			_cut.InvokeAsync(Instance.Refresh);
+			await _cut.InvokeAsync(Instance.Refresh);
 			return Last();
 		}
 

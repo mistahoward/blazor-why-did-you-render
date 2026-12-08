@@ -121,12 +121,16 @@ public class ParameterVerdictTests
 	{
 		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
-		var saved = 0;
-		var cut = bunit.Render<CallbackChild>(p => p.Add(c => c.OnSave, () => saved++));
+		var parent = new HandlerReceiver();
+		var saved = new List<int>();
+		var cut = bunit.Render<CallbackChild>(p => p.Add(c => c.OnSave, SaveItem(1)));
 
-		cut.Render(p => p.Add(c => c.OnSave, () => saved += 2));
+		cut.Render(p => p.Add(c => c.OnSave, SaveItem(1)));
 
-		Assert.Equal(ParameterChangeKind.CannotCompare, Assert.Single(tracking.LastFor<CallbackChild>().Triggers.Parameters).Kind);
+		AssertCannotBeCompared(tracking.LastFor<CallbackChild>());
+
+		// As Razor passes OnSave="() => Save(item)" from a loop: the same code every time, around a new capture of the item.
+		EventCallback SaveItem(int item) => EventCallback.Factory.Create(parent, () => saved.Add(item));
 	}
 
 	[Fact]

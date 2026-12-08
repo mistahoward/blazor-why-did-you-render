@@ -1,0 +1,1 @@
+-   **A parameter whose type can't be read no longer turns the browser console output off.** If an object a component is passed has a field from an assembly that wasn't deployed, say, the render is shown like any other, without a tip.

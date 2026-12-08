@@ -199,6 +199,7 @@ Without a primary constructor, mark the field you keep the service in. On the pa
 ### `[IgnoreStateTracking]`
 
 On a component class: don't compare its fields. Its parameters are still compared, and its renders still reported.
+`Reason` is a note for whoever reads the code.
 
 ### `[StateTrackingOptions]`
 

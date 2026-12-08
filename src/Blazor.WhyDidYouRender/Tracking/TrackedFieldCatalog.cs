@@ -114,6 +114,9 @@ internal sealed class FieldPlan(
 	/// </summary>
 	public TrackedMember[] TrustedMembers { get; } = trustedMembers;
 
+	/// <summary>Why the declared type of a member that can't be seen into couldn't be inspected, if that's why.</summary>
+	public Exception? LoadFailure { get; init; }
+
 	/// <summary>Members marked <c>[IgnoreState]</c> that are compared all the same, for what the parent passes.</summary>
 	public string[] IgnoredNames { get; } = [.. members.Where(m => m.Ignore is not null).Select(m => m.DisplayName)];
 
@@ -232,10 +235,14 @@ internal sealed class TrackedFieldCatalog
 		var unobserved = others[false].Select(m => m.DisplayName).ToArray();
 		var unobservedServices = services[false].Select(m => m.DisplayName).ToArray();
 		var trusted = others[true].Concat(services[true]).Where(m => m.CanHoldASubclass).ToArray();
+		var loadFailures = others[false].Concat(services[false]).Select(m => ValueComparer.LoadFailureOf(m.ValueType));
 
 		return kept.Length == 0 && unobserved.Length == 0 && unobservedServices.Length == 0 && trusted.Length == 0
 			? FieldPlan.Empty
-			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved, unobservedServices, trusted);
+			: new FieldPlan([.. kept.Select(k => k.Member)], [.. kept.Select(k => k.Mode)], unobserved, unobservedServices, trusted)
+			{
+				LoadFailure = loadFailures.FirstOrDefault(failure => failure is not null),
+			};
 	}
 
 	/// <summary>

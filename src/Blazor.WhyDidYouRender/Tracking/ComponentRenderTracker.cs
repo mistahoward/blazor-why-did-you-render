@@ -158,8 +158,7 @@ public sealed class ComponentRenderTracker
 				_pendingParameterChanges.AddRange(changes);
 
 			// The same kind as a failed comparison between renders: a [TrackState] parameter can fail both, and it's one problem.
-			if (failure is not null)
-				ReportOnce(TrackingFailure.State, failure);
+			ReportOnce(TrackingFailure.State, failure);
 		}
 		catch (Exception exception)
 		{
@@ -687,7 +686,7 @@ public sealed class ComponentRenderTracker
 	{
 		try
 		{
-			var copy = ValueComparer.Capture(passed, ComparisonMode.Collection);
+			var copy = Capture(passed, ComparisonMode.Collection);
 			var isTheSame = ValueComparer.AreEqual(_currentState[index], copy, ComparisonMode.Collection);
 			return isTheSame ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
 		}
@@ -739,6 +738,7 @@ public sealed class ComponentRenderTracker
 			_previousState = Array.ConvertAll(plan.Members, LastCaptured);
 			_currentState = new object?[plan.Members.Length];
 			_plan = plan;
+			ReportOnce(TrackingFailure.State, plan.LoadFailure);
 		}
 
 		// With the settings, not the plan: components with nothing to compare share one plan under any settings.
@@ -810,7 +810,11 @@ public sealed class ComponentRenderTracker
 		{
 			_previousAttributes = attributes.Read(_component) is { } value ? ValueComparer.CopyAttributes(value) ?? _unread : null;
 			var areLeftOut = !options.TrackParameterChanges && _previousAttributes is not (null or AttributePair[] { Length: 0 });
-			isSettled = isSettled || (!areLeftOut && ParameterDiff.AreSurelyEqual(previous, _previousAttributes));
+			if (!isSettled && !areLeftOut)
+			{
+				isSettled = ParameterDiff.AreSurelyEqual(previous, _previousAttributes, out var failure);
+				ReportOnce(TrackingFailure.State, failure);
+			}
 		}
 		catch (Exception exception)
 		{
@@ -822,14 +826,21 @@ public sealed class ComponentRenderTracker
 	}
 
 	/// <summary>Whether a value can change without being replaced, by its own type instead of the one its member is declared as.</summary>
-	private static bool CanChangeInPlace(object? value, ComparisonMode mode) =>
-		value switch
-		{
-			// A copy says it itself.
-			null or CollectionSnapshot => false,
-			_ when mode == ComparisonMode.Collection => !ValueComparer.CollectionCopyShowsEveryChange(value.GetType()),
-			_ => !ValueComparer.CannotChangeInPlace(value.GetType()),
-		};
+	private bool CanChangeInPlace(object? value, ComparisonMode mode)
+	{
+		// A copy says it itself.
+		if (value is null or CollectionSnapshot)
+			return false;
+
+		var type = value.GetType();
+		var cannotChange =
+			mode == ComparisonMode.Collection
+				? ValueComparer.CollectionCopyShowsEveryChange(type)
+				: ValueComparer.CannotChangeInPlace(type);
+		if (!cannotChange)
+			ReportOnce(TrackingFailure.State, ValueComparer.LoadFailureOf(type));
+		return !cannotChange;
+	}
 
 	/// <summary>Whether a <c>DotNetObjectReference</c> hands out nothing but this component, whose state is tracked already.</summary>
 	private bool IsNullOrToThisComponent(object? reference)
@@ -850,13 +861,20 @@ public sealed class ComponentRenderTracker
 	{
 		try
 		{
-			return ValueComparer.Capture(member.Read(_component), mode);
+			return Capture(member.Read(_component), mode);
 		}
 		catch (Exception exception)
 		{
 			ReportOnce(TrackingFailure.State, exception);
 			return _unread;
 		}
+	}
+
+	private object? Capture(object? value, ComparisonMode mode)
+	{
+		var captured = ValueComparer.Capture(value, mode);
+		ReportOnce(TrackingFailure.State, (captured as CollectionSnapshot)?.LoadFailure);
+		return captured;
 	}
 
 	/// <summary>
@@ -867,7 +885,11 @@ public sealed class ComponentRenderTracker
 	{
 		try
 		{
-			return ValueComparer.AreEqual(previous, current, mode);
+			var areEqual = ValueComparer.AreEqual(previous, current, mode);
+			var isNewButEqual = areEqual && !ReferenceEquals(previous, current) && current is not CollectionSnapshot;
+			if (isNewButEqual)
+				ReportOnce(TrackingFailure.State, ValueComparer.LoadFailureOf(current!.GetType()));
+			return areEqual;
 		}
 		catch (Exception exception)
 		{
@@ -926,9 +948,9 @@ public sealed class ComponentRenderTracker
 		ReportOnce(failure, exception);
 	}
 
-	private void ReportOnce(TrackingFailure failure, Exception exception)
+	private void ReportOnce(TrackingFailure failure, Exception? exception)
 	{
-		if (!TrackedFieldCatalog.TryMarkFailureReported(_componentType, failure))
+		if (exception is null || !TrackedFieldCatalog.TryMarkFailureReported(_componentType, failure))
 			return;
 
 		try

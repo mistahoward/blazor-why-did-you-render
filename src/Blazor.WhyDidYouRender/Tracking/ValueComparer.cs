@@ -50,6 +50,9 @@ internal sealed record CollectionSnapshot(object?[] Items, int Count)
 	/// <summary>Whether an item can change in place. This holds the item itself, so it would look the same.</summary>
 	public bool HasMutableItems { get; init; }
 
+	/// <summary>Why the first item that counts as mutable couldn't be inspected, if that's why it does.</summary>
+	public Exception? LoadFailure { get; init; }
+
 	public bool ShowsEveryChange => !IsTruncated && !HasOtherState && !HasMutableItems;
 }
 
@@ -77,7 +80,8 @@ internal static class ValueComparer
 		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> FieldsToCompare = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<Func<object, int>?>> CountReader = new();
 		public readonly ConditionalWeakTable<Type, StrongBox<FieldInfo[]?>> WrappedCollections = new();
-		public readonly ConditionalWeakTable<Type, StrongBox<(bool AsDeclared, bool ForCertain)>> IsImmutable = new();
+		public readonly ConditionalWeakTable<Type, StrongBox<(bool AsDeclared, bool ForCertain, Exception? LoadFailure)>> IsImmutable =
+			new();
 		public readonly ConditionalWeakTable<Type, StrongBox<bool>> CopyShowsEveryChange = new();
 	}
 
@@ -125,14 +129,38 @@ internal static class ValueComparer
 	public static bool CanBeDerivedFrom(Type declaredType) =>
 		declaredType.IsClass && !declaredType.IsSealed && !IsKnownImmutable(declaredType);
 
-	private static (bool AsDeclared, bool ForCertain) Immutability(Type type) =>
-		_caches
-			.IsImmutable.GetValue(
-				type,
-				static t =>
-					new((ComputeIsImmutable(t, trustsDeclaredTypes: true, []), ComputeIsImmutable(t, trustsDeclaredTypes: false, [])))
-			)
-			.Value;
+	/// <summary>
+	/// Why a type couldn't be inspected, or null if it could. Something it holds is declared as a type that can't be loaded,
+	/// because its assembly wasn't deployed, say. It could hold anything then, so it counts as one that changes in place.
+	/// </summary>
+	public static Exception? LoadFailureOf(Type type) => Immutability(type).LoadFailure;
+
+	private static (bool AsDeclared, bool ForCertain, Exception? LoadFailure) Immutability(Type type) =>
+		_caches.IsImmutable.GetValue(type, static t => new(InspectImmutability(t))).Value;
+
+	/// <summary>The cache keeps a failure like any other answer, so it isn't thrown again at every render.</summary>
+	private static (bool AsDeclared, bool ForCertain, Exception? LoadFailure) InspectImmutability(Type type)
+	{
+		try
+		{
+			return (
+				ComputeIsImmutable(type, trustsDeclaredTypes: true, []),
+				ComputeIsImmutable(type, trustsDeclaredTypes: false, []),
+				null
+			);
+		}
+		catch (Exception exception) when (IsLoadFailure(exception))
+		{
+			return (false, false, exception);
+		}
+	}
+
+	/// <summary>
+	/// What reflection throws for a type that can't be loaded. Anything else is a bug here, or reflection that can't be
+	/// trusted at all, which <see cref="FieldVisibility"/> has to hear about, so it isn't taken for an answer.
+	/// </summary>
+	private static bool IsLoadFailure(Exception exception) =>
+		exception is TypeLoadException or FileNotFoundException or FileLoadException or BadImageFormatException;
 
 	private static bool ComputeIsImmutable(Type type, bool trustsDeclaredTypes, HashSet<Type> visiting)
 	{
@@ -262,6 +290,7 @@ internal static class ValueComparer
 
 		var hasOtherState = HasStateBesidesItsItems(value!);
 		var hasMutableItems = false;
+		Exception? loadFailure = null;
 		var items = new List<object?>();
 		foreach (var item in (IEnumerable)value!)
 		{
@@ -272,12 +301,22 @@ internal static class ValueComparer
 				return new CollectionSnapshot([.. items], Math.Max(readCount(value!), MaxCollectionItems + 1))
 				{
 					HasOtherState = hasOtherState,
+					LoadFailure = loadFailure,
 				};
 			items.Add(item);
-			hasMutableItems = hasMutableItems || (item is not null && !CannotChangeInPlace(item.GetType()));
+			if (hasMutableItems || item is null || CannotChangeInPlace(item.GetType()))
+				continue;
+
+			hasMutableItems = true;
+			loadFailure = LoadFailureOf(item.GetType());
 		}
 
-		return new CollectionSnapshot([.. items], items.Count) { HasOtherState = hasOtherState, HasMutableItems = hasMutableItems };
+		return new CollectionSnapshot([.. items], items.Count)
+		{
+			HasOtherState = hasOtherState,
+			HasMutableItems = hasMutableItems,
+			LoadFailure = loadFailure,
+		};
 	}
 
 	/// <summary>
@@ -418,16 +457,33 @@ internal static class ValueComparer
 	}
 
 	/// <summary>
-	/// The fields to compare a type by, or null for one its own equality settles: a known immutable type, or one
-	/// with no value equality, where only the same instance is equal.
+	/// The fields to compare a type by, or null for one its own equality settles: a known immutable type, one with no
+	/// value equality, where only the same instance is equal, or one with a field that can't be read, which is never
+	/// called unchanged.
 	/// </summary>
 	private static FieldInfo[]? FieldsToCompare(Type type) =>
 		_caches
 			.FieldsToCompare.GetValue(
 				type,
-				static t => new(IsKnownImmutable(t) || !DefinesValueEquality(t) ? null : [.. InstanceFields(t)])
+				static t => new(IsKnownImmutable(t) || !DefinesValueEquality(t) ? null : ReadableFieldsOrNull(t))
 			)
 			.Value;
+
+	/// <summary>
+	/// Asks for every field's type, since reading the field would throw at each comparison if it can't be loaded.
+	/// <see cref="LoadFailureOf"/> doesn't say: it stops at the first field that shows the type can change.
+	/// </summary>
+	private static FieldInfo[]? ReadableFieldsOrNull(Type type)
+	{
+		try
+		{
+			return [.. InstanceFields(type).Where(field => field.FieldType is not null)];
+		}
+		catch (Exception exception) when (IsLoadFailure(exception))
+		{
+			return null;
+		}
+	}
 
 	private static bool AreSameElements(CollectionSnapshot previous, CollectionSnapshot current)
 	{

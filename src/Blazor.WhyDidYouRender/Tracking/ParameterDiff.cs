@@ -20,8 +20,8 @@ internal static class ParameterDiff
 	/// <param name="isPreviousKnown">Whether there's a last call to compare unmatched values with. If not, they can't be compared.</param>
 	/// <param name="unmatchedValues">The unmatched values from this call, to keep for the next one.</param>
 	/// <param name="failure">
-	/// The first exception from the component's own code (a value's <c>Equals</c> or a getter), if any. The
-	/// parameter it came from can't be compared this time, and the rest still are.
+	/// The first exception from the component's own code (a value's <c>Equals</c> or a getter) or from inspecting a
+	/// value's type, if any. The parameter it came from can't be compared this time, and the rest still are.
 	/// </param>
 	public static List<ParameterChange> Compute(
 		object component,
@@ -46,7 +46,7 @@ internal static class ParameterDiff
 				try
 				{
 					previous = member.Read(component);
-					kind = Classify(member, previous, parameter.Value);
+					kind = Classify(member, previous, parameter.Value, ref failure);
 				}
 				catch (Exception exception)
 				{
@@ -84,27 +84,31 @@ internal static class ParameterDiff
 	/// Whether two renders' captured attributes have the same names in the same order, each with a value that's unchanged by
 	/// the rules for one the parent passes. Null is none at all, and anything but an array of pairs isn't a full copy.
 	/// </summary>
-	public static bool AreSurelyEqual(object? previous, object? current)
+	/// <param name="previous">The last render's copy.</param>
+	/// <param name="current">This render's copy.</param>
+	/// <param name="failure">Why a value's type couldn't be inspected, if that's why they aren't.</param>
+	public static bool AreSurelyEqual(object? previous, object? current, out Exception? failure)
 	{
+		failure = null;
 		if (previous is not AttributePair[] previousPairs || current is not AttributePair[] currentPairs)
 			return previous is null && current is null;
 
 		var areSame = previousPairs.Length == currentPairs.Length;
 		for (var i = 0; areSame && i < currentPairs.Length; i++)
-			areSame = IsUnchanged(previousPairs[i], currentPairs[i]);
+			areSame = IsUnchanged(previousPairs[i], currentPairs[i], ref failure);
 		return areSame;
 	}
 
-	private static bool IsUnchanged(AttributePair previous, AttributePair current) =>
+	private static bool IsUnchanged(AttributePair previous, AttributePair current, ref Exception? failure) =>
 		previous.Key == current.Key
-		&& ClassifyValue(previous.Value, current.Value, ComparisonMode.Value)
+		&& ClassifyValue(previous.Value, current.Value, ComparisonMode.Value, ref failure)
 			is ParameterChangeKind.Unchanged
 				or ParameterChangeKind.EqualValue;
 
 	/// <summary>Forgets every type, after Hot Reload changed some.</summary>
 	public static void ClearCache() => EventCallbackFields.ClearCache();
 
-	private static ParameterChangeKind Classify(ParameterMember member, object? previous, object? current)
+	private static ParameterChangeKind Classify(ParameterMember member, object? previous, object? current, ref Exception? failure)
 	{
 		// The component may have changed its items in place, so what it has now isn't what the last render showed. The
 		// tracker settles this one at the render, from the copies it makes there.
@@ -118,10 +122,10 @@ internal static class ParameterDiff
 		if (isSameJavaScriptObject)
 			return ParameterChangeKind.Unchanged;
 
-		return ClassifyValue(previous, current, TrackedFieldCatalog.ModeFor(member.Track) ?? ComparisonMode.Value);
+		return ClassifyValue(previous, current, TrackedFieldCatalog.ModeFor(member.Track) ?? ComparisonMode.Value, ref failure);
 	}
 
-	private static ParameterChangeKind ClassifyValue(object? previous, object? current, ComparisonMode mode)
+	private static ParameterChangeKind ClassifyValue(object? previous, object? current, ComparisonMode mode, ref Exception? failure)
 	{
 		if (previous is null || current is null)
 			return previous is null && current is null ? ParameterChangeKind.Unchanged : ParameterChangeKind.Changed;
@@ -147,7 +151,7 @@ internal static class ParameterDiff
 		if (isSameInstance)
 		{
 			// The parent may have changed it in place before passing it again, unless its type can't change.
-			return ValueComparer.CannotChangeInPlace(current.GetType()) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
+			return CannotChangeInPlace(current, ref failure) ? ParameterChangeKind.Unchanged : ParameterChangeKind.CannotCompare;
 		}
 
 		if (!ValueComparer.AreEqual(previous, current, mode))
@@ -155,12 +159,18 @@ internal static class ParameterDiff
 
 		// Equal says nothing about what it holds: a record or tuple holding a list compares the list by
 		// reference, and an entity may compare only its Id. Only a type that can't change sees every change.
-		if (!ValueComparer.CannotChangeInPlace(current.GetType()))
+		if (!CannotChangeInPlace(current, ref failure))
 			return ParameterChangeKind.CannotCompare;
 
 		return current.GetType().IsValueType || ValueComparer.IsSimpleType(current.GetType())
 			? ParameterChangeKind.Unchanged
 			: ParameterChangeKind.EqualValue;
+	}
+
+	private static bool CannotChangeInPlace(object value, ref Exception? failure)
+	{
+		failure ??= ValueComparer.LoadFailureOf(value.GetType());
+		return ValueComparer.CannotChangeInPlace(value.GetType());
 	}
 
 	public static bool IsEventCallback(Type type) =>
@@ -235,7 +245,7 @@ internal static class ParameterDiff
 			ParameterChangeKind valueKind;
 			try
 			{
-				valueKind = ClassifyValue(previousValue, value, ComparisonMode.Value);
+				valueKind = ClassifyValue(previousValue, value, ComparisonMode.Value, ref failure);
 			}
 			catch (Exception exception)
 			{

@@ -318,7 +318,7 @@ internal static class RenderEventFormatter
 	{
 		try
 		{
-			return !ValueComparer.CannotChangeInPlace(type);
+			return ValueComparer.LoadFailureOf(type) is null && !ValueComparer.CannotChangeInPlace(type);
 		}
 		catch (Exception)
 		{

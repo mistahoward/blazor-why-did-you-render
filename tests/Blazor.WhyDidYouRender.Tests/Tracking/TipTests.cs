@@ -206,15 +206,19 @@ public class TipTests
 	}
 
 	[Fact]
-	public void A_parameter_whose_type_cannot_be_read_gets_no_tip_and_the_browser_still_shows_every_render()
+	public async Task A_parameter_whose_type_cannot_be_read_gets_no_tip_and_the_browser_still_shows_every_render()
 	{
 		using var bunit = new BunitContext();
 		bunit.Services.AddWhyDidYouRender(config => config.Output = TrackingOutput.BrowserConsole);
 		// bUnit's own list of calls isn't safe to read while the sink's loop makes another one.
 		var batches = new ConcurrentQueue<object?>();
+		var lastRenderSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		string Sent() => string.Concat(batches);
 		bool Record(JSRuntimeInvocation call)
 		{
 			batches.Enqueue(call.Arguments[0]);
+			if (Sent().Contains("render #3"))
+				lastRenderSent.TrySetResult();
 			return true;
 		}
 		bunit.JSInterop.SetupModule(BrowserConsoleSink.ModulePath).SetupVoid("logBatch", Record).SetVoidResult();
@@ -224,8 +228,8 @@ public class TipTests
 		cut.Render(p => p.Add(c => c.Value, unreadable));
 		cut.Render(p => p.Add(c => c.Value, unreadable));
 
-		string Sent() => string.Concat(batches);
-		SpinWait.SpinUntil(() => Sent().Contains("render #3"), TimeSpan.FromSeconds(5));
+		// Only how long a broken test hangs: sending takes far less, even on a slow machine.
+		await lastRenderSent.Task.WaitAsync(TimeSpan.FromSeconds(30));
 		Assert.All(["render #1", "render #2", "render #3"], title => Assert.Contains(title, Sent()));
 		Assert.Contains("Value can\\u0027t be compared", Sent());
 		Assert.DoesNotContain("Tip:", Sent());

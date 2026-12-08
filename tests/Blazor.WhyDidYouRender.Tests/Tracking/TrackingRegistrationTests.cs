@@ -496,11 +496,12 @@ public class OptionsHolderTests
 	[Fact]
 	public async Task Startup_validation_stops_a_hosted_app_with_invalid_settings()
 	{
-		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = -1);
+		const double invalid = -1;
+		using var provider = HostedAppProvider(c => c.FrequentRerenderThreshold = invalid);
 
 		var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => StartupValidationOf(provider).StartAsync(default));
 
-		Assert.Equal(["FrequentRerenderThreshold must be zero or more renders per second (it's -1)."], exception.Failures);
+		Assert.Equal([$"FrequentRerenderThreshold must be zero or more renders per second (it's {invalid})."], exception.Failures);
 	}
 
 	[Theory]

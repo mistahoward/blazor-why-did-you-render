@@ -197,11 +197,12 @@ public class ObsoleteSettingsTests
 	[Fact]
 	public void An_invalid_value_set_by_its_old_name_is_an_error_that_gives_both_names()
 	{
-		var config = new WhyDidYouRenderConfig { MaxParameterChangesToLog = -1 };
+		const int invalid = -1;
+		var config = new WhyDidYouRenderConfig { MaxParameterChangesToLog = invalid };
 
 		var error = Assert.Single(WhyDidYouRenderConfigValidator.Validate(config).Errors);
 
-		Assert.Equal("MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's -1).", error);
+		Assert.Equal($"MaxChangesListed (MaxParameterChangesToLog in 3.x) can't be negative (it's {invalid}).", error);
 	}
 
 	[Theory]

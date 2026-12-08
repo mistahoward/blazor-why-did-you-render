@@ -103,9 +103,9 @@ shows up once. If you'd rather keep 3.x's output, set `Output = TrackingOutput.C
 
 The browser console shows your components' field and parameter values, and on Server those are server memory. So a
 server outside the Development environment keeps the browser console off, logs once that it did, and keeps writing to
-`ILogger`. If you deploy with tracking on, that's what you'll see in production. To have the browser console there
-anyway, set `AllowBrowserConsoleOutsideDevelopment`, and mark fields users mustn't see with `[IgnoreState]` first.
-[Configuration](configuration.md#privacy) has the details.
+`ILogger`. If you deploy with tracking on, that's what you'll see in production. `AllowBrowserConsoleOutsideDevelopment`
+turns the browser console on there. Before you set it, [Privacy](configuration.md#privacy) says how to keep out values
+users mustn't see.
 
 3.x called the browser's `console` functions directly. 4.0 loads a script,
 `_content/Blazor.WhyDidYouRender/whydidyourender.js`, as a JavaScript module, so two things can now stop it:
@@ -113,8 +113,8 @@ anyway, set `AllowBrowserConsoleOutsideDevelopment`, and mark fields users mustn
 - **Static web assets.** The app has to serve them, with `MapStaticAssets()` or `UseStaticFiles()`.
 - **A content security policy.** Its `script-src` has to allow that script: `'self'` does.
 
-If the script can't load, the app logs a warning that says so (event id 1102), and that session has no browser console
-output. The other outputs still work.
+If the script can't load, the app logs a warning that says so (event id 1102), and
+[the other outputs carry on](output.md#when-the-browser-console-script-cant-load).
 
 Settings are read from configuration the same way as before - pass the section, like
 `AddWhyDidYouRender(builder.Configuration.GetSection("WhyDidYouRender"))`. On Server, 4.0 also follows the
@@ -124,10 +124,11 @@ configuration when it reloads.
 
 3.x wrote an entry each time `OnInitialized`, `OnParametersSet`, `StateHasChanged` or `OnAfterRender` ran. A
 component's first render was up to three entries, and a render its parent asked for up to two. 4.0 writes one entry per
-render, so expect far fewer log lines and lower counts for the same app.
+render, so expect fewer log lines and lower counts for most components. One that only renders after its own events, and
+doesn't call `StateHasChanged`, already had one entry for each of those renders.
 
 - **Frequent renders:** 3.x counted those entries, and 4.0 counts renders. The same `FrequentRerenderThreshold` flags
-  a component later than it did.
+  most components later than it did.
 - **Render time:** 4.0 times the component's own `BuildRenderTree`, without its child components. 3.x stopped its clock
   before the component rendered, then repeated that number on later entries. The two can't be compared, so pick new
   limits for any alert on render time.
@@ -170,9 +171,9 @@ change what the component shows.
 
 In 3.x, `[TrackState]` alone on a collection parameter compared the items when the parent passed a new collection. In
 4.0, ask for that with `[TrackState(TrackCollectionContents = true)]`. Without it, a new list with the same items is a
-change, and the render is necessary. With it, the same items only count as unchanged when their type is immutable and
-the collection holds nothing else. Otherwise the render is
-["can't tell"](how-it-works.md#what-makes-it-say-cant-tell).
+change, and the render is necessary. With it, a new list with the same items is unchanged, as long as the tracker can see
+all of it. [How it works](how-it-works.md#what-makes-it-say-cant-tell) lists the collections where it can't, like one with
+mutable items or more than 1,000 of them.
 
 `MaxComparisonDepth = 0` now means "by reference", even with `TrackCollectionContents = true`. For collections, 3.x
 treated `0` as `1` and compared the items. To compare the items, remove the `0` and set
@@ -233,7 +234,7 @@ In a dashboard or alert:
 ## Settings that do nothing
 
 These 3.x settings still load from code and configuration files, but 4.0 doesn't read them. If any of them is set to
-something other than its default, the app logs one warning at startup that names them. They're removed in 5.0.
+something other than its default, the app logs one warning that names them. They're removed in 5.0.
 
 | Setting | What to do instead |
 | --- | --- |
@@ -245,13 +246,13 @@ something other than its default, the app logs one warning at startup that names
 | `MaxStateComparisonDepth` | Nothing. [What it compares](how-it-works.md#what-it-compares) says how each kind of field is compared. |
 | `EnableCollectionContentTracking` | Put `[TrackState(TrackCollectionContents = true)]` on each collection field. |
 | `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents` | Nothing. Each component keeps its own state, which goes away when the component does. |
-| `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category, under `Logging:LogLevel` in `appsettings.json` for example. That only filters `ILogger`, not OpenTelemetry or the browser console, where renders go by default in WebAssembly. To see less there, use the level filter in the browser's developer tools, or leave `BrowserConsole` out of `Output`. |
+| `MinimumLogLevel` | Set the level of the `Blazor.WhyDidYouRender.Renders` log category. That only filters `ILogger`, not OpenTelemetry or the browser console. [Fewer log lines](configuration.md#fewer-log-lines) says how on each hosting model. To see less in the browser console, use [its level filter](output.md#browser-console), or leave `BrowserConsole` out of `Output`. |
 | `EnableStructuredLogging`, `EnableCorrelationIds` | Nothing. Logs are structured, and the session id ties a user's renders together. |
 | `ComponentWhitelist` | Use `IncludeComponents`. |
 | `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode` | Nothing. 4.0 never looks up who the user is or what their browser is. It does print your components' values, which can hold user data, so a server outside Development keeps them out of the browser console: see [Privacy](configuration.md#privacy). |
 | `TrackDuringPrerendering`, `TrackDuringHydration` | Nothing. Prerendered renders are logged on the server and never sent to the browser. |
 | `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes` | Nothing. Sessions keep no data after they end. |
-| `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes` | Nothing. The library's own problems are logged once each, under the `Blazor.WhyDidYouRender` category. |
+| `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes` | Nothing. The library's own problems are logged under the `Blazor.WhyDidYouRender` category. |
 | `AutoDetectEnvironment`, `ForceHostingModel` | Nothing. Tracking works the same on every hosting model. |
 
 `BlazorHostingModel` and `Blazor.WhyDidYouRender.Logging.LogLevel` were only used by these settings, so they're
@@ -259,8 +260,8 @@ obsolete too.
 
 ## Settings that moved
 
-These still work in 4.0, but each one has a replacement. If any of them is in use, the app logs one warning at
-startup that names them. They're removed in 5.0.
+These still work in 4.0, but each one has a replacement. If any of them is in use, the app logs one warning that names
+them. They're removed in 5.0.
 
 | 3.x | 4.0 |
 | --- | --- |
@@ -277,17 +278,16 @@ leaves `Avoidable` as it is. If code sets both, the last assignment wins. If a c
 
 The last three only changed names, in code and in configuration files. If configuration has both the old and the new
 name, the new one wins, whatever order they're in. An old name set to the value the setting already has, like its
-default, changes nothing, so the startup warning doesn't name it. Remove it before 5.0 anyway.
+default, changes nothing, so the warning doesn't name it. Remove it before 5.0 anyway.
 
 `[StateTrackingOptions(AutoTrackSimpleTypes = ...)]`, which overrides that setting for one component, is `AutoTrackFields`
-now too. The old name works until 5.0. The compiler warns about it, but the app doesn't at startup.
+now too. The old name works until 5.0. The compiler warns about it, but the app doesn't.
 
 ## Validate and AdaptForEnvironment
 
-4.0 checks the settings itself when the app starts, on every hosting model. A Server app with settings that can't
-mean anything (a negative count, a threshold that isn't a number) fails to start and tells you which setting is
-wrong, unless `Enabled` is `false`. In WebAssembly and MAUI, tracking switches off and the reason gets logged. So these `WhyDidYouRenderConfig`
-methods are obsolete, and removed in 5.0:
+4.0 checks the settings itself, on every hosting model. With
+[ones that can't mean anything](configuration.md#settings-that-cant-mean-anything), a Server app fails to start, and in
+WebAssembly and MAUI tracking switches off. So these `WhyDidYouRenderConfig` methods are obsolete, and removed in 5.0:
 
 - `Validate` and `ValidateAndThrow` return or throw 4.0's errors. The hosting model you pass doesn't matter.
 - `AdaptForEnvironment` does nothing and returns `false`. 4.0 already avoids printing renders twice in WebAssembly
@@ -318,17 +318,11 @@ using Blazor.WhyDidYouRender.Aspire;
 builder.AddWhyDidYouRenderTelemetry();          // or builder.Services.AddWhyDidYouRenderTelemetry()
 ```
 
-It adds WhyDidYouRender if the app hasn't already, and turns its OpenTelemetry output on, whatever `Output` is set
-to before or after the call. It also adds its source and meter to the tracing and metrics the app sets up with
-`services.AddOpenTelemetry()`, the way the Aspire service defaults do. Spans are opt-in in 4.0, so set `OpenTelemetrySpans` to `Avoidable` or `All` to get them.
-For an OpenTelemetry setup the app builds itself, `AddWhyDidYouRenderInstrumentation()` adds WhyDidYouRender to a
-`TracerProviderBuilder` or a `MeterProviderBuilder`. Nothing is recorded there unless you also set
-`Output |= TrackingOutput.OpenTelemetry`. The
-[package's README](../src/Blazor.WhyDidYouRender.Aspire/README.md#your-own-opentelemetry-setup) has the code and the
-packages it needs.
-
-Metrics in WebAssembly need `<MetricsSupport>true</MetricsSupport>` in the project file, however you set them up. The
-[package's README](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up) says why.
+Spans are opt-in in 4.0, so set `OpenTelemetrySpans` to `Avoidable` or `All` to get them. The package's README says
+[what the call does](../src/Blazor.WhyDidYouRender.Aspire/README.md#set-it-up), and when metrics in WebAssembly need
+`<MetricsSupport>true</MetricsSupport>` in the project file. If the app builds its tracer or meter provider itself, use
+`AddWhyDidYouRenderInstrumentation()`
+[on the provider](../src/Blazor.WhyDidYouRender.Aspire/README.md#your-own-opentelemetry-setup) instead.
 
 ## Namespaces that are gone
 

@@ -115,6 +115,11 @@ public class WebAssemblyAotTests(PackedLibraries packages, ITestOutputHelper out
 		var console = visits.SelectMany(visit => visit.Console.Select(line => $"{line}").Prepend($"=== {visit.Which}"));
 		await File.WriteAllTextAsync(PublishedApps.LogPath($"WebAssembly-{variant}.found.log"), report.ToString());
 		await File.WriteAllLinesAsync(PublishedApps.LogPath($"WebAssembly-{variant}.console.log"), console);
+		if (server is not null)
+		{
+			var everything = await server.WaitForLogAsync(@"(?s)\A.*\z");
+			await File.WriteAllTextAsync(PublishedApps.LogPath($"WebAssembly-{variant}.server.log"), everything.Value);
+		}
 		Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
 	}
 

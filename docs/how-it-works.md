@@ -103,8 +103,9 @@ what comes back can't be compared, like a mutable object, the verdict is "can't 
 **Handlers, `RenderFragment`s and expressions, between renders.** These are compared from one render to the next too. A
 handler or `EventCallback` for the same method on the same object is unchanged, and so is the exact same instance of any
 of them. A new `RenderFragment` for the same method on the same object can't be compared, so `ChildContent = BuildDefault`
-in `OnParametersSet` makes the render "can't tell". Any other one the component puts there is a change, "set by the
-component".
+in `OnParametersSet` makes the render "can't tell". C# makes a new delegate each time. Write
+`ChildContent ??= BuildDefault`, or keep the delegate in a field and assign that one, and it's unchanged. Any other one
+the component puts there is a change, "set by the component".
 
 **Captured attributes, between renders.** The parent and the component can both change them, and the tracker can't see
 who did. So it also copies them at each render, and when they're not surely the same as at the last one, and the parent

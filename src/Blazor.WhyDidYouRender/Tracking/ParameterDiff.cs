@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components;
+using AttributePair = System.Collections.Generic.KeyValuePair<string, object?>;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -16,6 +17,7 @@ internal static class ParameterDiff
 	/// <param name="catalog">The component type's catalog.</param>
 	/// <param name="parameters">The incoming parameters.</param>
 	/// <param name="previousUnmatchedValues">The unmatched values from the last call, if the component captures them.</param>
+	/// <param name="isPreviousKnown">Whether there's a last call to compare unmatched values with. If not, they can't be compared.</param>
 	/// <param name="unmatchedValues">The unmatched values from this call, to keep for the next one.</param>
 	/// <param name="failure">
 	/// The first exception from the component's own code (a value's <c>Equals</c> or a getter), if any. The
@@ -26,6 +28,7 @@ internal static class ParameterDiff
 		TrackedFieldCatalog catalog,
 		in ParameterView parameters,
 		IReadOnlyDictionary<string, object?>? previousUnmatchedValues,
+		bool isPreviousKnown,
 		out Dictionary<string, object?>? unmatchedValues,
 		out Exception? failure
 	)
@@ -70,11 +73,33 @@ internal static class ParameterDiff
 			// Blazor builds a new dictionary for these on every call, so compare their contents, not the dictionary.
 			var current = (IReadOnlyDictionary<string, object?>?)unmatchedValues ?? new Dictionary<string, object?>();
 			var previous = previousUnmatchedValues ?? new Dictionary<string, object?>();
-			changes.Add(new(unmatched.Name, previous, current, ClassifyUnmatchedValues(previous, current, ref failure), false));
+			var kind = isPreviousKnown ? ClassifyUnmatchedValues(previous, current, ref failure) : ParameterChangeKind.CannotCompare;
+			changes.Add(new(unmatched.Name, previous, current, kind, false));
 		}
 
 		return changes;
 	}
+
+	/// <summary>
+	/// Whether two renders' captured attributes have the same names in the same order, each with a value that's unchanged by
+	/// the rules for one the parent passes. Null is none at all, and anything but an array of pairs isn't a full copy.
+	/// </summary>
+	public static bool AreSurelyEqual(object? previous, object? current)
+	{
+		if (previous is not AttributePair[] previousPairs || current is not AttributePair[] currentPairs)
+			return previous is null && current is null;
+
+		var areSame = previousPairs.Length == currentPairs.Length;
+		for (var i = 0; areSame && i < currentPairs.Length; i++)
+			areSame = IsUnchanged(previousPairs[i], currentPairs[i]);
+		return areSame;
+	}
+
+	private static bool IsUnchanged(AttributePair previous, AttributePair current) =>
+		previous.Key == current.Key
+		&& ClassifyValue(previous.Value, current.Value, ComparisonMode.Value)
+			is ParameterChangeKind.Unchanged
+				or ParameterChangeKind.EqualValue;
 
 	/// <summary>Forgets every type, after Hot Reload changed some.</summary>
 	public static void ClearCache() => EventCallbackFields.ClearCache();

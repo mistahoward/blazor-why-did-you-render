@@ -70,7 +70,8 @@ internal sealed record ParameterMember(
 	PropertyInfo Property,
 	bool IsCascading,
 	bool CapturesUnmatchedValues,
-	TrackStateAttribute? Track
+	TrackStateAttribute? Track,
+	IgnoreStateAttribute? Ignore
 )
 {
 	public object? Read(object component) => Property.GetValue(component);
@@ -287,7 +288,8 @@ internal sealed class TrackedFieldCatalog
 	/// Whether only <see cref="ParameterDiff"/> compares a parameter, so it isn't watched between renders. Handlers and
 	/// render fragments are left to it, because Blazor hands a component a new instance of them whenever its parent
 	/// renders. So is the expression a bound input gets, which names its field and shows nothing unless the component
-	/// compiles and runs it. So are unmatched attributes, which Blazor builds afresh on every call.
+	/// compiles and runs it. So are unmatched attributes, which Blazor builds afresh on every call: the tracker keeps a copy
+	/// of those itself.
 	/// </summary>
 	private bool IsLeftToTheParameterDiff(TrackedMember parameter)
 	{
@@ -565,7 +567,8 @@ internal sealed class TrackedFieldCatalog
 							property,
 							isCascading,
 							parameter?.CaptureUnmatchedValues == true,
-							property.GetCustomAttribute<TrackStateAttribute>()
+							property.GetCustomAttribute<TrackStateAttribute>(),
+							property.GetCustomAttribute<IgnoreStateAttribute>()
 						)
 					);
 			}

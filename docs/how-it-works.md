@@ -67,8 +67,9 @@ event in a component that hosts its own tracker.
   else through it.
 - An expression, like the `ValueExpression` that `@bind-Value` passes, can't be compared. Razor builds a new one on
   every parent render.
-- Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above. One that can't be
-  compared makes the whole set "can't tell".
+- Attributes captured with `CaptureUnmatchedValues` by their contents, each one by the rules above, against the ones the
+  parent passed before. One that can't be compared makes the whole set "can't tell". So does the first set passed after
+  a render that started over because tracking was off or the settings changed.
 
 **Fields,** from one render to the next. That's every instance field and auto-property of the component and its base
 classes, up to `TrackedComponentBase`, except parameters and injected services:
@@ -94,6 +95,11 @@ classes, up to `TrackedComponentBase`, except parameters and injected services:
 `ValueChanged`. The tracker compares parameters from one render to the next too, so that shows up as a change, marked
 "set by the component", even when the parent then passes the same value right back, or a new instance equal to it. If
 what comes back can't be compared, like a mutable object, the verdict is "can't tell" instead.
+
+**Captured attributes, between renders.** The parent and the component can both change them, and the tracker can't see
+who did. So it also copies them at each render, and when they're not surely the same as at the last one, and the parent
+didn't pass a change, they're something it [can't see into](#what-makes-it-say-cant-tell). They're never "set by the
+component".
 
 **Injected services** aren't compared. The tracker can't see inside a service, so a component that has one never gets
 told a render was avoidable, whether it asked for the render or its parent did. A few services don't count. See
@@ -154,12 +160,24 @@ When nothing it compares changed, these make a render "can't tell", whether the 
   being copied. That render is "can't tell", and so is the next one, which has nothing to compare that member with.
 - A field or parameter it couldn't compare, because an `Equals` threw. Only that render is "can't tell": the next one
   still has a value to compare with.
+- Attributes captured with `CaptureUnmatchedValues` that aren't surely the same as at the last render, when the parent
+  didn't pass a change. They are when they have the same names in the same order, each with an unchanged value. They
+  aren't when, now or at the last render:
+  - there were none (`null`) and there's a set now, even an empty one, or the other way around;
+  - one of them can't be compared, like a new lambda, a mutable object or an expression;
+  - they're a lazy sequence, like what `Where` or `Append` returns, which is never enumerated. End it with
+    `ToDictionary` or `ToList`;
+  - they're an object that can hold more than its pairs, like a dictionary class with a property of its own;
+  - they couldn't be read or copied.
+
+  `[IgnoreState]` on the property leaves this out for renders the component asks for, but not for the parent's.
 - A `readonly` field that holds a mutable object.
 - A field the settings leave out: past `MaxTrackedFieldsPerComponent`, inherited with `TrackInheritedFields` off,
   or not marked `[TrackState]` with `AutoTrackFields` off.
 - A parameter that holds a mutable object, which the component could change in place.
 - Any parameter but a handler, a `RenderFragment` or an expression (the `ValueExpression` a bound input gets), when
-  `TrackParameterChanges` is off.
+  `TrackParameterChanges` is off. Captured attributes count then when there are any, or were at the last render, whatever
+  they hold.
 - An injected service, whether it comes through `[Inject]`, `@inject` or a constructor. Services that never hold
   what a component shows don't count: `ILogger`, `ILoggerFactory`, `IJSRuntime`, `HttpClient`,
   `IHttpClientFactory`, the string localizers and WhyDidYouRender's own `IRenderTrackingSession`.

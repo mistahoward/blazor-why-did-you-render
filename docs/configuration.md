@@ -166,6 +166,9 @@ only mark a parameter that doesn't change what the component shows. If it shows 
 the render that shows the new item can be called avoidable. For a parameter it shows, use immutable values, or mark a
 collection `[TrackState(TrackCollectionContents = true)]` instead.
 
+On a parameter with `CaptureUnmatchedValues`, the mark helps when the component's own changes to the attributes don't
+matter. A render the parent asks for can still be "can't tell" if they differ from the last render's.
+
 On an `[Inject]` property, it says the service doesn't change what the component shows, so it won't turn the
 component's renders into "can't tell". An `@inject` directive can't take an attribute, so declare the service in
 `@code` instead:

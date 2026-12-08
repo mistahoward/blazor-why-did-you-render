@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using AttributePair = System.Collections.Generic.KeyValuePair<string, object?>;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -83,6 +84,12 @@ public sealed class ComponentRenderTracker
 	private int _pendingLifecycleTasks;
 	private Dictionary<string, object?>? _previousUnmatchedValues;
 
+	/// <summary>The settings the parent last passed parameters under, or null if tracking was off since.</summary>
+	private TrackingOptions? _parametersOptions;
+
+	/// <summary>The last render's copy of the captured attributes: an array of pairs, null for none, or unread if there's no full copy.</summary>
+	private object? _previousAttributes;
+
 	/// <summary>
 	/// Each millisecond of the last second that had a render, with how many renders came before it. Renders in the same
 	/// millisecond share an entry, so there are never more than 1,000, whatever the render rate.
@@ -130,6 +137,8 @@ public sealed class ComponentRenderTracker
 		try
 		{
 			_parametersSet = true;
+			var isPreviousKnown = _renderCount == 0 || ReferenceEquals(_parametersOptions, options);
+			_parametersOptions = options;
 			if (!options.TrackParameterChanges)
 				return;
 
@@ -138,6 +147,7 @@ public sealed class ComponentRenderTracker
 				_catalog,
 				parameters,
 				_previousUnmatchedValues,
+				isPreviousKnown,
 				out var unmatchedValues,
 				out var failure
 			);
@@ -436,6 +446,7 @@ public sealed class ComponentRenderTracker
 		if (!_isDisabled && options is { Enabled: true } && options.Components.Allows(_componentType))
 			return true;
 
+		_parametersOptions = null;
 		if (_hasBaseline)
 			ForgetBaseline();
 		return false;
@@ -529,6 +540,14 @@ public sealed class ComponentRenderTracker
 			// [IgnoreState] leaves out the component's own changes. The parent's are in the triggers by now.
 			stateChanges.RemoveAll(change => change.Name == ignored);
 			unseen.RemoveAll(name => name == ignored);
+		}
+
+		if (_catalog!.UnmatchedValuesParameter is { } attributes)
+		{
+			// [IgnoreState] leaves out only the component's own renders here too.
+			var isCompared = !isFirstRender && (attributes.Ignore is null || triggers.ParametersSet);
+			if (CaptureAttributes(attributes, options, isCompared, triggers))
+				unseen.Add(attributes.Name);
 		}
 
 		if (stateChanges.Count > 0)
@@ -776,6 +795,30 @@ public sealed class ComponentRenderTracker
 
 		(_previousState, _currentState) = (_currentState, _previousState);
 		return changes;
+	}
+
+	/// <summary>
+	/// Copies the captured attributes, and says whether they could have changed since the last copy without the parent
+	/// passing a change. The component can change them too, and nothing says who did, so that's unseen, never a state change.
+	/// </summary>
+	private bool CaptureAttributes(ParameterMember attributes, TrackingOptions options, bool compare, RenderTriggers triggers)
+	{
+		var previous = _previousAttributes;
+		_previousAttributes = _unread;
+		var isSettled = !compare;
+		try
+		{
+			_previousAttributes = attributes.Read(_component) is { } value ? ValueComparer.CopyAttributes(value) ?? _unread : null;
+			var areLeftOut = !options.TrackParameterChanges && _previousAttributes is not (null or AttributePair[] { Length: 0 });
+			isSettled = isSettled || (!areLeftOut && ParameterDiff.AreSurelyEqual(previous, _previousAttributes));
+		}
+		catch (Exception exception)
+		{
+			ReportOnce(TrackingFailure.State, exception);
+		}
+
+		return !isSettled
+			&& !triggers.Parameters.Any(p => p.Kind == ParameterChangeKind.Changed && p.Name == _catalog!.UnmatchedValuesParameter!.Name);
 	}
 
 	/// <summary>Whether a value can change without being replaced, by its own type instead of the one its member is declared as.</summary>

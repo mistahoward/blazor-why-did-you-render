@@ -1,0 +1,1 @@
+-   Each unit test class is in a file named after it, and so are the helpers that several of them use. A leftover test that only checked that bUnit works is gone, because the tests that use bUnit show it.

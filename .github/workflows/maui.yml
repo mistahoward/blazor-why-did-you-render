@@ -1,29 +1,9 @@
 name: MAUI sample
 
-# Builds the MAUI Hybrid sample (#13) on Windows, starts it and drives its WebView with Playwright, only when something
-# it's built or tested from changes. It isn't part of the required `ci` check: the MAUI workload makes it slow, and a
-# path filter would leave a required check pending forever on pull requests it skips.
+# Builds the MAUI Hybrid sample (#13) on Windows, starts it and drives its WebView with Playwright. ci.yml calls it, and its
+# `changes` job has the list of files that make it run on a pull request.
 on:
-  pull_request:
-    paths: &paths
-      - "src/**"
-      - "samples/MauiHybrid/**"
-      - "samples/Shared/**"
-      - "samples/Directory.Build.props"
-      - "tests/Blazor.WhyDidYouRender.MauiTests/**"
-      - "tests/Blazor.WhyDidYouRender.E2E/ConsoleEntry.cs"
-      - "Directory.*.props"
-      - "global.json"
-      - "nuget.config"
-      - ".editorconfig"
-      - ".github/workflows/maui.yml"
-  push:
-    branches: [main]
-    paths: *paths
-
-concurrency:
-  group: maui-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  workflow_call:
 
 permissions:
   contents: read

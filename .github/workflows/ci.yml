@@ -363,18 +363,83 @@ jobs:
         if: github.event_name == 'pull_request'
         run: dotnet run eng/changelog.cs -- check
 
+  # Which of the slow jobs a pull request needs, so that one that can't affect MAUI doesn't start a Windows machine. Each
+  # output has the name of the job it decides about, and says true or false.
+  changes:
+    name: Work out which jobs to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      maui: ${{ steps.changes.outputs.maui }}
+    steps:
+      # GitHub checks out the pull request merged into its base branch, so the first parent is the base.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+
+      - id: changes
+        env:
+          IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          # Only publish.yml passes a ref. A release has never run the MAUI job, and still doesn't.
+          IS_RELEASE: ${{ inputs.ref != '' }}
+        run: |
+          set -euo pipefail
+          needs_run() {
+            if [ "$IS_RELEASE" = "true" ]; then echo false; return; fi
+            if [ "$IS_PULL_REQUEST" != "true" ]; then echo true; return; fi
+            local status=0
+            git diff --quiet HEAD^1 HEAD -- "$@" || status=$?
+            case "$status" in
+              0) echo false ;;
+              1) echo true ;;
+              *) return "$status" ;;
+            esac
+          }
+          # What the sample and its tests are built from, and the workflows that run them.
+          maui_paths=(
+            src
+            samples/MauiHybrid
+            samples/Shared
+            samples/Directory.Build.props
+            tests/Blazor.WhyDidYouRender.MauiTests
+            tests/Blazor.WhyDidYouRender.E2E/ConsoleEntry.cs
+            ':(glob)Directory.*'
+            .globalconfig
+            global.json
+            nuget.config
+            .editorconfig
+            .github/workflows/maui.yml
+            .github/workflows/ci.yml
+          )
+          maui="$(needs_run "${maui_paths[@]}")"
+          echo "maui=$maui" | tee -a "$GITHUB_OUTPUT"
+
+  maui:
+    name: MAUI
+    needs: changes
+    if: needs.changes.outputs.maui == 'true'
+    uses: ./.github/workflows/maui.yml
+
   # The one required status check for main. Add new jobs to `needs` so they gate merges too.
   ci:
     name: ci
     if: always()
-    needs: [build-test, e2e, e2e-published, readme, publish-modes, wasm-aot, changelog]
+    needs: [build-test, e2e, e2e-published, readme, publish-modes, wasm-aot, changelog, changes, maui]
     runs-on: ubuntu-latest
     steps:
+      # A job may only be skipped if `changes` succeeded and said false about that job.
       - name: All required jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Job results: $RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != "success" ]; then exit 1; fi
-          done
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '
+            .changes as $changes
+            | to_entries
+            | all(
+                .value.result == "success"
+                or (.value.result == "skipped" and $changes.result == "success" and $changes.outputs[.key] == "false")
+              )
+          ' <<< "$NEEDS"

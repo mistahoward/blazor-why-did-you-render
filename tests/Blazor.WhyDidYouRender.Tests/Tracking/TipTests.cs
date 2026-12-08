@@ -30,6 +30,10 @@ public class TipTests
 		"If a field, property or service doesn't change what this component shows, mark it [IgnoreState], a service on its [Inject] property (an @inject line can't take it) or its primary constructor parameter. Keep what the component shows in simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)].";
 	private const string OwnedServiceTip =
 		"For the one OwningComponentBase<TService> owns, inherit OwningComponentBase instead and keep the service in a marked field.";
+	private const string CapturedAttributesTip =
+		"If nothing in Attributes changes unless the parent passes new attributes, mark that property [IgnoreState].";
+	private const string FieldNextToAttributesTip =
+		"If a field or property doesn't change what this component shows, mark it [IgnoreState]. Apart from Attributes, keep what the component shows in simple values, sealed immutable records, or plain collections of those marked [TrackState(TrackCollectionContents = true)].";
 	private const string ExpressionTip =
 		"An expression, like the ValueExpression that @bind-Value passes, can't be compared. If this component doesn't use it, remove the parameter: @bind-Value only passes one to a component that has it.";
 
@@ -102,6 +106,80 @@ public class TipTests
 			],
 			tip => Assert.Equal(FieldTip, tip)
 		);
+
+	[Fact]
+	public void Captured_attributes_get_their_own_tip_when_the_component_asked_for_the_render() =>
+		Assert.Equal(CapturedAttributesTip, TipOf(RenderAttributes<Splats<int>>()));
+
+	[Fact]
+	public void Captured_attributes_get_no_tip_when_the_parent_asked_because_the_mark_does_not_help_then()
+	{
+		Assert.Null(TipOf(RenderAttributes<Splats<int>>(Edit, isPassedAgain: true)));
+		Assert.Null(TipOf(RenderAttributes<SplatsMarked>(Edit, isPassedAgain: true)));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Next_to_captured_attributes_the_other_tips_are_not_about_those(bool isPassedAgain)
+	{
+		Assert.Equal(FieldNextToAttributesTip, TipOf(RenderAttributes<Splats<List<string>>>(Edit, isPassedAgain)));
+		Assert.Equal(ServiceTip, TipOf(RenderAttributes<SplatsWithCart<int>>(Edit, isPassedAgain)));
+		Assert.Equal(
+			FieldAndServiceTip.Replace("Keep what", "Apart from Attributes, keep what"),
+			TipOf(RenderAttributes<SplatsWithCart<List<string>>>(Edit, isPassedAgain))
+		);
+	}
+
+	[Fact]
+	public void Following_the_tip_about_captured_attributes_gives_a_verdict_and_still_shows_the_parents_changes()
+	{
+		AssertGetsTheCapturedAttributesTip(RenderAttributes<Splats<int>>());
+		Assert.Equal(RenderVerdict.Avoidable, RenderAttributes<SplatsMarked>().Verdict);
+		Assert.Equal(RenderVerdict.Necessary, RenderAttributes<SplatsMarked>(isPassedAgain: true, nextTitle: "b").Verdict);
+	}
+
+	/// <summary>Why the tip has a condition: here something in the attributes did change, and the mark would hide it.</summary>
+	[Fact]
+	public void Where_the_tips_condition_does_not_hold_the_mark_would_hide_a_change()
+	{
+		Action<IDictionary<string, object>>[] changes = [Edit, attributes => ((List<string>)attributes["data-items"]).Add("new")];
+
+		Assert.All(changes, change => AssertGetsTheCapturedAttributesTip(RenderAttributes<Splats<int>>(change)));
+		Assert.All(changes, change => Assert.Equal(RenderVerdict.Avoidable, RenderAttributes<SplatsMarked>(change).Verdict));
+	}
+
+	private static void AssertGetsTheCapturedAttributesTip(RenderEvent render) =>
+		Assert.Equal((RenderVerdict.Undetermined, CapturedAttributesTip), (render.Verdict, TipOf(render)));
+
+	private static void Edit(IDictionary<string, object> attributes) => attributes["title"] = "edited";
+
+	/// <summary>
+	/// The render a component asks for after a change to its captured attributes, one of which is a list. Or the next one,
+	/// when its parent passes them again without the change. There's no list then, since that can't be compared.
+	/// </summary>
+	private static RenderEvent RenderAttributes<TComponent>(
+		Action<IDictionary<string, object>>? change = null,
+		bool isPassedAgain = false,
+		string nextTitle = "a"
+	)
+		where TComponent : SplatsBase
+	{
+		var (bunit, tracking) = RecordingTrackingContext.Create();
+		using var _ = bunit;
+		bunit.Services.AddScoped<Cart>();
+		object items = isPassedAgain ? "none" : new List<string>();
+		var cut = bunit.Render<TComponent>(p => p.AddUnmatched("title", "a").AddUnmatched("data-items", items));
+
+		change?.Invoke(cut.Instance.Attributes!);
+		cut.InvokeAsync(cut.Instance.Redraw).GetAwaiter().GetResult();
+		if (isPassedAgain)
+			cut.Render(p => p.AddUnmatched("title", nextTitle).AddUnmatched("data-items", items));
+
+		var render = tracking.LastFor<TComponent>();
+		Assert.Equal((isPassedAgain ? 3 : 2, isPassedAgain), (render.RenderNumber, render.Triggers.ParametersSet));
+		return render;
+	}
 
 	[Fact]
 	public void A_parameter_that_can_be_passed_another_way_is_told_how()
@@ -237,6 +315,33 @@ public class TipTests
 		public Cart Cart { get; set; } = default!;
 
 		public TValue? Value { get; set; }
+	}
+
+	private abstract class SplatsBase : TrackedComponentBase
+	{
+		public abstract Dictionary<string, object>? Attributes { get; set; }
+
+		public void Redraw() => StateHasChanged();
+	}
+
+	private class Splats<TValue> : SplatsBase
+	{
+		[Parameter(CaptureUnmatchedValues = true)]
+		public override Dictionary<string, object>? Attributes { get; set; }
+
+		public TValue? Value { get; set; }
+	}
+
+	private sealed class SplatsWithCart<TValue> : Splats<TValue>
+	{
+		[Inject]
+		public Cart Cart { get; set; } = default!;
+	}
+
+	private sealed class SplatsMarked : SplatsBase
+	{
+		[Parameter(CaptureUnmatchedValues = true), IgnoreState]
+		public override Dictionary<string, object>? Attributes { get; set; }
 	}
 
 	private sealed class OwnsCart : OwningComponentBase<Cart>

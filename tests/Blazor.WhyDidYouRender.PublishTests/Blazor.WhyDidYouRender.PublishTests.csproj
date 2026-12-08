@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <Compile Include="../Blazor.WhyDidYouRender.PackageTests/PackedLibraries.cs" />
+    <Compile Include="../Blazor.WhyDidYouRender.PackageTests/RunningApp.cs" />
   </ItemGroup>
 
   <ItemGroup>

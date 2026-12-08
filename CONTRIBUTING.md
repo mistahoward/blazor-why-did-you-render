@@ -60,14 +60,31 @@ test's trace.
 - **Ubuntu:** `sudo apt install clang`, and `zlib1g-dev` for .NET 8. **macOS:** `xcode-select --install`.
 
 It runs on .NET 10 only, like CI on a pull request. Set `PUBLISH_TEST_FRAMEWORKS` to `net8.0 net9.0 net10.0` for what CI
-runs weekly. The WebAssembly pages are always on .NET 10.
+runs weekly. That's not for the WebAssembly apps, which the next part is about.
 
 ### WebAssembly with AOT
 
 `PublishTests` can also publish the WebAssembly app with `RunAOTCompilation`, and check that its verdicts are the same.
 That takes minutes and needs the `wasm-tools` workload, so it only runs where `PUBLISH_TEST_WASM_AOT` is `true`, like in
-CI's `wasm-aot` job. Without the workload, it fails then and says so. What it found is in `WebAssembly-AOT.found.log`, in
-the `publish-logs` folder next to the built tests.
+CI's `wasm-aot` job. Without the workload, it fails then and says so.
+
+`PUBLISH_TEST_WASM_APPS` says which apps to try, with or without AOT. It's `net10.0` unless you set it, and can have any
+of these, with spaces between them:
+
+| App | What it is | Workload for AOT |
+| --- | --- | --- |
+| `net10.0` | A standalone WebAssembly app | `wasm-tools` |
+| `net10.0-full` | The same, with `TrimMode` `full` | `wasm-tools` |
+| `net10.0-web-app` | A Blazor Web App with its components in WebAssembly | `wasm-tools` |
+| `net9.0` | The standalone app on .NET 9 | `wasm-tools-net9` |
+| `net8.0` | The standalone app on .NET 8 | `wasm-tools-net8` |
+
+CI tries them all with AOT every week, and when someone runs its workflow by hand. What it found is in a file per app, like
+`WebAssembly-net10.0-AOT.found.log`, in the `publish-logs` folder next to the built tests.
+
+Run the workflow by hand on `main`, or on a branch without a pull request. It reports a check called `ci` on the branch's
+latest commit, the same name as the one a pull request needs. On a pull request's branch, it could stand in for that one or
+add a failed one.
 
 ## Where things are
 
@@ -133,7 +150,8 @@ not what.
 CI checks the changelog fragment and formatting, builds, runs the unit tests on .NET 8, 9 and 10, packs the two
 packages, runs the package tests, runs the publish tests (trimmed, Native AOT and WebAssembly AOT apps), and runs the
 E2E tests twice: against the app in-process, and published with trimming.
-If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample too.
+If you change the library, the shared sample pages or the MAUI sample, a Windows job builds the MAUI sample,
+runs it and clicks through its pages. Android, iOS and Mac aren't run.
 
 ## Releases
 

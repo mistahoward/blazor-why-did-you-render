@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Starts the built MAUI Hybrid sample on Windows and drives its WebView with Playwright. The sample needs the MAUI
+    workload, so this isn't in Blazor.WhyDidYouRender.sln; .github/workflows/maui.yml builds the sample, then runs this.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <!-- VSTest, like the E2E project. Its README says why. -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <Using Include="Xunit" />
+    <!-- Reads console messages the way the browser shows them. -->
+    <Compile Include="..\Blazor.WhyDidYouRender.E2E\ConsoleEntry.cs" Link="ConsoleEntry.cs" />
+  </ItemGroup>
+</Project>

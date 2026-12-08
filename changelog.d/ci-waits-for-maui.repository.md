@@ -1,0 +1,1 @@
+-   The required `ci` check waits for the MAUI job when a pull request changes something the MAUI sample is built from, and the weekly run includes it.

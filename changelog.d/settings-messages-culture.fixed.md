@@ -1,0 +1,1 @@
+-   **Messages about invalid settings write numbers the way `appsettings.json` does,** whatever the app's culture. Under Swedish, for example, a `FrequentRerenderThreshold` of `-0.5` was reported as `−0,5`.

@@ -217,7 +217,7 @@ public class CollectionParameterTests
 		public void Dispose() => _bunit.Dispose();
 	}
 
-	private sealed class TagEditor : TrackedComponentBase
+	private sealed class TagEditor : Refreshable
 	{
 		[Parameter, TrackState(TrackCollectionContents = true)]
 		public List<string> Tags { get; set; } = [];
@@ -227,8 +227,6 @@ public class CollectionParameterTests
 
 		[IgnoreState]
 		public Action? WhenParametersAreSet { get; set; }
-
-		public void Refresh() => StateHasChanged();
 
 		protected override void OnParametersSet() => WhenParametersAreSet?.Invoke();
 
@@ -251,12 +249,10 @@ public class CollectionParameterTests
 		}
 	}
 
-	private sealed class Sorted : TrackedComponentBase
+	private sealed class Sorted : Refreshable
 	{
 		[Parameter, TrackState(TrackCollectionContents = true), IgnoreState]
 		public List<string> Items { get; set; } = [];
-
-		public void Refresh() => StateHasChanged();
 
 		protected override void OnParametersSet() => Items = [.. Items.Order()];
 	}

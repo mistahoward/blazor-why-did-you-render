@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using static Blazor.WhyDidYouRender.Tests.Tracking.TestMarkup;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -302,13 +303,5 @@ public class InjectedServiceVerdictTests
 
 		public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
 			throw new NotSupportedException();
-	}
-
-	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)
-	{
-		builder.OpenElement(sequence, "button");
-		builder.AddAttribute(sequence + 1, "id", id);
-		builder.AddAttribute(sequence + 2, "onclick", EventCallback.Factory.Create(receiver, onClick));
-		builder.CloseElement();
 	}
 }

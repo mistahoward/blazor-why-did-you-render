@@ -6,6 +6,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+using static Blazor.WhyDidYouRender.Tests.Tracking.TestMarkup;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -242,14 +243,6 @@ public class CatalogVerdictTests
 			Button(builder, this, 10, "nothing", () => { });
 			builder.AddContent(20, $"{count} {label}");
 		}
-	}
-
-	private static void Button(RenderTreeBuilder builder, ComponentBase receiver, int sequence, string id, Action onClick)
-	{
-		builder.OpenElement(sequence, "button");
-		builder.AddAttribute(sequence + 1, "id", id);
-		builder.AddAttribute(sequence + 2, "onclick", EventCallback.Factory.Create(receiver, onClick));
-		builder.CloseElement();
 	}
 
 	private sealed class HostedLayout : LayoutComponentBase

@@ -204,15 +204,13 @@ public class CollectionWithItsOwnStateTests
 		protected override string GetKeyForItem(string item) => item;
 	}
 
-	private sealed class Holder<T> : TrackedComponentBase
+	private sealed class Holder<T> : Refreshable
 	{
 		[TrackState(TrackCollectionContents = true)]
 		private T? _items;
 
 		[Parameter, TrackState(TrackCollectionContents = true)]
 		public T? Passed { get; set; }
-
-		public void Refresh() => StateHasChanged();
 
 		protected override void OnInitialized() => _items = Passed;
 	}
@@ -254,14 +252,12 @@ public class CollectionWithItsOwnStateTests
 		public void Dispose() => _bunit.Dispose();
 	}
 
-	private sealed class Pager : TrackedComponentBase
+	private sealed class Pager : Refreshable
 	{
 		[TrackState(TrackCollectionContents = true)]
 		private IReadOnlyCollection<string>? _items;
 
 		public void Show(IReadOnlyCollection<string>? items) => _items = items;
-
-		public void Refresh() => StateHasChanged();
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, TotalOf(_items));
 	}

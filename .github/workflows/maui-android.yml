@@ -1,0 +1,82 @@
+name: MAUI on Android
+
+# Runs the library in a MAUI Hybrid app in an Android emulator. The app is the one that maui-apple.yml runs on a Mac: it
+# clicks its own buttons and checks what the library says. ci.yml calls this when something it's built from changes.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Run the library in a MAUI Hybrid app (Android emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # Android 16, x64. Change the version together with docs/getting-started.md, and the processor together with the
+      # RuntimeIdentifier in the app's project.
+      SYSTEM_IMAGE: system-images;android-36;google_apis;x86_64
+      APP_ID: com.mistahoward.whydidyourender.checks
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install the MAUI workload
+        run: dotnet workload install maui-android
+
+      - name: Build
+        run: dotnet build tests/Blazor.WhyDidYouRender.MauiApp -c Release
+
+      - name: Install the emulator
+        timeout-minutes: 10
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" --install emulator "$SYSTEM_IMAGE" > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avd" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/avd" "$RUNNER_TEMP/results"
+          echo no | ANDROID_AVD_HOME="$RUNNER_TEMP/avd" "$tools/avdmanager" create avd --name checks --package "$SYSTEM_IMAGE"
+
+      # /dev/kvm is the runner's hardware acceleration.
+      - name: Start the emulator
+        timeout-minutes: 8
+        run: |
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd checks -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > "$RUNNER_TEMP/results/emulator.log" 2>&1 &
+          adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+
+      # The app stays open when it's done, for the picture. Only the PASS line with every check in it is a pass: a crash, a
+      # hang and a blank page all end without one.
+      - name: Run the app
+        timeout-minutes: 5
+        run: |
+          log="$RUNNER_TEMP/results/app.log"
+          adb install "tests/Blazor.WhyDidYouRender.MauiApp/bin/Release/net10.0-android/android-x64/$APP_ID-Signed.apk"
+          adb logcat -c
+          adb shell am start -W -n "$APP_ID/.MainActivity"
+          # adb itself fails now and then, which says nothing about the app, so it's asked again.
+          for _ in {1..120}; do
+            state="$(adb shell "pidof $APP_ID || echo ended")" || echo "adb shell failed"
+            adb logcat -d -s DOTNET > "$log" || echo "adb logcat failed"
+            if grep -qE " (PASS|FAIL): " "$log" || [ "$state" = ended ]; then break; fi
+            sleep 1
+          done
+          adb exec-out screencap -p > "$RUNNER_TEMP/results/screen.png" || true
+          adb logcat -d > "$RUNNER_TEMP/results/logcat.log" || true
+          cat "$log"
+          # Android can start the page again, so there can be two results. One that failed is enough.
+          if grep -qE " (NOT OK [0-9]+|FAIL): " "$log"; then exit 1; fi
+          grep -q " PASS: 11 of 11 checks$" "$log"
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: maui-android-results
+          path: ${{ runner.temp }}/results/
+          retention-days: 14

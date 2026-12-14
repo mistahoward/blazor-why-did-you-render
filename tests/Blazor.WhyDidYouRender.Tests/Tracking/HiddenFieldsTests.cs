@@ -6,7 +6,6 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
@@ -95,7 +94,7 @@ public class HiddenFieldsTests
 		var services = new ServiceCollection();
 		Register(services);
 		var provider = services.BuildServiceProvider();
-		await provider.GetServices<IHostedService>().OfType<StartupValidation>().Single().StartAsync(default);
+		await provider.GetStartupValidation().StartAsync(default);
 		return provider;
 	}
 

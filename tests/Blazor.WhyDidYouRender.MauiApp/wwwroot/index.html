@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<meta charset="utf-8" />
+	<title>WhyDidYouRender checks</title>
+	<base href="/" />
+	<link rel="icon" href="data:," />
+	<script>
+		// Keeps what whydidyourender.js passes to the console: each group's title, and the first line inside it.
+		const groups = [], errors = [];
+		window.checks = {
+			click: selector => document.querySelector(selector).click(),
+			textOf: selector => document.querySelector(selector).textContent,
+			firstLineIn: title => groups.find(group => group[0].startsWith(title))?.[1] ?? null,
+			allErrors: () => errors.join("\n"),
+		};
+		const watch = (method, see) => {
+			const original = console[method];
+			console[method] = (...all) => {
+				// As the console shows it: a %s is the next value, and a %c is its style.
+				const [format, ...values] = all;
+				see(String(format).replace(/%[sc]/g, code => {
+					const value = values.shift();
+					return code === "%s" ? value : "";
+				}));
+				original.apply(console, all);
+			};
+		};
+		watch("groupCollapsed", title => groups.push([title]));
+		watch("log", line => groups.at(-1)?.push(line));
+		watch("warn", line => groups.at(-1)?.push(line));
+		watch("error", line => errors.push(line));
+		addEventListener("error", event => errors.push(event.message));
+		addEventListener("unhandledrejection", event => errors.push(String(event.reason)));
+	</script>
+</head>
+
+<body>
+	<div id="app">Loading…</div>
+	<script src="_framework/blazor.webview.js" autostart="false"></script>
+</body>
+
+</html>

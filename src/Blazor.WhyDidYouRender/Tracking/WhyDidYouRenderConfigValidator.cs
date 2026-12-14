@@ -1,4 +1,5 @@
 using Blazor.WhyDidYouRender.Configuration;
+using static System.FormattableString;
 
 namespace Blazor.WhyDidYouRender.Tracking;
 
@@ -23,32 +24,42 @@ internal static class WhyDidYouRenderConfigValidator
 		var warnings = new List<string>();
 
 		if (config.MaxTrackedFieldsPerComponent < 0)
-			errors.Add($"{nameof(config.MaxTrackedFieldsPerComponent)} can't be negative (it's {config.MaxTrackedFieldsPerComponent}).");
+			errors.Add(
+				Invariant($"{nameof(config.MaxTrackedFieldsPerComponent)} can't be negative (it's {config.MaxTrackedFieldsPerComponent}).")
+			);
 		if (config.MaxChangesListed < 0)
 			errors.Add(
-				$"{nameof(config.MaxChangesListed)} (MaxParameterChangesToLog in 3.x) can't be negative (it's {config.MaxChangesListed})."
+				Invariant(
+					$"{nameof(config.MaxChangesListed)} (MaxParameterChangesToLog in 3.x) can't be negative (it's {config.MaxChangesListed})."
+				)
 			);
 
 		var isThresholdANumber = double.IsFinite(config.FrequentRerenderThreshold);
 		if (!isThresholdANumber || config.FrequentRerenderThreshold < 0)
 			errors.Add(
-				$"{nameof(config.FrequentRerenderThreshold)} must be zero or more renders per second (it's {config.FrequentRerenderThreshold})."
+				Invariant(
+					$"{nameof(config.FrequentRerenderThreshold)} must be zero or more renders per second (it's {config.FrequentRerenderThreshold})."
+				)
 			);
 
 		if (!Enum.IsDefined(config.OpenTelemetrySpans))
-			errors.Add($"{nameof(config.OpenTelemetrySpans)} has no setting {(int)config.OpenTelemetrySpans}.");
+			errors.Add(Invariant($"{nameof(config.OpenTelemetrySpans)} has no setting {(int)config.OpenTelemetrySpans}."));
 		if (!Enum.IsDefined(config.Verbosity))
-			errors.Add($"{nameof(config.Verbosity)} has no setting {(int)config.Verbosity}.");
+			errors.Add(Invariant($"{nameof(config.Verbosity)} has no setting {(int)config.Verbosity}."));
 		var undefinedOutputFlags = (int)config.Output & ~_definedOutputFlags;
 		if (undefinedOutputFlags != 0)
-			errors.Add($"{nameof(config.Output)} has no setting {undefinedOutputFlags} (it's {(int)config.Output}).");
+			errors.Add(Invariant($"{nameof(config.Output)} has no setting {undefinedOutputFlags} (it's {(int)config.Output})."));
 
 		var options = TrackingOptions.From(config);
 		var writesTelemetry = options.WritesTelemetryMetrics || options.TelemetrySpans != TelemetrySpans.None;
 		var writesNowhere = !options.WritesToLogger && !options.WritesToBrowserConsole && !writesTelemetry;
 		var asksForTelemetry = config.Output.HasFlag(TrackingOutput.OpenTelemetry) || config.AsksForOpenTelemetryTheOldWay;
 		if (config.Enabled && writesNowhere)
-			warnings.Add($"Tracking is on but nothing is written anywhere: {nameof(config.Output)} is {config.Output}.");
+		{
+			// An enum value without a name is written in the current culture whatever the format provider, so it goes in as a number.
+			var output = undefinedOutputFlags == 0 ? config.Output.ToString() : Invariant($"{(int)config.Output}");
+			warnings.Add($"Tracking is on but nothing is written anywhere: {nameof(config.Output)} is {output}.");
+		}
 		else if (config.Enabled && asksForTelemetry && !writesTelemetry)
 			warnings.Add(
 				$"OpenTelemetry output is on, but with {nameof(config.EnableOtelMetrics)} off "

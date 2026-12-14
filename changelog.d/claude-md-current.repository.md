@@ -1,0 +1,1 @@
+-   `CLAUDE.md` describes the MAUI and publish tests that CI runs, and the unit tests that keep the docs in step with the code. It no longer says that the MAUI run is outside the required check.

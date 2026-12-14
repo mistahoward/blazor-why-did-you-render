@@ -1,0 +1,1 @@
+-   Once a week, CI runs the library in a small MAUI Hybrid app in the iOS 27.2 simulator (Arm64), trimmed and compiled ahead of time with no dynamic code. The app clicks its own buttons and checks the verdicts in the log and the browser console. It doesn't run on a real iPhone.

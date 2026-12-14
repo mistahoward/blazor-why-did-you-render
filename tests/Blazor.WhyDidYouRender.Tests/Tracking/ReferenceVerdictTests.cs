@@ -220,11 +220,6 @@ public class ReferenceVerdictTests
 		public void Dispose() => _bunit.Dispose();
 	}
 
-	private abstract class Refreshable : TrackedComponentBase
-	{
-		public void Refresh() => StateHasChanged();
-	}
-
 	private sealed class WithElement : Refreshable
 	{
 		public ElementReference Input { get; set; }

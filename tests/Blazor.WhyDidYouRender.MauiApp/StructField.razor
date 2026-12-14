@@ -1,0 +1,20 @@
+@inherits TrackedComponentBase
+<p id="StructField">
+	<output>@_position.X</output>
+	<button class="change" @onclick="() => _position = new(_position.X + 1)">Change</button>
+	<button class="nothing" @onclick="() => { }">Change nothing</button>
+</p>
+@code {
+	private Position _position;
+
+	private readonly struct Position(int x) : IEquatable<Position>
+	{
+		public int X { get; } = x;
+
+		public bool Equals(Position other) => X == other.X;
+
+		public override bool Equals(object? obj) => obj is Position other && Equals(other);
+
+		public override int GetHashCode() => X;
+	}
+}

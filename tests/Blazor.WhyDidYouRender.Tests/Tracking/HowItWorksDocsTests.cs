@@ -163,11 +163,6 @@ public class HowItWorksDocsTests
 		void Show(T value);
 	}
 
-	private abstract class Refreshable : TrackedComponentBase
-	{
-		public void Refresh() => StateHasChanged();
-	}
-
 	private sealed class WithField<T> : Refreshable, IHolder<T>
 	{
 		private T? _value;

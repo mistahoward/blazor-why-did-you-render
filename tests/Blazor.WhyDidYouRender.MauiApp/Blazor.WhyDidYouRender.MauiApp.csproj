@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!--
+    A MAUI Hybrid app that checks the library from the inside, for where Playwright can't reach the WebView. It needs the
+    MAUI workload, so it's not in Blazor.WhyDidYouRender.sln; maui-apple.yml and maui-android.yml in .github/workflows
+    build and run it. It's one framework at a time because only a Mac has the Mac Catalyst workload.
+  -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <TargetFramework>net10.0-maccatalyst</TargetFramework>
+    <!-- Release compiles arm64 ahead of time, as for an iPhone, and x64 not. -->
+    <RuntimeIdentifier>maccatalyst-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <CreatePackage>false</CreatePackage>
+  </PropertyGroup>
+
+  <!-- `-p:IosSimulator=true` on a Mac. It starts the same way as the Mac Catalyst app, so it uses the same files. -->
+  <PropertyGroup Condition="'$(IosSimulator)' == 'true'">
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>
+    <iOSProjectFolder>Platforms\MacCatalyst\</iOSProjectFolder>
+    <!-- Trims as for an iPhone. A simulator build doesn't, unless it's asked to. -->
+    <MtouchLink>SdkOnly</MtouchLink>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('OSX'))">
+    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- What the emulator on a GitHub runner is. -->
+    <RuntimeIdentifier>android-x64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>Blazor.WhyDidYouRender.MauiChecks</RootNamespace>
+    <ApplicationTitle>WhyDidYouRender checks</ApplicationTitle>
+    <ApplicationId>com.mistahoward.whydidyourender.checks</ApplicationId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
+    <ProjectReference Include="..\..\src\Blazor.WhyDidYouRender\Blazor.WhyDidYouRender.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,10 +1,10 @@
 using Blazor.WhyDidYouRender.Attributes;
 using Blazor.WhyDidYouRender.Components;
-using Blazor.WhyDidYouRender.Configuration;
 using Blazor.WhyDidYouRender.Tracking;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using static Blazor.WhyDidYouRender.Tests.Tracking.TestMarkup;
 
 namespace Blazor.WhyDidYouRender.Tests.Tracking;
 
@@ -51,7 +51,7 @@ public class HandWrittenEqualityTests
 	[InlineData("#discount", "_discount")]
 	public void State_replaced_by_an_equal_value_holding_something_else_changed(string button, string field)
 	{
-		var (bunit, tracking) = CreateContext();
+		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<EntityHolder>();
 
@@ -66,7 +66,7 @@ public class HandWrittenEqualityTests
 	[Fact]
 	public void State_replaced_by_one_holding_the_same_is_still_avoidable()
 	{
-		var (bunit, tracking) = CreateContext();
+		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<EntityHolder>();
 
@@ -77,7 +77,7 @@ public class HandWrittenEqualityTests
 
 	private static RenderEvent PassTwice<T>(T before, T after)
 	{
-		var (bunit, tracking) = CreateContext();
+		var (bunit, tracking) = RecordingTrackingContext.Create();
 		using var _ = bunit;
 		var cut = bunit.Render<ValueChild<T>>(p => p.Add(c => c.Value, before));
 
@@ -86,9 +86,6 @@ public class HandWrittenEqualityTests
 		Assert.Empty(tracking.Failures);
 		return tracking.LastFor<ValueChild<T>>();
 	}
-
-	private static (BunitContext Bunit, RecordingTrackingContext Tracking) CreateContext() =>
-		RecordingTrackingContext.Create(TrackingOptions.From(new WhyDidYouRenderConfig(), isBrowser: false));
 
 	private sealed record Entity(int Id, string Name)
 	{
@@ -122,21 +119,13 @@ public class HandWrittenEqualityTests
 
 		protected override void BuildRenderTree(RenderTreeBuilder builder)
 		{
-			AddButton(builder, "price", () => _price = 1.50m);
-			AddButton(builder, "discount", () => _discount = 1.50m);
-			AddButton(builder, "entity", () => _entity = new(1, "Grace"));
-			AddButton(builder, "pair", () => _pair = (1, new(1, "Grace")));
-			AddButton(builder, "map", () => _map = new() { [1] = new(1, "Grace") });
-			AddButton(builder, "same", () => (_entity, _pair) = (new(1, "Ada"), (1, new(1, "Ada"))));
-			builder.AddContent(10, $"{_entity.Name} {_pair.Item2.Name} {_map[1].Name} {_price} {_discount}");
-		}
-
-		private void AddButton(RenderTreeBuilder builder, string id, Action onClick)
-		{
-			builder.OpenElement(0, "button");
-			builder.AddAttribute(1, "id", id);
-			builder.AddAttribute(2, "onclick", EventCallback.Factory.Create(this, onClick));
-			builder.CloseElement();
+			Button(builder, this, 0, "price", () => _price = 1.50m);
+			Button(builder, this, 10, "discount", () => _discount = 1.50m);
+			Button(builder, this, 20, "entity", () => _entity = new(1, "Grace"));
+			Button(builder, this, 30, "pair", () => _pair = (1, new(1, "Grace")));
+			Button(builder, this, 40, "map", () => _map = new() { [1] = new(1, "Grace") });
+			Button(builder, this, 50, "same", () => (_entity, _pair) = (new(1, "Ada"), (1, new(1, "Ada"))));
+			builder.AddContent(60, $"{_entity.Name} {_pair.Item2.Name} {_map[1].Name} {_price} {_discount}");
 		}
 	}
 }

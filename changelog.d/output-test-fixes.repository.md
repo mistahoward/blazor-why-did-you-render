@@ -1,1 +1,0 @@
--   The output tests now cover two settings' effects nothing checked: frequent renders log as warnings, and spans still record with metrics off.

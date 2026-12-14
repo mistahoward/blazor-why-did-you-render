@@ -1,1 +1,0 @@
--   The unit tests for the outputs, telemetry and settings are split into files named after their classes. `OutputTests.cs` is gone.

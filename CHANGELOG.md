@@ -47,6 +47,15 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
         -   **Parameters a component sets itself count.** A component that sets its own parameter, as two-way binding does (`Value = x; await ValueChanged.InvokeAsync(x)`), shows that as a change, even when the parent passes the same value back. A mutable parameter object the component changes in place gets "can't tell".
         -   **With `TrackParameterChanges` off, parameters can't be seen,** so renders the parent asks for get "can't tell", and so do events in a component with any parameter besides handlers and `RenderFragment`s.
         -   **Collection copies count only when they can see everything.** `[TrackState(TrackCollectionContents = true)]` copies a collection's elements, not the objects inside them, so a list of mutable items changed in place gets "can't tell". So does a collection longer than the 1,000 elements it copies, when it looks unchanged. `ImmutableList<T>` and the other immutable collections count as immutable only when their items are.
+-   **Render time buckets that fit renders.** The `blazor.whydidyourender.render.duration` histogram has buckets from 0.1 ms to 1 second, so percentiles can tell a fast render from one that misses a frame. They need OpenTelemetry 1.10 or later; [output.md](docs/output.md#opentelemetry) says what to do on an older version.
+-   **`Blazor.WhyDidYouRender` is marked trimmable.** A trimmed publish, the default for WebAssembly, now trims the library
+    too, and shows no trim warnings from it. Native AOT isn't supported: tracking stays off there. If your tracked components
+    or their base classes are in a library, or you publish with `TrimMode` `full`, a `[TrackState]` property that no code reads
+    can be trimmed away, and a render called avoidable that wasn't.
+    [The docs](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/how-it-works.md#trimmed-apps-and-native-aot)
+    say when, and how to keep it.
+-   **WebAssembly apps published with `RunAOTCompilation` are supported,** on .NET 8, 9 and 10. Tracking stays on there, and
+    the verdicts are the same as without it. Native AOT (`PublishAot`) still isn't supported.
 
 ### Changed
 
@@ -61,6 +70,43 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   **New documentation.** The README, [Getting started](docs/getting-started.md), [How it works](docs/how-it-works.md), [Configuration](docs/configuration.md), [What it prints](docs/output.md) and the [migration guide](docs/migrating-to-v4.md) replace the 3.x guides, which often disagreed with the code. Those are still at [v3.3.1](https://github.com/mistahoward/blazor-why-did-you-render/tree/v3.3.1). The README's links are absolute, so they work on nuget.org.
 -   IntelliSense for every setting and attribute says what it does in 4.0, and its default.
 -   The package description and tags describe 4.0. They no longer mention automatic environment detection, which 4.0 doesn't need.
+-   **If you tried a 4.0 preview and host your own `ComponentRenderTracker`, two methods have new names:**
+    `OnStateHasChanged()` is `BeforeStateHasChanged()`, and `OnStateHasChangedIntentionally()` is
+    `BeforeStateHasChangedIntentionally()`. They do the same as before, and the names now say when to call them: right
+    before your own `StateHasChanged()`. Rename the calls; the old names are gone. Components that inherit
+    `TrackedComponentBase` need no change.
+-   **Set the browser console to show only warnings to see just the renders worth a look.** Each avoidable or frequent
+    render has one `console.warn`: the first line in its group, or the one line it prints at `Minimal` verbosity.
+-   **The browser console output comes from a script the package ships, and it copes with upgrades.** Its address changes
+    whenever the script does, so a browser never runs a copy it cached before an upgrade. If it can't draw one render, a
+    note says why and the others still show.
+-   **A lower `Verbosity` costs less, not just prints less.** Each output only formats what it shows, so your values' own `ToString` isn't called for a log line that leaves them out. At `Minimal`, the browser is sent only the one line it prints.
+-   **The [migration guide](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/migrating-to-v4.md#telemetry-tags-and-log-fields) says what replaces each 3.x telemetry tag and log field,** and which have no replacement. Dashboards and alerts built on the 3.x names find nothing until you change them.
+-   **The migration guide covers more of what you'll notice after upgrading from 3.x:** [one entry per render](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/migrating-to-v4.md#one-entry-per-render), so lower counts; events that change nothing reported as avoidable; `[TrackState]` on collection parameters; and what the browser console output needs to load its script.
+-   **The 3.x leftovers warn as `WDYR001`, so you can silence just those.** Everything 4.0 keeps only so 3.x code
+    compiles, in both packages, now warns under `WDYR001` instead of the general `CS0618`. If your project treats
+    warnings as errors, add `<NoWarn>$(NoWarn);WDYR001</NoWarn>` while you migrate, or
+    `<WarningsNotAsErrors>$(WarningsNotAsErrors);WDYR001</WarningsNotAsErrors>` to keep seeing them. An existing
+    `#pragma warning disable CS0618` or `<NoWarn>CS0618</NoWarn>` no longer covers these warnings: switch it to
+    `WDYR001`. `RenderTrackerService` is still an error. The migration guide's
+    [WDYR001 section](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/migrating-to-v4.md#wdyr001-silencing-the-3x-warnings)
+    has the details. Settings and calls that do nothing in 4.0 no longer show in IntelliSense.
+-   **The warnings link to the migration guide as of your package's own release,** so the links keep working after
+    the guide changes or goes away in 5.0.
+-   **[What it prints](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/output.md#when-nothing-shows-up) has a section for when nothing shows up,** in the log, the browser console or both, with the likeliest cause first. It also explains `parameters set (1)`, `(after await)` and `lambda in OnInitialized`.
+-   **Three settings have new names that say what they do.** Switch to these in code and in `appsettings.json`:
+    `AutoTrackSimpleTypes` is now `AutoTrackFields`, `DetectUnnecessaryRerenders` is now `DetectAvoidableRenders`, and
+    `MaxParameterChangesToLog` is now `MaxChangesListed`. The old names still work until 5.0: they warn as `WDYR001` in
+    code, and the app logs a startup warning when one of them changes a setting. If configuration has both names, the
+    new one wins.
+-   **`[StateTrackingOptions(AutoTrackSimpleTypes = ...)]` is `AutoTrackFields` now,** like the setting it overrides. The
+    old name works until 5.0, and warns as `WDYR001`.
+-   **Tracking a render allocates less.** For a small component where nothing changed, about 40% less when it asked for
+    the render itself and half as much when its parent did, measured on .NET 10 with no output listening.
+-   **On .NET 8, the package depends on `System.Diagnostics.DiagnosticSource` 9.0.23 or later,** for the render time buckets. An app without OpenTelemetry gets one more DLL (about 170 KB), used in place of .NET 8's own copy. The trace headers `HttpClient` sends stay as they are in .NET 8. Apps on OpenTelemetry 1.15.3 already have a newer version. An app that references an older version of it directly fails restore with NU1605 until you raise or remove that reference. .NET 9 and 10 don't get a new dependency.
+-   **The component tag on metrics and spans is `whydidyourender.component` now, not `blazor.component`,** so every tag WhyDidYouRender sets starts with `whydidyourender.`. If a dashboard, alert or query groups or filters by `blazor.component`, change it to `whydidyourender.component`, or use `WhyDidYouRenderTelemetry.ComponentTag` in code. The span tags `whydidyourender.render_number` and `whydidyourender.session` have constants too (`RenderNumberTag` and `SessionTag`), and [output.md](docs/output.md#opentelemetry) lists every tag and which cause `whydidyourender.trigger` shows when a render has several.
+-   **3.x's `AddWhyDidYouRender` calls keep working,** including ones that pass a null configuration, which still means the default settings, and ones that name the `configureOptions:` argument.
+-   **`WhyDidYouRenderConfig` is no longer a service.** `@inject WhyDidYouRenderConfig Config` still compiles, but throws when the component renders. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read `CurrentValue`. The [migration guide](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/migrating-to-v4.md#whydidyourenderconfig-is-no-longer-a-service) shows how, says what to use instead of each other service 3.x registered, and lists the namespaces whose `using` lines you need to delete.
 
 ### Deprecated
 
@@ -83,6 +129,133 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   **No more frozen circuits.** 3.x's error tracker looped forever, on the render thread, once it had seen 1,000 errors.
 -   **No more background loops piling up.** Every `InitializeServerAsync` call started another endless cleanup loop. 4.0 has none.
 -   **Server apps no longer start up as WebAssembly.** 3.x guessed the hosting model at startup and could guess wrong in Production. 4.0 doesn't need to know it.
+-   **Layouts, error boundaries and `OwningComponentBase` components that host their own tracker are judged on everything they get.** WhyDidYouRender missed what Blazor's own base classes declare, so a layout's every navigation was called "avoidable". A layout's `Body`, an error boundary's parameters and exception, and the service an `OwningComponentBase<TService>` owns now count. An error boundary that renders with nothing changed says "can't tell", since its exception could have changed on the inside. So does a component that reads a parameter with no property itself in `SetParametersAsync`, because there's nothing to compare it with.
+-   **The tip for attributes captured with `CaptureUnmatchedValues` is about those.** When the component asked for the render, it says when marking the property `[IgnoreState]` helps, instead of suggesting records and collections. When the parent asked for it there's no tip, since the mark doesn't help then.
+-   **A component that changes the attributes it captures with `CaptureUnmatchedValues` no longer gets "avoidable" for the render that shows it.** They were only compared when the parent passed them, so a component that added a class or replaced the set itself looked like nothing had changed, and so did its parent passing the old ones again. Those renders are now "can't tell" and name the property, unless something else changed. Attributes the component leaves alone, or changes the same way every time, are still judged as before, unless one is an expression like `ValueExpression`, or they're a lazy sequence like `Attributes.Append(...)`. If the component's own attributes don't matter, mark the property `[IgnoreState]`. With `TrackParameterChanges` off, a component that has captured attributes gets "can't tell" too.
+-   **`[TrackState(TrackCollectionContents = true)]` on something that isn't a collection,** like a record or a string, compares it as if the option weren't set. It used to make every render "can't tell" unless something changed.
+-   **A `[TrackState(TrackCollectionContents = true)]` parameter is compared with its items at the last render.** If a component changed its own list and showed it, the next time its parent rendered said "Items changed", though nothing had. Those renders now get the verdict they should. A list is only marked "set by the component" when the component changed or replaced it and the parent didn't pass other items than it last showed. If the property has a `get` and `set` you wrote yourself, it's listed once instead of twice when the parent changes it. The items are copied once per render instead of twice, and once more only when they changed and the component holds another list than it was passed.
+-   **A collection class with members of its own, like a `PagedList<T>` with a `TotalCount`, no longer makes a needed render look avoidable.** `[TrackState(TrackCollectionContents = true)]` copies the items, so a new `TotalCount` on its own looked like no change. When the items didn't change, those renders are now "can't tell". The collections in `System.Collections` and the namespaces under it, and classes that add no fields to them, get the same verdicts as before. The exceptions are `BlockingCollection<T>`, which also has `IsAddingCompleted`, and a class of your own that wraps a collection that holds more than its items. Any other collection with fields, like `BindingList<T>`, `ArraySegment<T>` or ASP.NET Core's `StringValues`, is "can't tell" too.
+-   **Immutable collection builders count as mutable.** A field holding an `ImmutableList<T>.Builder`, `ImmutableArray<T>.Builder`, `ImmutableDictionary<TKey, TValue>.Builder` or another builder changes in place, so a render after adding to one is now "can't tell" instead of avoidable.
+-   **Big collections cost less to track.** A `[TrackState(TrackCollectionContents = true)]` collection with more than 1,000 items is no longer enumerated to the end on every render: the copy stops at 1,000 items and takes the full count from the collection's `Count`.
+-   **Less garbage per render.** Checking a component against the include and exclude lists no longer allocates once its answer is cached.
+-   **The docs match what the settings and attributes do.** `[IgnoreState]` on a `[Parameter]` doesn't keep the values its parent passes out of the output: [Privacy](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/configuration.md#privacy) says what does. `[StateTrackingOptions]` can't turn state tracking back on for one component when the app has it off. Structs and tuples are compared by value, and the `TrackParameterChanges`, `DetectAvoidableRenders` and `TrackInheritedFields` settings say which verdict you get with them off.
+-   **The docs cover three more setup questions:** how to [silence the renders or the library's own messages](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/configuration.md#fewer-log-lines) without silencing both, what to do when `@inherits` in `_Imports.razor` clashes with a code-behind's base class, and why a component on a component library's base class mostly gets "can't tell".
+-   **A `StateHasChanged` call that `ShouldRender` says no to isn't counted on a later render.** `TrackedComponentBase` handles it for you. A component that hosts its own `ComponentRenderTracker` can now call `AfterStateHasChanged()` right after `StateHasChanged()`. Without it, a later render that only an event asked for can be called "avoidable" or "intentional" because of the earlier call.
+-   **A field whose `Equals` throws no longer stops tracking for that component.** That render is "can't tell" and names the field, unless something else changed, and the exception is logged once.
+-   **A new parameter that equals the old one no longer makes a render "avoidable" when its type can change.** A record or tuple holding a `List<T>`, or an entity whose `Equals` compares only its `Id`, can be equal while what it shows has changed, so these now say "can't tell", as the migration guide promised. The same goes for attributes captured with `CaptureUnmatchedValues` that hold a mutable object. Immutable records, structs, strings and other simple values still get a real verdict.
+-   **Event handlers are named more accurately.** Only real bindings show as `@bind`: a Blazor method used as a handler, like `@onclick="OnSave.InvokeAsync"`, shows its own name (`InvokeAsync`). A local function shows its name (`Save`) instead of `lambda in OnInitialized`.
+-   **`@bind-Value` on your own input no longer makes every render "necessary".** Razor builds a new `ValueExpression` on each parent render, which was reported as a change. It now says "can't compare", so the verdict is "can't tell" unless something else changed.
+-   **Frequent renders say how many there really were.** At the default `FrequentRerenderThreshold` of 5, every flagged render used to say "6 renders in the last second", however many there were, and a threshold of 1,000 or more never flagged anything.
+-   **A hand-written `Equals` can't hide a change any more.** A record whose `Equals` compares only its `Id` made the render that shows a new name "avoidable". Equal values of an immutable type are now compared field by field too, nested objects included, for parameters, `[TrackState]` members and tracked collections. Values that .NET calls equal but that can print differently count as changed too: `1.5m` and `1.50m`, `0.0` and `-0.0`, a `DateTime` of another `Kind`, a `DateTimeOffset` at the same moment with another offset, and a `Uri` that differs only in casing or fragment.
+-   **A component with an `IJSInProcessRuntime`, injected or in a field, now gets "can't tell" instead of "avoidable",** because it can show what `Invoke` returns. If yours doesn't, mark it `[IgnoreState]`. `IJSRuntime` still doesn't count.
+-   **A component with an `IServiceProvider`, injected or in a field, now gets "can't tell" instead of "avoidable",** because it can show a service it gets from there, like `@Services.GetRequiredService<Cart>().Count`. If yours doesn't, mark it `[IgnoreState]`. That goes for a component that hosts its own `ComponentRenderTracker` too: the sample in getting started now says `[Inject, IgnoreState]`, and a component written from the earlier sample gets "can't tell" until you add it. `TrackedComponentBase`'s own provider doesn't count.
+-   **No more wrong "avoidable" under Native AOT.** An app published with it normally hides its fields from WhyDidYouRender, so a
+    render that showed a change inside an object could be called avoidable. Tracking is off then, whatever the
+    settings say, and one warning says so (event id 1107). Trimmed apps and `dotnet run` are tracked as before.
+-   **Components that aren't tracked no longer have their fields and parameters looked up by reflection.** With nothing
+    registered, as in production when you only add WhyDidYouRender in development, that still happened for the first
+    component of each type, and allocated about 16 KB for a small one. Now it waits until a component is tracked.
+-   **A component whose fields can't be read renders anyway.** One with a field from an assembly that wasn't deployed, say,
+    used to throw as it was created. Now it renders untracked, and the failure is logged once (event id 1100).
+-   **[Privacy](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/configuration.md#privacy) says which fields are safe to hide with `[IgnoreState]`:** only ones that don't change what the component shows. On any other field, a render that was needed can be called avoidable, so exclude the component instead.
+-   **The docs agree with each other,** and explain each rule in one place. Pages said different things about `[TrackState(MaxComparisonDepth = 0)]` on a parameter, `[TrackState]` on a `readonly` field, when the settings are checked in WebAssembly and MAUI, and which components log fewer entries than in 3.x.
+-   **A `Type` value prints without its namespace.** A generic one shows its arguments, like `Grid<Person>`, unless
+    it's an array of a generic type.
+-   **Browser console output resumes after a lost connection even if that couldn't be logged.** A logging provider that threw on WhyDidYouRender's "paused browser console output" entry used to stop the output for the rest of the session.
+-   **A logging provider that can't create the log for renders no longer stops the other outputs.** If it threw for the `Blazor.WhyDidYouRender.Renders` category, no output got any renders. Now only the logger output turns off, for that session, and WhyDidYouRender logs a warning that says so.
+-   **A value whose `ToString` throws no longer turns output off.** It's shown as its type's name, and the logger and browser console keep working for the rest of the session.
+-   **A logging provider that throws while WhyDidYouRender reports a session starting, a failed output or a tracking failure** no longer reaches your components.
+-   **Closing a tab no longer logs a false "browser console output failed" warning** when a render was on its way to the browser. If the browser script finishes loading just as the session ends, it's released too.
+-   **A long list of parameters no longer hides the one that changed.** The browser console's table and `Verbose` log
+    lines list real changes first, then parameters that can't be compared, new instances with an equal value, and
+    unchanged parameters. Unchanged ones used to fill the list and push the real change into "and N more".
+-   **A component that replaces its own handler, `RenderFragment` or expression parameter is no longer called "avoidable".**
+    The render that shows the new one is "necessary", and the parameter is marked "set by the component". A new
+    `RenderFragment` for the same method is "can't tell", and so is any replaced one with `TrackParameterChanges` off. A
+    component that leaves these parameters alone is judged as before.
+-   **Two-way binding a record no longer gets called "avoidable".** When a component set its own parameter and the parent passed back a new but equal instance, as `Value="@(new Range(Start, End))"` does, the change was dropped and the render looked unneeded. It's now necessary, and the output shows the old and new values, marked "set by the component". The same goes for a parameter replaced in `OnParametersSet`. A new but equal instance the component never touched is still avoidable.
+-   **A base class's parameter isn't listed twice when the component uses its name again.** With a field or `new` property
+    of the same name, or a `[TrackState]` override, a change from the parent was listed again as `CardBase.Title`, "set by the
+    component". That entry is now left out when its old and new value are the same as the parent's. Copied collections,
+    tuples and most other structs can still be listed twice. Verdicts don't change.
+-   **A parameter with its own `get` and `set` isn't listed again with the field behind it.** When the parent changed a
+    `[TrackState]` one, the output said "Text, Text and _text changed". Now it says "Text changed", if the field is named
+    after the parameter (`_text` or `text`) and had the same old and new value, with the same exceptions.
+-   **A parent re-rendering a child is no longer called "avoidable" when the child holds something WhyDidYouRender can't see inside:** an injected service, a mutable object, or a collection it can't copy whole. That render could be the one showing a new cart count, and following the tip to override `ShouldRender` would have frozen it. These renders now say "can't tell" and name what's in the way, so expect fewer avoidable verdicts on child components. If a service or field doesn't change what the component shows, mark it `[IgnoreState]` to get a verdict again.
+-   **Using `@ref` or JavaScript interop no longer makes renders look needed, or hides the ones that aren't.** Blazor setting an `ElementReference` used to make the next render "necessary" and every later one "can't tell". Now only the next one is "can't tell", since it can be the one that passes the element on, and later ones get a real verdict. The same goes for an `IJSObjectReference`, or a `DotNetObjectReference<T>` to the component itself (with its own class as `T`), when it's first set. A `@ref` to another component, an `IJSInProcessObjectReference` and any other `DotNetObjectReference<T>` stay "can't tell", since your component can show what it reads through them, but setting one the first time no longer counts as a change. `[TrackState]` still makes setting any of them a change. The same element or `IJSObjectReference` passed again as a parameter counts as unchanged.
+-   **The docs no longer tell you to inject `IRenderTrackingSession`,** which throws where WhyDidYouRender isn't registered, like in production when you only register it in development. Get it with `GetService<IRenderTrackingSession>()` and show nothing when it's null. [Getting started](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/getting-started.md#only-in-development) shows how, and the samples' layout does it too.
+-   **A settings change starts over for components with nothing to compare too,** like one that only takes `ChildContent`
+    or captured attributes. Their next render is reported as a first render, like any other component's. It could be
+    called "avoidable" or "necessary" before.
+-   **Your settings and logging code can't hang with WhyDidYouRender during a configuration reload.** `Configure`, `PostConfigure` and validation code for `WhyDidYouRenderConfig`, and logging providers, can wait for a lock your app holds around `IConfigurationRoot.Reload()`. If a reload arrives while WhyDidYouRender is still reading the settings, it returns at once and its settings are used a moment later. An exception from your settings code whose `Message` is null or throws no longer gets out of the reload either.
+-   **A logging provider that throws no longer gets in the way of WhyDidYouRender's settings.** If it threw on a message about them, like a settings warning or the notice that a production server keeps the browser console off, a Server app didn't start, WebAssembly and MAUI components went untracked, a component that injects `IRenderTrackingSession` failed to render, and a configuration reload threw without using the new settings. Now only the message is lost.
+-   **Messages about invalid settings write numbers the way `appsettings.json` does,** whatever the app's culture. Under Swedish, for example, a `FrequentRerenderThreshold` of `-0.5` was reported as `−0,5`.
+-   **Invalid settings no longer stop the app while `Enabled` is `false`.** A Server app starts, tracking stays off, and the errors are logged once as a warning (event 1202) instead of an error, so a production `Enabled: false` override can't be undone by a bad value in the base `appsettings.json`. A reload that turns tracking off with invalid settings now turns it off, instead of keeping the previous settings.
+-   **A configuration reload that leaves WhyDidYouRender's settings as they were changes nothing.** Before, editing any key in the same file, like `Logging:LogLevel`, made every component's next render a first render again and repeated the settings warnings.
+-   **Settings warnings appear at startup on Server and Blazor Web Apps,** not at the first tracked render, and a reload logs only the warnings that are new.
+-   **A `Verbosity` or `Output` value that doesn't exist is an error now,** like an `OpenTelemetrySpans` one already was. Before, an unknown `Verbosity` quietly acted as `Normal`, and unknown `Output` flags were quietly ignored.
+-   **The startup warnings say what the settings actually do.** "Nothing is written anywhere" no longer fires when the 3.x `EnableOpenTelemetry` setting still writes telemetry; `OpenTelemetry` output with `EnableOtelMetrics` off and no spans gets a warning, because it records nothing; and the `EnableStateTracking` warning no longer claims a component's own renders are never avoidable (they're "can't tell" only when the component has a field that could have changed).
+-   **The docs say what render metrics need in WebAssembly:** `<MetricsSupport>true</MetricsSupport>` in the project file. .NET leaves metrics out of WebAssembly apps by default, so without it a .NET 10 app records none, and a .NET 8 or 9 app stops recording them once it's published and trimmed. Spans don't need it.
+-   **The docs' setup code has every `using` it needs,** and shows how to display the session id in a tracked component without making its renders "can't tell": get it from an `IServiceProvider` marked `[Inject, IgnoreState]`.
+-   **`EnableOtelTraces = false` still turns spans off in `AddWhyDidYouRenderAspire`,** as it did in 3.x. `EnableOtelTraces` now sets the new `OpenTelemetrySpans`: if code sets both, the last assignment wins, and if a configuration section has both, `OpenTelemetrySpans` wins.
+-   **The docs say what an OpenTelemetry provider your app builds itself needs:** `Output |= TrackingOutput.OpenTelemetry` (3.x's `EnableOpenTelemetry = true`), without which nothing is recorded, and the OpenTelemetry packages. The Aspire package's README has the code.
+-   **A parameter whose `Equals` throws no longer stops tracking for that component.** That render is "can't tell" and names the parameter, unless something else changed, and the exception is logged once. The same goes for a captured attribute, for the items of a `[TrackState(TrackCollectionContents = true)]` parameter, and for one that changes while it's being copied.
+-   **Hot Reload starts fresh on your own types too.** When a record gained a settable member through Hot Reload, WhyDidYouRender kept treating it as immutable until the app restarted, so a render showing an in-place change could be called "avoidable".
+-   **A parameter whose type can't be read no longer turns the browser console output off.** If an object a component is passed has a field from an assembly that wasn't deployed, say, the render is shown like any other, without a tip.
+-   **The tip on a child that was rendered again with the same values is right about `EventCallback`s.** It said one always makes Blazor render the child again, but on .NET 10 one with the same handler doesn't.
+-   **The tip about a service says where `[IgnoreState]` goes however the component gets the service:** through `[Inject]`, a constructor or `OwningComponentBase<TService>`. It used to say `[Inject, IgnoreState]` for all of them.
+-   **`@bind-Value` on your own input gets a tip about its `ValueExpression`,** instead of one about records.
+-   **The other "can't tell" tips fit what caused them.** A field's tip also works for an `@ref`, a JavaScript reference or any other object, not only for collections and records. A `RenderFragment` or lambda parameter gets no tip, since passing records doesn't help there.
+-   **A field the tracker couldn't read no longer makes a render "avoidable".** When a `[TrackState]` property throws, or another thread changes a collection while it's being copied, that render and the next one are "can't tell" and name the member, unless something else changed.
+-   **Settings that can't be read get logged in WebAssembly and MAUI.** A typo like `"Output": "Browser"` used to switch tracking off without a word, and an exception from your own `configure` callback broke the first tracked component. Now tracking is off, and an error (event id 1200) names the setting when it can, without its value. A Server app still stops at startup.
+-   **A `TrackedComponentBase` created with `new` renders untracked** instead of throwing a `NullReferenceException`, since Blazor never injects its services.
+-   **A future Blazor release can't switch tracking off for a component through its event handlers.** If Blazor renames the private field the handler's name comes from, the event is still counted, named after its argument type, and the problem is logged once instead of stopping tracking for that component.
+-   **`StateHasChangedIntentionally` from a background thread is handled like `StateHasChanged`.** It's reported once with the advice to use `InvokeAsync`, and no longer reads Blazor's internals off the renderer's thread, where it could drop an intentional mark made on that thread.
+-   **`InvokeAsync(null)` on a `TrackedComponentBase` fails the way it does on `ComponentBase`:** an `ArgumentNullException` on .NET 9 and 10, instead of a `NullReferenceException` later in the returned task.
+-   **A tracking failure's log entry (event id 1100) says whether that component instance is still tracked.** It always said tracking had stopped, even when one field couldn't be read and the instance was still tracked. A warning that couldn't be sent is now its own kind of failure, `PublishWarning`, so it no longer keeps a later render that couldn't be sent out of the log.
+-   **A component that holds a `DotNetObjectReference` to itself is judged in a trimmed app too.** With `TrimMode` `full`, its
+    renders that changed nothing were always "can't tell".
+-   **Tracked pages work in an app published with `TrimMode` `full`.** A page that inherits `TrackedComponentBase` could
+    crash there with "Cannot provide a value for property 'WhyDidYouRenderServiceProvider'", even with WhyDidYouRender not
+    registered.
+-   **Generic types print with the right arguments.** An array of them was ``List`1[]`` and is now `List<Person>[]`. A type
+    nested in a generic one took that one's arguments, like `Row<Person>`, and is now `Grid<Person>.Row`. For a component
+    like that, its name in the log, the browser console and the `whydidyourender.component` tag changes too.
+-   **A click while a component loads no longer says it continues an async lifecycle method.** That
+    "can't tell" now gives the reason "an async lifecycle method is running or has just finished".
+-   **A configuration reload with a value that can't be read, like `"Verbosity": "Lots"`, is logged now.** WhyDidYouRender keeps the previous settings, as before, and logs one warning (event 1201) that names the setting but not its value. Before, it logged nothing, and the exception came out of the app's own `IConfigurationRoot.Reload()` call. An app that uses `IOptionsMonitor<WhyDidYouRenderConfig>` itself still gets that exception from .NET.
+-   **Reloading named `WhyDidYouRenderConfig` options no longer changes how components are tracked.** WhyDidYouRender follows only the unnamed ones it's set up with.
+-   **Two configuration sources reloading at the same moment can't leave WhyDidYouRender on the older settings.**
+-   **A component that holds an object whose class can't be fully loaded is tracked again.** When one of the class's fields was of a type whose assembly wasn't deployed, a component with that object in a parameter declared as `object`, in a field or in a service could get no output at all, not even for its first render. Now every render is reported, that member is "can't tell" and named, and what couldn't be loaded is logged once. A component whose own class has such a field still isn't tracked, and that's still logged.
+-   **A mutable object in a field, parameter or service declared as an immutable record or class no longer makes a needed render look avoidable.** A `Shape` field can hold a `MutableShape : Shape` that changes in place, so the tracker now looks at the object itself, and the verdict is "can't tell" for one that can change.
+-   **Records inside other records, tuples, immutable collections and tracked dictionaries have to be `sealed` for an "avoidable" verdict.** The tracker doesn't look at every object in there, so one declared as a record or class that isn't `sealed` could be a mutable one, and the verdict is "can't tell" when nothing else changed. Write `public sealed record Address(...)` to get a real one. A plain record that's a field, a parameter, or an item in a list marked `[TrackState(TrackCollectionContents = true)]` is still judged without it.
+-   **[What makes it say "can't tell"](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/how-it-works.md#what-makes-it-say-cant-tell) covers more of what you'll run into:** what counts as mutable, every way to turn state tracking off, fields declared as an interface or `object`, delegates in fields, and a marked collection declared as `IEnumerable<T>`. It also says that an `ImmutableList<string>` needs no mark.
+-   **[The verdict rules](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/how-it-works.md#the-verdict) say which reason you get** when only an async lifecycle method can have asked for a render, and when both the component and its parent asked for an avoidable one.
+-   **In WebAssembly, renders still show when the browser console script can't load.** With `Output` at `Both`, a blocked or missing script used to leave you with one warning and no renders. Now they go to `ILogger` from then on, which writes to the same console.
+-   **Services from a primary constructor (.NET 9 and later) are treated as injected services.** They get the tip about services instead of the one about collections, and don't use up `MaxTrackedFieldsPerComponent`. If one doesn't change what the component shows, put `[IgnoreState]` on the parameter: `OrderList([IgnoreState] NavigationManager navigation)`.
+-   **A component with an injected `IConfiguration` now gets "can't tell" instead of "avoidable",** because a value it shows can change when the configuration reloads. If yours doesn't show one, declare it `[Inject, IgnoreState]`. Injecting `IRenderTrackingSession` no longer stops an "avoidable" verdict.
+-   **A custom input used with `@bind-Value` can get a real verdict for its own renders.** Its `ValueExpression` parameter made every one of them "can't tell".
+-   **`MaxChangesListed = 0` still says how many changes there were,** as the docs say: "3 parameters or fields not listed", in the browser console and in `Verbose` log lines. It left the count out.
+
+### Security
+
+-   **On .NET 10 the package now needs ASP.NET Core 10.0.16 or later.** That release has Microsoft's fix for
+    [CVE-2026-136568](https://github.com/advisories/GHSA-rqwp-67g9-2w53), a denial of service in ASP.NET Core. The
+    package used to accept 10.0.1, which let an app restore an affected `Microsoft.Extensions.Validation`. Raising the
+    package doesn't patch the ASP.NET Core runtime your server runs on: update that to 10.0.16 or later too. .NET 8 and
+    .NET 9 apps aren't affected.
+-   **A server outside Development no longer sends component values to the browser console.** On Interactive
+    Server, the browser console showed fields and parameters from server memory to every user of the app. Outside the
+    Development environment, an ASP.NET Core app now leaves the browser console out and logs once (event id 1106) that
+    it did. `ILogger` and OpenTelemetry still get every render, and WebAssembly and MAUI Hybrid are unchanged. To have
+    the browser console on a server anyway, set the new `AllowBrowserConsoleOutsideDevelopment` setting. Before you do,
+    [Privacy](https://github.com/mistahoward/blazor-why-did-you-render/blob/main/docs/configuration.md#privacy) says how
+    to keep out the values users mustn't see.
+-   **Text in a value can no longer forge a log line.** A field or parameter can hold text a visitor typed, and a line
+    break in it used to start a new line in a plain text log, which could pass for a real entry. Line breaks, terminal
+    escape codes, other control characters and characters that change the text direction now print as C#-style escapes
+    such as `\n` and `\u001b`, in the log and the browser console. A quote inside a string prints as `\"`, and a
+    backslash as `\\`, so a Windows path shows as `"C:\\temp"`.
 
 ### Repository
 
@@ -109,6 +282,65 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   `CONTRIBUTING.md` is rewritten for 4.0: setting up (with the .NET 8 and 9 runtimes the full test run needs), the commands, the rules, and sending a pull request.
 -   Unit tests check the docs against the code: every setting, attribute and attribute property is in `docs/configuration.md`, and the migration guide names every obsolete member.
 -   The browser console script is written in TypeScript (`Scripts/whydidyourender.ts`). It's type-checked strictly and compiled by the normal `dotnet build`, so there's no separate npm step, and a type error fails the build. The package still ships the compiled JavaScript.
+-   **The browser script's build is stricter and does less.** The TypeScript compiler runs only when something it reads changed, with the options in `tsconfig.json` and no others. A build or pack that can't produce `whydidyourender.js` fails and says why, where it used to pass without the script. `tsconfig.json` is no longer copied to the output of projects that reference the library's project.
+-   The required `ci` check waits for the MAUI job when a pull request changes something the MAUI sample is built from, and the weekly run includes it.
+-   `CLAUDE.md` describes the MAUI and publish tests that CI runs, and the unit tests that keep the docs in step with the code. It no longer says that the MAUI run is outside the required check.
+-   More of the rules behind a verdict have a test that fails when they break: inline child content and long collection parameters. So does the promise that tracking never throws into your code, when a failure can't be reported, or a log filter or the renderer's dispatcher throws.
+-   The solution is now `Blazor.WhyDidYouRender.sln` (it was `BlazorRenderTracker.sln`, the 3.x name). Build with `dotnet build Blazor.WhyDidYouRender.sln`.
+-   The E2E tests now cover Auto's WebAssembly half: plain `auto` cases expect Server (a fresh browser always gets it), and new `auto-cached` cases load WebAssembly first and expect Auto to use it.
+-   The E2E tests now also fail when the library logs a warning of its own in WebAssembly's browser console, not only in the server log.
+-   Every test project uses `xunit.runner.visualstudio` 3.1.5 from `Directory.Packages.props`, instead of the E2E project overriding the version.
+-   The browser test that pauses and resumes a circuit waits for the first render's output before pausing. A JavaScript call
+    still running when a circuit pauses makes Blazor throw an uncaught error, which failed the test now and then.
+-   The unit tests fail, and say what to fix, if a Blazor release renames the private `EventCallback` fields the library reads to compare handlers.
+-   **Only frontier models work on this repository.** `CLAUDE.md` now says that no smaller or local model writes,
+    reviews or drafts anything here, not even as a first pass.
+- `CLAUDE.md` and the release guard hook refer to "the maintainer" instead of personal names, home paths and private tools.
+-   The output tests now cover two settings' effects nothing checked: frequent renders log as warnings, and spans still record with metrics off.
+-   A unit test about background `StateHasChangedIntentionally` calls no longer fails now and then on a busy machine.
+-   **Builds stay on one .NET SDK band.** `global.json` now takes only 10.0.1xx SDKs, so a newer band's analyzers can't break the build without a change here. Building the repository needs a 10.0.1xx SDK, and CONTRIBUTING.md says how to install one.
+-   **The release workflow has a dry run.** Running it by hand now builds, tests, packs and lists the packages (their ids, versions and contents) without pushing them to nuget.org, unless the dry run box is unticked on purpose.
+-   **Trimming and Native AOT are tested on a real app.** `PublishTests` publishes one in each way, against the packed
+    library, and checks every verdict it gives.
+-   The browser tests that run against a published app check that this library really was trimmed in it.
+-   Blocking calls (`Task.Wait`, `.Result`, `GetAwaiter().GetResult()`, `Thread.Sleep` and the like) are build errors in both libraries, because they deadlock Blazor's renderer thread and throw in WebAssembly.
+-   CI now compiles every C# and Razor block in the README, getting-started and the Aspire README, except the MAUI one, in new apps on net8.0, net9.0 and net10.0. It also runs the apps, and a tracked page must log its render. Some blocks, such as the settings and standalone WebAssembly ones, are only compiled.
+-   `eng/risk-floor.cs` puts changes to `global.json`, `nuget.config` and `dotnet-tools.json` in the highest review tier.
+-   `CLAUDE.md` says which pull requests may merge on their own after independent review and a green `ci`, and which wait for the maintainer.
+-   **Safer releases.** The publish workflow now refuses a pre-release version whose GitHub release isn't marked as a pre-release, waits for the maintainer's approval before pushing, fails if the version is already on nuget.org (a manual retry still skips packages already pushed), and pins the NuGet login action to a commit. CI checks the two packages' exact names and contents (dlls, XML docs, README and the browser script) before they can be pushed, and a publish run's CI no longer shares a concurrency group with another run from the same branch.
+-   **Steadier CI.** CI runs weekly on main, uses the Node 24 releases of its actions, and the published-app log check fails on warnings from any of the library's log categories, and on a log with no render lines in it. A `nuget.config` limits restore to nuget.org, so a machine with a second package source no longer fails restore with NU1507.
+-   Changes to `CLAUDE.md`, `BannedSymbols.txt`, `.editorconfig`, `Directory.Build.rsp`, any `.props`, `.targets` or `.globalconfig` file, `eng/` and `.claude/` now get the top review tier from `eng/risk-floor.cs`, because each can weaken a check.
+-   `dotnet format` can update the `PublicAPI.Unshipped.txt` files again: the build listed them twice, which stopped it from fixing anything. `CLAUDE.md` has the commands, including how to drop stale entries.
+-   CI now runs the library in a small MAUI Hybrid app in an Android 16 emulator (x64), trimmed and built in Release. The app clicks its own buttons and checks the verdicts in the log and the browser console. It doesn't run on a real Android phone.
+-   CI now runs the library in a small MAUI Hybrid app on Mac Catalyst, trimmed and compiled ahead of time with no dynamic code. The app clicks its own buttons and checks the verdicts in the log and the browser console.
+-   Once a week, CI runs the library in a small MAUI Hybrid app in the iOS 27.2 simulator (Arm64), trimmed and compiled ahead of time with no dynamic code. The app clicks its own buttons and checks the verdicts in the log and the browser console. It doesn't run on a real iPhone.
+-   CI now runs the MAUI Hybrid sample on Windows instead of only building it: it opens every page, clicks, and checks the browser console output. The sample itself only runs on Windows.
+-   The MAUI Hybrid sample's console no longer shows a failed request for an icon it doesn't have.
+-   The Blazor Web App sample shows its Not Found page for a mistyped address instead of a blank 404, its launch profile supports WebAssembly debugging, and a comment says what `AddServiceDefaults` is for.
+-   A test checks that .NET Hot Reload can find and call the library's handler.
+-   Tests click through every sample page and check that the verdicts and report text it quotes match what WhyDidYouRender really reports.
+-   The samples have five new pages: several `StateHasChanged` calls that become one render, frequent renders, two-way binding, an injected service, and a component that hosts its own tracker because it already has a base class.
+-   The sample pages say what the console really shows, on the server, in WebAssembly and in MAUI. The page about state changed after a render now has a render that's necessary only because of `OnAfterRender`, and the `InvokeAsync` button on the background thread page no longer logs avoidable renders.
+-   The standalone WebAssembly and MAUI samples now show the plain setup, `AddWhyDidYouRender()` with no settings. The Blazor Web App sample is the one that shows a settings section.
+-   Build warnings in the MAUI sample are now errors, like everywhere else in the repository.
+-   The samples' Home page link to `?mode=wasm` now switches the Blazor Web App sample to WebAssembly. Once the page was interactive, it only changed the address.
+-   Every setting now has a test that it changes its own options and no others, and a new setting fails that test until it's added. Tests also cover a `FrequentRerenderThreshold` of 0 and the values of `[StateTrackingOptions]`.
+-   The tests for tracking failures check that only the instance that failed stops being tracked, and they pass in any order.
+-   The unit tests share the helpers they had copies of: a test button, a counter, a component that can be asked to render again, the startup check, and the settings a test can change. Three tests of settings reloads now fail when a signal they wait for never comes, and a new test checks that no spans are recorded while `Output` doesn't include `OpenTelemetry`.
+-   **Tracked pages are tested in a trimmed WebAssembly app.** `PublishTests` publishes one, opens its pages in Chromium,
+    and checks that each renders, handles a click and is reported.
+-   The unit tests for the outputs, telemetry and settings are split into files named after their classes. `OutputTests.cs` is gone.
+-   A unit test now checks that a browser console call under way is cancelled when the session ends. The unit tests pass whatever way the machine's culture writes a minus sign, and the test that a parameter of an unreadable type gets no tip no longer carries on after its wait has timed out.
+-   Changelog lines now go in `changelog.d/` fragments, one file per pull request, so parallel pull requests don't conflict in `CHANGELOG.md`. A CI job (`changelog`) checks each pull request adds one, and `dotnet run eng/changelog.cs -- assemble` folds them in at release time.
+-   The public API of both packages is listed in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`, checked by `Microsoft.CodeAnalysis.PublicApiAnalyzers`, so any change to it fails the build until the list is updated and shows in review.
+-   Stryker.NET is in the tool manifest for mutation testing one file at a time; `CLAUDE.md` has the command.
+-   For the 4.0 fix campaign, a committed `.claude/settings.json` adds hooks that stop Claude sessions from publishing, tagging, releasing, merging or force-pushing, and can keep a session to a list of paths. `.claude/agents/adversarial-reviewer.md` reviews each fix from its spec, diff and test logs alone, and `eng/risk-floor.cs` gives each change its lowest review tier. `CLAUDE.md` describes how the campaign works.
+-   **More WebAssembly apps are tested with AOT.** Every week, CI also tries one on .NET 8, one on .NET 9, one with `TrimMode`
+    `full` and a Blazor Web App, and checks that every verdict is the same as without AOT.
+-   **WebAssembly apps compiled with AOT are tested.** CI publishes one with `RunAOTCompilation`, opens it in Chromium, and
+    checks that every verdict is the same as without it.
+-   Several tests check more than they did: what the settings errors and warnings say, that a component rendered from the root service provider still renders, and that each attribute's properties are in its own section of the configuration page.
+-   Tests no longer depend on how fast the machine is where a clock or a signal will do, and they fail when work on the renderer's thread throws.
 
 ## [3.3.1] - 2026-11-29
 

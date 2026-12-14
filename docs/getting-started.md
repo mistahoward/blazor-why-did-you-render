@@ -161,7 +161,7 @@ an attribute:
 ```
 
 Without it, a render that changed nothing is always "can't tell", since the component could show any service it gets
-from there. If yours shows another one, leave `[IgnoreState]` off.
+from there. If yours does show one, leave `[IgnoreState]` off.
 
 ## Components that already have a base class
 

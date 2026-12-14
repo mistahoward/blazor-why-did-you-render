@@ -1,1 +1,0 @@
--   The unit tests fail, and say what to fix, if a Blazor release renames the private `EventCallback` fields the library reads to compare handlers.

@@ -1,1 +1,0 @@
--   The samples have five new pages: several `StateHasChanged` calls that become one render, frequent renders, two-way binding, an injected service, and a component that hosts its own tracker because it already has a base class.

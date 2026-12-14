@@ -46,7 +46,7 @@ Avoidable and frequent renders log as warnings, and the rest as information. The
 | 1107 | Warning | `Blazor.WhyDidYouRender` | The app is compiled with Native AOT, where the library can't see components' fields, so tracking is off whatever the settings say. Logged once. |
 | 1200 | Error | `Blazor.WhyDidYouRender` | The settings are invalid or can't be read, so tracking is off. |
 | 1201 | Warning | `Blazor.WhyDidYouRender` | Reloaded settings are invalid or can't be read, so the previous ones stay. |
-| 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, or is a 3.x setting. |
+| 1202 | Warning | `Blazor.WhyDidYouRender` | A setting is probably not what you meant, is a 3.x setting, or is invalid while `Enabled` is `false`. |
 | 2000 | Information or Warning | `Blazor.WhyDidYouRender.Renders` | A render. |
 | 2100 | Warning | `Blazor.WhyDidYouRender.Renders` | `StateHasChanged` was called from a background thread. |
 

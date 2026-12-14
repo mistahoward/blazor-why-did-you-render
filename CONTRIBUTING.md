@@ -60,7 +60,7 @@ test's trace.
 - **Ubuntu:** `sudo apt install clang`, and `zlib1g-dev` for .NET 8. **macOS:** `xcode-select --install`.
 
 It runs on .NET 10 only, like CI on a pull request. Set `PUBLISH_TEST_FRAMEWORKS` to `net8.0 net9.0 net10.0` for what CI
-runs weekly. That's not for the WebAssembly apps, which the next part is about.
+runs weekly. That one doesn't cover the WebAssembly apps, though. Those are in the next part.
 
 ### WebAssembly with AOT
 
@@ -82,8 +82,8 @@ of these, with spaces between them:
 CI tries them all with AOT every week, and when someone runs its workflow by hand. What it found is in a file per app, like
 `WebAssembly-net10.0-AOT.found.log`, in the `publish-logs` folder next to the built tests.
 
-Run the workflow by hand on `main`, or on a branch without a pull request. It reports a check called `ci` on the branch's
-latest commit, the same name as the one a pull request needs. On a pull request's branch, it could stand in for that one or
+Run the workflow by hand on `main`, or on a branch with no pull request. It reports a check called `ci` on the branch's
+latest commit, the same name a pull request needs, so on a pull request's branch it could stand in for the real one, or
 add a failed one.
 
 ## Where things are

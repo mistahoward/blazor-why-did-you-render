@@ -222,7 +222,7 @@ When nothing it compares changed, these make a render "can't tell", whether the 
 - Any other mutable object a class uses from its primary constructor. It counts as a service, so replacing it with a new
   one is "can't tell" too, not "necessary".
 - The service an `OwningComponentBase<TService>` owns, by the same rules, except that its class has to be `sealed` not to
-  count. Looking at the service would create it. You can't put an attribute on it. If it
+  count. Looking at the service would create it, and you can't put an attribute on it. So if it
   doesn't change what the component shows, inherit `OwningComponentBase` and keep the service in a field of your own
   marked `[IgnoreState]`.
 

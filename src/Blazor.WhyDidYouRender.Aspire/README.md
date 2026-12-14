@@ -15,7 +15,7 @@ In a Blazor Web App or Blazor Server app, call it on the `WebApplicationBuilder`
 `builder.Services.AddWhyDidYouRenderTelemetry()` instead. It:
 
 - adds WhyDidYouRender, if the app hasn't already;
-- turns on WhyDidYouRender's OpenTelemetry output, and keeps it on whatever `Output` is set to elsewhere;
+- turns on WhyDidYouRender's OpenTelemetry output, and keeps it on no matter what `Output` is set to elsewhere;
 - adds WhyDidYouRender's activity source and meter to the tracing and metrics the app sets up with
   `services.AddOpenTelemetry()`, as the Aspire service defaults do.
 

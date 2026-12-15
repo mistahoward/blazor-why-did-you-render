@@ -22,6 +22,10 @@ Every render of a tracked component gets one report - a verdict, what changed, a
     session 1a2b3c4d · Server
 ```
 
+Here it is in a real browser console, with an avoidable render right under a necessary one:
+
+![Chrome's console with two open reports. Counter render #4 is necessary: _count changed from 1 to 2, asked for by the Increment event. Counter render #5 is avoidable: nothing it tracks changed, and a tip says to only call StateHasChanged when something changed.](https://raw.githubusercontent.com/mistahoward/blazor-why-did-you-render/main/docs/images/browser-console.png)
+
 The verdict is `first render`, `necessary`, `avoidable` or `can't tell`. It only calls a render avoidable when it
 could see everything in the component that might have changed. When it can't, it says so and names what it couldn't see
 into, instead of guessing.

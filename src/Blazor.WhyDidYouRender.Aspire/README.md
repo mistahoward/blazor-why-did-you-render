@@ -44,7 +44,10 @@ builder.AddWhyDidYouRenderTelemetry();
 | `blazor.whydidyourender.warnings` | A counter of warnings, such as `StateHasChanged` called from a background thread. |
 | `WhyDidYouRender.Render` spans | One per render, only when `OpenTelemetrySpans` is `Avoidable` or `All`. |
 
-The meter and the activity source are both called `Blazor.WhyDidYouRender`.
+The meter and the activity source are both called `Blazor.WhyDidYouRender`. On the Aspire dashboard's Metrics page, pick
+the app and then that meter:
+
+![The Aspire dashboard's Metrics page for the samples-web resource, with the Blazor.WhyDidYouRender meter open. It lists blazor.whydidyourender.render.duration and blazor.whydidyourender.renders.](https://raw.githubusercontent.com/mistahoward/blazor-why-did-you-render/main/docs/images/aspire-dashboard.png)
 
 ## Your own OpenTelemetry setup
 

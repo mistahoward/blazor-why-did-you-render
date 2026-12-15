@@ -118,9 +118,12 @@ add a failed one.
   test fails if the row is missing.
 - **No `Console.*` and no blocking calls in `src`,** like `Task.Wait`, `.Result`, `GetAwaiter().GetResult()` or
   `Thread.Sleep`. The build bans them (RS0030).
-- **Public API has XML docs,** and is listed in the project's `PublicAPI.Unshipped.txt`. The build fails if a doc is
-  missing (CS1591), or if the list is out of date (RS0016 or RS0017). Your IDE's quick fix updates the list, and so does
-  `dotnet format analyzers <csproj> --diagnostics RS0016 RS0017 --severity info`.
+- **Public API has XML docs,** and is listed in the project's `PublicAPI.Shipped.txt` (already released) or
+  `PublicAPI.Unshipped.txt` (new since then). The build fails if a doc is missing (CS1591), or if the lists are out of date
+  (RS0016 or RS0017). For new API, your IDE's quick fix updates the list, and so does
+  `dotnet format analyzers <csproj> --diagnostics RS0016 --severity info`. Removing or changing released API is a
+  breaking change: leave `PublicAPI.Shipped.txt` alone, and add its old line to `PublicAPI.Unshipped.txt` with
+  `*REMOVED*` in front.
 - **Tests catch real mistakes.** Check that a new test fails without your change. Never skip a test, weaken a check
   or add a suppression just to get to green.
 

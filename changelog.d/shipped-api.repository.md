@@ -1,0 +1,1 @@
+-   **4.0.0's public API is recorded as shipped,** so removing or renaming any of it shows up in review as a breaking change.

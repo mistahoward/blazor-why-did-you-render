@@ -63,12 +63,14 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   `MaxParameterChangesToLog` is now `MaxChangesListed`
 -   **Settings are checked at startup**: with a setting that can't be used, a Server app doesn't start and says which one. WebAssembly and MAUI apps start with tracking off and log why.
     -   A configuration reload with a bad value keeps the previous settings and logs it
-    -   With `Enabled` set to `false`, bad settings only log a warning
+    -   With `Enabled` set to `false`, a value that's out of range only logs a warning. One that can't be read, like a misspelled `Output`, still stops a Server app
 -   **`[TrackState]` on a collection parameter no longer compares the items by itself.** Use `[TrackState(TrackCollectionContents = true)]` for that, or a new list with the same items counts as a change. `MaxComparisonDepth = 0` now always means by reference.
 -   **`WhyDidYouRenderConfig` is no longer a service**: `@inject WhyDidYouRenderConfig Config` still compiles, but throws when the component renders. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read `CurrentValue`.
 -   **State tracking is rewritten** ([#9](https://github.com/mistahoward/blazor-why-did-you-render/issues/9)): each component has its own small tracker instead of shared snapshot stores, caches and cleanup timers.
 -   **Package dependencies**:
-    -   On .NET 8, `System.Diagnostics.DiagnosticSource` 9.0.23 or later comes with the package. If your app references an older version directly, restore fails with NU1605 until you raise or remove that reference
+    -   On .NET 10, the ASP.NET Core and `Microsoft.Extensions` packages it uses are 10.0.16 or later
+    -   On .NET 8, `System.Diagnostics.DiagnosticSource` is 9.0.23 or later
+    -   If your project references an older version of one of these directly, like `Microsoft.AspNetCore.Components.Web` 10.0.1 in a class library, restore fails with NU1605 until you raise or remove that reference
     -   `Blazor.WhyDidYouRender.Aspire` now depends on `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later
     -   The `Microsoft.AspNetCore.Http` 2.2 packages are gone
 -   **New documentation**: [Getting started](docs/getting-started.md), [How it works](docs/how-it-works.md), [Configuration](docs/configuration.md), [What it prints](docs/output.md) and the [migration guide](docs/migrating-to-v4.md). The 3.x guides are still at [v3.3.1](https://github.com/mistahoward/blazor-why-did-you-render/tree/v3.3.1).
@@ -88,7 +90,7 @@ Everything here still compiles, warns as `WDYR001` and goes away in 5.0. [The mi
     -   Hosting: `TrackDuringPrerendering`, `TrackDuringHydration`, `AutoDetectEnvironment`, `ForceHostingModel`
 -   **Attribute properties that do nothing now**: `UseCustomComparer` on `[TrackState]`, `LogExclusion` and `ApplyToInheritedClasses` on `[IgnoreState]` and `[IgnoreStateTracking]`, and `LogStateChanges` and `MaxComparisonDepth` on `[StateTrackingOptions]`.
 -   **`Validate`, `ValidateAndThrow`, `AdaptForEnvironment` and `GetConfigurationSummary`** on `WhyDidYouRenderConfig`. Settings are checked for you now.
--   **The `BlazorHostingModel` and `Logging.LogLevel` types**, which only those settings used.
+-   **The `BlazorHostingModel` and `Logging.LogLevel` types**, which only `ForceHostingModel`, `MinimumLogLevel` and the methods above use.
 
 ### Removed
 

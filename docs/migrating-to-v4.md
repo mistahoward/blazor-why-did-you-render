@@ -41,12 +41,15 @@ calls that do nothing in 4.0 are also hidden from IntelliSense, so new code does
 Most apps get these on their own when they restore. You only have to do something if your app references an older
 version itself:
 
-- **.NET 8:** `System.Diagnostics.DiagnosticSource` 9.0.23 or later. If your app references an older one directly, restore
-  fails with NU1605 until you raise or remove that reference.
-- **.NET 10:** ASP.NET Core 10.0.16 or later, which fixes
+- **.NET 8:** `System.Diagnostics.DiagnosticSource` 9.0.23 or later.
+- **.NET 10:** version 10.0.16 or later of the ASP.NET Core and `Microsoft.Extensions` packages it uses, like
+  `Microsoft.AspNetCore.Components.Web`. That fixes
   [CVE-2026-136568](https://github.com/advisories/GHSA-rqwp-67g9-2w53). The package can't update the runtime on your
   server, so update that too.
 - **Blazor.WhyDidYouRender.Aspire:** `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later.
+
+If a project references an older version of one of these directly, restore fails with NU1605 until you raise or remove
+that reference.
 
 ## Remove the Initialize calls
 

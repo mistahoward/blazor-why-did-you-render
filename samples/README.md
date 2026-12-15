@@ -36,18 +36,19 @@ look at the console.
 
 ## The MAUI sample
 
-It needs the MAUI workload, installed once from an elevated prompt. Chocolatey has no package for workloads, so it's a
-`dotnet` command:
+It needs the MAUI workload, installed once. Chocolatey has no package for workloads, so it's a `dotnet` command. Run it
+in a normal prompt, without `sudo`. If it needs admin rights, Windows asks:
 
 ```cmd
-sudo dotnet workload install maui
+dotnet workload install maui
 ```
 
 Run it from the repository root, so it installs for the 10.0.1xx SDK that `global.json` picks; if you installed MAUI for
 a newer SDK band, run it again.
 
-`ILogger` output goes to Visual Studio's Output window when you run it under the debugger. The browser console output
-is in the WebView's own developer tools: press F12 in the app's window.
+`dotnet run` is all it takes to start it, no Visual Studio needed. To see the `ILogger` output too, run it under the
+debugger in Visual Studio 2026 (older versions can't build .NET 10 apps) and look at the Output window. The browser
+console output is in the WebView's own developer tools: press F12 in the app's window.
 
 It's not in `Blazor.WhyDidYouRender.sln`, so building the solution doesn't need the workload. Whenever the library, the
 shared pages or the sample change, CI builds it on Windows, starts it, opens every page and checks the browser console

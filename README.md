@@ -28,6 +28,9 @@ into, instead of guessing.
 
 ## Install
 
+Run this in your project's folder, the one with the `.csproj`. If your Blazor Web App has a `.Client` project, run it in
+both folders - the server's and the `.Client` project's:
+
 ```bash
 dotnet add package Blazor.WhyDidYouRender
 ```

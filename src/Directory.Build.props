@@ -6,9 +6,9 @@
     <IsPackable>true</IsPackable>
     <!-- publish.yml overrides this with the release tag (v4.0.0 -> 4.0.0). -->
     <Version>4.0.0-dev</Version>
-    <Authors>Alex Howard</Authors>
+    <Authors>Jay Howard</Authors>
     <Company>mistahoward</Company>
-    <Copyright>Copyright (c) 2024-2026 Alex Howard</Copyright>
+    <Copyright>Copyright (c) 2024-2026 Jay Howard</Copyright>
     <PackageProjectUrl>https://github.com/mistahoward/blazor-why-did-you-render</PackageProjectUrl>
     <RepositoryUrl>https://github.com/mistahoward/blazor-why-did-you-render</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

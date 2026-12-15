@@ -12,7 +12,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
-4.0.0 is a rebuild of the tracker, its output and its setup. Most apps only need to delete their `Initialize...` calls. The [migration guide](docs/migrating-to-v4.md) covers every breaking change and what to do about it.
+4.0.0 is a rebuild of the tracker, its output and its setup. Most apps only need to delete their `Initialize...` calls and any `using` lines for namespaces that are gone. The [migration guide](docs/migrating-to-v4.md) covers every breaking change and what to do about it.
 
 ### Added
 
@@ -29,7 +29,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   Injected services, except ones that never hold what a component shows, like `ILogger`, `IJSRuntime` and `HttpClient`. Mark a service `[Inject, IgnoreState]` if it doesn't change what yours shows
     -   Records inside other records, tuples or immutable collections, unless they're `sealed`
 -   **OpenTelemetry in one call**: `AddWhyDidYouRenderTelemetry()` in `Blazor.WhyDidYouRender.Aspire` sends render metrics to the Aspire dashboard or any OTLP backend.
-    -   `OpenTelemetrySpans` (`None`, `Avoidable` or `All`) turns on spans, which are off by default
+    -   `OpenTelemetrySpans` (`None`, `Avoidable` or `All`) turns on spans, which are off by default. 3.x sent them whenever `EnableOpenTelemetry` was on, so set this to keep getting them
     -   `AddWhyDidYouRenderInstrumentation()` is for apps that build their own `TracerProviderBuilder` or `MeterProviderBuilder`
     -   `TrackingOutput.OpenTelemetry` turns on the output, and `WhyDidYouRenderTelemetry` has the source, meter and tag names
 -   **Trimming and WebAssembly AOT**: the library is marked trimmable, and tracking works in trimmed apps and in WebAssembly apps published with `RunAOTCompilation`.
@@ -48,9 +48,11 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   **Avoidable and frequent renders log as warnings.** 3.x logged every render as information.
 -   **More renders count as avoidable**: a parent re-rendering a child with the same values, and an event that changes nothing. 3.x called both necessary.
 -   **New log line**, with the verdict, the reason, what asked for the render, the time and the session: `Counter render #2: necessary — _count changed [event: Increment] (0.4 ms) [session 1a2b3c4d]`
+    -   Line breaks, terminal escape codes and other control characters in a value print as escapes like `\n` and `\u001b`, so text a visitor typed can't pass for a log line of its own
 -   **New browser console output**: one collapsed, color-coded group per render, with a table of the changes and a tip. [What it prints](docs/output.md) shows examples.
     -   Renders go to the browser in batches instead of several calls each, and values are captured during the render, so the console never shows ones that changed later
     -   After a lost connection, output picks up again and says how many renders it missed
+    -   It comes from a script the package ships, so your app has to serve static web assets, and a content security policy has to allow it (`script-src 'self'` does)
     -   If the script can't load, you get one warning. In WebAssembly, renders go to `ILogger` from then on
     -   Prerendered and static renders only go to `ILogger` and OpenTelemetry, since they can't reach the browser
 -   **New log categories**: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own messages, with stable event ids.
@@ -62,6 +64,7 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 -   **Settings are checked at startup**: with a setting that can't be used, a Server app doesn't start and says which one. WebAssembly and MAUI apps start with tracking off and log why.
     -   A configuration reload with a bad value keeps the previous settings and logs it
     -   With `Enabled` set to `false`, bad settings only log a warning
+-   **`[TrackState]` on a collection parameter no longer compares the items by itself.** Use `[TrackState(TrackCollectionContents = true)]` for that, or a new list with the same items counts as a change. `MaxComparisonDepth = 0` now always means by reference.
 -   **`WhyDidYouRenderConfig` is no longer a service**: `@inject WhyDidYouRenderConfig Config` still compiles, but throws when the component renders. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read `CurrentValue`.
 -   **State tracking is rewritten** ([#9](https://github.com/mistahoward/blazor-why-did-you-render/issues/9)): each component has its own small tracker instead of shared snapshot stores, caches and cleanup timers.
 -   **Package dependencies**:
@@ -85,11 +88,13 @@ Everything here still compiles, warns as `WDYR001` and goes away in 5.0. [The mi
     -   Hosting: `TrackDuringPrerendering`, `TrackDuringHydration`, `AutoDetectEnvironment`, `ForceHostingModel`
 -   **Attribute properties that do nothing now**: `UseCustomComparer` on `[TrackState]`, `LogExclusion` and `ApplyToInheritedClasses` on `[IgnoreState]` and `[IgnoreStateTracking]`, and `LogStateChanges` and `MaxComparisonDepth` on `[StateTrackingOptions]`.
 -   **`Validate`, `ValidateAndThrow`, `AdaptForEnvironment` and `GetConfigurationSummary`** on `WhyDidYouRenderConfig`. Settings are checked for you now.
+-   **The `BlazorHostingModel` and `Logging.LogLevel` types**, which only those settings used.
 
 ### Removed
 
 -   **`RenderTrackerService`**: using it is a compile error that links to the migration guide. A component that can't inherit `TrackedComponentBase` uses a `ComponentRenderTracker` instead.
 -   **The rest of the 3.x tracking pipeline**, nearly 100 public types: the change detectors, snapshot and state comparison types, loggers, session and error trackers, and statistics and stress test types. [The migration guide](docs/migrating-to-v4.md#removed-types) lists every one, and what to inject instead of the ones 3.x registered as services.
+-   **Six namespaces**: a `using` or `@using` line for one stops the build with `CS0234`, so delete those, and check `_Imports.razor` too. They are `Blazor.WhyDidYouRender.Abstractions`, `.Core.StateTracking`, `.Helpers`, `.Records`, `.Records.StateTracking` and `.Services`.
 -   **`IHttpContextAccessor` registration**: if your app relied on the library registering it, call `builder.Services.AddHttpContextAccessor()` yourself.
 -   **The 3.x sample apps**, replaced by the ones under Repository below.
 
@@ -101,16 +106,15 @@ Everything here still compiles, warns as `WDYR001` and goes away in 5.0. [The mi
 -   **Background loops piling up**: every `InitializeServerAsync` call started another cleanup loop that never ended.
 -   **Server apps detected as WebAssembly** at startup. The library no longer has to guess the hosting model.
 -   **Renders wrongly called unnecessary**: one that showed a change inside a mutable object, for example. Those say "can't tell" now.
--   **Components that went untracked** when they overrode `OnInitialized`, `OnParametersSet` or `OnAfterRender` without calling `base`.
+-   **Renders that went missing** when a component overrode `OnInitialized`, `OnParametersSet` or `OnAfterRender` without calling `base`.
 -   **Changes to private fields in a base class** weren't seen.
 -   **Frequent renders flagged too early**: 3.x counted log entries, up to three per render, instead of renders.
--   **Render times included more than the render**: the time is now the component's own `BuildRenderTree`, without its child components or the tracker's work.
+-   **Render times didn't measure the render**: 3.x stopped its clock before the component rendered. The time is now the component's own `BuildRenderTree`, without its child components, so pick new limits for any alert on it.
 
 ### Security
 
 -   **Renders no longer reach other users' browsers**: with browser console output on, 3.x on Interactive Server sent everyone's renders, values included, to whichever browser had connected last. Each browser now only gets its own.
 -   **No component values in the browser console on servers outside Development**, unless you set `AllowBrowserConsoleOutsideDevelopment`. `ILogger` and OpenTelemetry still get every render. [Privacy](docs/configuration.md#privacy) says how to keep out values users mustn't see.
--   **Text in a value can't forge a log line**: line breaks, terminal escape codes and other control characters print as escapes like `\n` and `\u001b`.
 -   **ASP.NET Core 10.0.16 or later on .NET 10**, for the fix to [CVE-2026-136568](https://github.com/advisories/GHSA-rqwp-67g9-2w53), a denial of service. The package can't patch the runtime on your server, so update that too. .NET 8 and 9 apps aren't affected.
 
 ### Repository

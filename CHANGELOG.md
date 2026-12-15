@@ -53,10 +53,10 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
     -   Renders go to the browser in batches instead of several calls each, and values are captured during the render, so the console never shows ones that changed later
     -   After a lost connection, output picks up again and says how many renders it missed
     -   It comes from a script the package ships, so your app has to serve static web assets, and a content security policy has to allow it (`script-src 'self'` does)
-    -   If the script can't load, you get one warning. In WebAssembly, renders go to `ILogger` from then on
+    -   If the script can't load, you get one warning. In WebAssembly with the default `Both`, renders go to `ILogger` from then on
     -   Prerendered and static renders only go to `ILogger` and OpenTelemetry, since they can't reach the browser
 -   **New log categories**: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own messages, with stable event ids.
--   **New metric names**: `wdyrl.*` is now `blazor.whydidyourender.renders` and `blazor.whydidyourender.render.duration`, and the tags and log fields changed too. Dashboards and alerts built on the 3.x names find nothing until you update them. [The migration guide](docs/migrating-to-v4.md#output-names-and-formats-changed) has the full tables.
+-   **New metric names**: `wdyrl.*` is now `blazor.whydidyourender.renders` and `blazor.whydidyourender.render.duration`, and the tags and log fields changed too. Render time is in seconds now, not milliseconds. Dashboards and alerts built on the 3.x names find nothing until you update them. [The migration guide](docs/migrating-to-v4.md#output-names-and-formats-changed) has the full tables.
 -   **Three settings have new names.** The old ones work until 5.0:
     -   `AutoTrackSimpleTypes` is now `AutoTrackFields`, also on `[StateTrackingOptions]`
     -   `DetectUnnecessaryRerenders` is now `DetectAvoidableRenders`
@@ -83,7 +83,7 @@ Everything here still compiles, warns as `WDYR001` and goes away in 5.0. [The mi
 -   **`AddWhyDidYouRenderAspire`**: use `AddWhyDidYouRenderTelemetry`. The old call still works, with a span for every render as in 3.x.
 -   **Settings that moved**: `EnableOpenTelemetry`, `EnableOtelTraces` and `TrackingOutput.Logger`. Use `Output |= TrackingOutput.OpenTelemetry`, `OpenTelemetrySpans` and `TrackingOutput.Console`.
 -   **Settings that do nothing now.** Startup logs one warning naming any you've changed from its default:
-    -   Output: `EnableOtelLogs`, `IncludeSessionInfo`, `LogOnlyWhenParametersChange`, `HighlightUnnecessaryRerenders`, `LogStateChanges`, `LogDetailedStateChanges`, `MinimumLogLevel`, `EnableStructuredLogging`, `EnableCorrelationIds`
+    -   Output: `EnableOtelLogs`, `IncludeSessionInfo`, `LogOnlyWhenParametersChange`, `HighlightUnnecessaryRerenders`, `LogStateChanges`, `LogDetailedStateChanges`, `MinimumLogLevel`, `EnableStructuredLogging`, `EnableCorrelationIds`. To quiet the log, set a level for the `Blazor.WhyDidYouRender.Renders` category instead of `MinimumLogLevel`
     -   State tracking: `MaxStateComparisonDepth`, `EnableCollectionContentTracking`, `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents`
     -   Sessions and errors: `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes`, `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes`
     -   Privacy: `ComponentWhitelist`, `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode`

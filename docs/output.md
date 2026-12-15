@@ -138,6 +138,10 @@ A child whose parent rendered it again with the same object parameter:
     session 1a2b3c4d · Server
 ```
 
+The same kind of report in Chrome, from the sample page where a parent passes one settings object every time:
+
+![Chrome's console with BoardSettingsView render #5 open. It's avoidable: the parent re-rendered and passed the same values. The table lists the Settings parameter as unchanged, with the tip about ShouldRender below it.](images/avoidable-child.png)
+
 A render that's one of many in a second says so after the time:
 
 ```text
@@ -216,6 +220,10 @@ The background-thread warning is its own `console.warn`, not a group:
   Blazor only renders a component from its renderer's thread. Use await InvokeAsync(StateHasChanged) instead: called directly from another thread, StateHasChanged throws, or does nothing at all when a render is already queued.
   session 1a2b3c4d · Server
 ```
+
+The same warning in Chrome, from the sample page for it:
+
+![Chrome's console with the warning that BackgroundThread called StateHasChanged from a background thread, highlighted between collapsed render reports.](images/background-thread-warning.png)
 
 At `Minimal` verbosity, each render is one line instead of a group, and the line itself is the warning when the render is
 avoidable or frequent:

@@ -1,0 +1,1 @@
+-   **Screenshots in the docs.** Both package READMEs and [What it prints](docs/output.md) show real reports: a necessary and an avoidable render, a child its parent re-rendered for nothing, the background-thread warning, and the meter in the Aspire dashboard.

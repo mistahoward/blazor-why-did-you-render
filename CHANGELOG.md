@@ -12,67 +12,116 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
-I rebuilt this one from the ground up, but upgrading should be pretty quick for most apps. Delete your `Initialize...` calls, keep `AddWhyDidYouRender` and keep inheriting `TrackedComponentBase`. If you're doing anything fancier than that, read the [migration guide](docs/migrating-to-v4.md) first - every breaking change is in there.
+4.0.0 is a rebuild of the tracker, its output and its setup. Most apps only need to delete their `Initialize...` calls. The [migration guide](docs/migrating-to-v4.md) covers every breaking change and what to do about it.
 
 ### Added
 
--   Sometimes you know a render is needed even though nothing tracked changed. Call `StateHasChangedIntentionally()` for those and it'll always count as necessary ([#2](https://github.com/mistahoward/blazor-why-did-you-render/issues/2)).
--   You'll get a warning if you call `StateHasChanged` off the renderer's thread (a timer or `Task.Run`, usually) and it'll tell you to use `InvokeAsync`. Renders that came through `InvokeAsync` say so, too ([#6](https://github.com/mistahoward/blazor-why-did-you-render/issues/6)).
--   MAUI Hybrid works now, and there's a Windows sample for it ([#13](https://github.com/mistahoward/blazor-why-did-you-render/issues/13)).
--   Stuck with a component library's base class? Use `ComponentRenderTracker` when you can't inherit `TrackedComponentBase`.
--   Every render tells you what asked for it: the event handler (by name), the parent, `StateHasChanged` or an async lifecycle method.
--   There's a third verdict now, "can't tell". You'll see it when something might have changed where the tracker can't look, like inside a mutable object or an injected service, and it names what it couldn't see into.
--   `AddWhyDidYouRenderTelemetry()` in Blazor.WhyDidYouRender.Aspire sends render metrics to the Aspire dashboard or any OTLP backend. It can send spans too, but you have to ask for them.
--   You can trim your app or publish WebAssembly with `RunAOTCompilation` and tracking still works. Native AOT (`PublishAot`) isn't supported, so tracking turns itself off there and tells you.
+-   **`StateHasChangedIntentionally()`** ([#2](https://github.com/mistahoward/blazor-why-did-you-render/issues/2)): for a render you know is needed even though nothing tracked changed. It's reported as necessary, never as avoidable.
+    -   It's a separate method because a `StateHasChanged(bool)` overload would make `OnSomething="StateHasChanged"` ambiguous for an `EventCallback<bool>`
+-   **Warning for `StateHasChanged` off the renderer's thread** ([#6](https://github.com/mistahoward/blazor-why-did-you-render/issues/6)), usually from a timer or `Task.Run`. Reported once per component, with the advice to use `await InvokeAsync(StateHasChanged)`.
+    -   Shows in the log (event id 2100), in the browser console and as the `blazor.whydidyourender.warnings` metric
+    -   Renders asked for through `InvokeAsync` now say "StateHasChanged (via InvokeAsync)"
+-   **MAUI Hybrid support** ([#13](https://github.com/mistahoward/blazor-why-did-you-render/issues/13)), with a Windows sample in `samples/MauiHybrid`.
+-   **`ComponentRenderTracker`**: tracks a component that can't inherit `TrackedComponentBase` because it already has a component library's base class. [Getting started](docs/getting-started.md) has the code.
+-   **The cause of every render**: changed parameters (cascading ones included), the event handler by name, batched `StateHasChanged` calls, or an async lifecycle method.
+-   **A "can't tell" verdict**: a render is only called avoidable when the tracker can see everything that could have changed. When it can't, the output names what's in the way. [How it works](docs/how-it-works.md#what-makes-it-say-cant-tell) has the full rules. The usual causes are:
+    -   Mutable objects and collections in fields or parameters
+    -   Injected services, except ones that never hold what a component shows, like `ILogger`, `IJSRuntime` and `HttpClient`. Mark a service `[Inject, IgnoreState]` if it doesn't change what yours shows
+    -   Records inside other records, tuples or immutable collections, unless they're `sealed`
+-   **OpenTelemetry in one call**: `AddWhyDidYouRenderTelemetry()` in `Blazor.WhyDidYouRender.Aspire` sends render metrics to the Aspire dashboard or any OTLP backend.
+    -   `OpenTelemetrySpans` (`None`, `Avoidable` or `All`) turns on spans, which are off by default
+    -   `AddWhyDidYouRenderInstrumentation()` is for apps that build their own `TracerProviderBuilder` or `MeterProviderBuilder`
+    -   `TrackingOutput.OpenTelemetry` turns on the output, and `WhyDidYouRenderTelemetry` has the source, meter and tag names
+-   **Trimming and WebAssembly AOT**: the library is marked trimmable, and tracking works in trimmed apps and in WebAssembly apps published with `RunAOTCompilation`.
+    -   Native AOT (`PublishAot`) isn't supported. Tracking turns itself off there and logs one warning (event id 1107)
+    -   With `TrimMode` `full`, or tracked components in a library, [read the trimming notes](docs/how-it-works.md#trimmed-apps-and-native-aot) first
+-   **`AddWhyDidYouRender(IConfiguration, Action<WhyDidYouRenderConfig>)`**: reads settings from configuration, then lets code adjust them.
+-   **`IRenderTrackingSession`**: gives you the short session id that the output shows, one per circuit, static request, WebAssembly app or MAUI WebView.
+-   **`AllowBrowserConsoleOutsideDevelopment`**: allows browser console output on a server outside Development. See Security below before turning it on.
 
 ### Changed
 
--   `AddWhyDidYouRender` is all the setup you need, whatever your hosting model. The `Initialize...` calls don't do anything anymore.
--   Renders go to the browser console and `ILogger` by default. If you only want `ILogger`, set `Output = TrackingOutput.Console` (yes, `Console` means `ILogger` here).
--   Your render counts will probably drop. 3.x could log the same render up to three times and 4.0 logs it once.
--   When a parent re-renders a child with the same values, that can be avoidable now. 3.x almost always said it was necessary.
--   Check any dashboards or alerts you built on 3.x, because the log categories, metric names and telemetry tags all changed. The old and new names are [in this table](docs/migrating-to-v4.md#output-names-and-formats-changed). Avoidable and frequent renders log as warnings now, and you don't get spans until you set `OpenTelemetrySpans`.
--   You can't inject `WhyDidYouRenderConfig` anymore. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` instead.
--   Three settings got new names, and the old ones work until 5.0:
-    -   `AutoTrackSimpleTypes` is now `AutoTrackFields`
+-   **`AddWhyDidYouRender` is the whole setup** on Server, WebAssembly, static SSR and MAUI Hybrid. There's nothing to initialize afterwards.
+-   **Renders show in the browser console by default**: `Output` is now `Both` (`ILogger` and the browser console) instead of `ILogger` alone. Set `Output = TrackingOutput.Console` for `ILogger` only.
+    -   In WebAssembly each render still shows once, because `ILogger` already writes to the browser console there
+-   **One entry per render**: 3.x logged up to three entries for the same render, so expect lower counts.
+-   **Avoidable and frequent renders log as warnings.** 3.x logged every render as information.
+-   **More renders count as avoidable**: a parent re-rendering a child with the same values, and an event that changes nothing. 3.x called both necessary.
+-   **New log line**, with the verdict, the reason, what asked for the render, the time and the session: `Counter render #2: necessary — _count changed [event: Increment] (0.4 ms) [session 1a2b3c4d]`
+-   **New browser console output**: one collapsed, color-coded group per render, with a table of the changes and a tip. [What it prints](docs/output.md) shows examples.
+    -   Renders go to the browser in batches instead of several calls each, and values are captured during the render, so the console never shows ones that changed later
+    -   After a lost connection, output picks up again and says how many renders it missed
+    -   If the script can't load, you get one warning. In WebAssembly, renders go to `ILogger` from then on
+    -   Prerendered and static renders only go to `ILogger` and OpenTelemetry, since they can't reach the browser
+-   **New log categories**: `Blazor.WhyDidYouRender.Renders` for renders and `Blazor.WhyDidYouRender` for the library's own messages, with stable event ids.
+-   **New metric names**: `wdyrl.*` is now `blazor.whydidyourender.renders` and `blazor.whydidyourender.render.duration`, and the tags and log fields changed too. Dashboards and alerts built on the 3.x names find nothing until you update them. [The migration guide](docs/migrating-to-v4.md#output-names-and-formats-changed) has the full tables.
+-   **Three settings have new names.** The old ones work until 5.0:
+    -   `AutoTrackSimpleTypes` is now `AutoTrackFields`, also on `[StateTrackingOptions]`
     -   `DetectUnnecessaryRerenders` is now `DetectAvoidableRenders`
     -   `MaxParameterChangesToLog` is now `MaxChangesListed`
--   Settings get checked at startup. If one makes no sense, a Server app won't start and it'll tell you which one to fix. WebAssembly and MAUI apps still start, but with tracking off and the reason in the log.
--   On .NET 8, you need `System.Diagnostics.DiagnosticSource` 9.0.23 or later. It comes with the package, but if your app references an older one directly, restore fails with NU1605 until you raise or remove that reference.
--   Blazor.WhyDidYouRender.Aspire needs `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later.
--   I threw out the snapshot manager and lazy provider and rewrote state tracking. Each component just gets its own small tracker now ([#9](https://github.com/mistahoward/blazor-why-did-you-render/issues/9)).
--   The docs are new. If you're staying on 3.x for a bit, the old ones are still at [v3.3.1](https://github.com/mistahoward/blazor-why-did-you-render/tree/v3.3.1).
+-   **Settings are checked at startup**: with a setting that can't be used, a Server app doesn't start and says which one. WebAssembly and MAUI apps start with tracking off and log why.
+    -   A configuration reload with a bad value keeps the previous settings and logs it
+    -   With `Enabled` set to `false`, bad settings only log a warning
+-   **`WhyDidYouRenderConfig` is no longer a service**: `@inject WhyDidYouRenderConfig Config` still compiles, but throws when the component renders. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` and read `CurrentValue`.
+-   **State tracking is rewritten** ([#9](https://github.com/mistahoward/blazor-why-did-you-render/issues/9)): each component has its own small tracker instead of shared snapshot stores, caches and cleanup timers.
+-   **Package dependencies**:
+    -   On .NET 8, `System.Diagnostics.DiagnosticSource` 9.0.23 or later comes with the package. If your app references an older version directly, restore fails with NU1605 until you raise or remove that reference
+    -   `Blazor.WhyDidYouRender.Aspire` now depends on `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later
+    -   The `Microsoft.AspNetCore.Http` 2.2 packages are gone
+-   **New documentation**: [Getting started](docs/getting-started.md), [How it works](docs/how-it-works.md), [Configuration](docs/configuration.md), [What it prints](docs/output.md) and the [migration guide](docs/migrating-to-v4.md). The 3.x guides are still at [v3.3.1](https://github.com/mistahoward/blazor-why-did-you-render/tree/v3.3.1).
 
 ### Deprecated
 
--   If you see a `WDYR001` warning, you're using a setting, call or attribute property that 4.0 renamed or doesn't need. It still compiles, but it's gone in 5.0. The [migration guide](docs/migrating-to-v4.md#wdyr001-silencing-the-3x-warnings) says what to use instead.
--   `AddWhyDidYouRenderAspire` is on its way out. Switch to `AddWhyDidYouRenderTelemetry`.
+Everything here still compiles, warns as `WDYR001` and goes away in 5.0. [The migration guide](docs/migrating-to-v4.md#wdyr001-silencing-the-3x-warnings) says how to silence just these warnings.
+
+-   **Setup calls that do nothing now**: `InitializeSSRServices`, `InitializeAsync`, `InitializeServerAsync`, `InitializeWasmAsync` and `InitializeWhyDidYouRenderAsync`. Delete them.
+-   **`AddWhyDidYouRenderAspire`**: use `AddWhyDidYouRenderTelemetry`. The old call still works, with a span for every render as in 3.x.
+-   **Settings that moved**: `EnableOpenTelemetry`, `EnableOtelTraces` and `TrackingOutput.Logger`. Use `Output |= TrackingOutput.OpenTelemetry`, `OpenTelemetrySpans` and `TrackingOutput.Console`.
+-   **Settings that do nothing now.** Startup logs one warning naming any you've changed from its default:
+    -   Output: `EnableOtelLogs`, `IncludeSessionInfo`, `LogOnlyWhenParametersChange`, `HighlightUnnecessaryRerenders`, `LogStateChanges`, `LogDetailedStateChanges`, `MinimumLogLevel`, `EnableStructuredLogging`, `EnableCorrelationIds`
+    -   State tracking: `MaxStateComparisonDepth`, `EnableCollectionContentTracking`, `StateSnapshotCleanupIntervalMinutes`, `MaxStateSnapshotAgeMinutes`, `MaxTrackedComponents`
+    -   Sessions and errors: `MaxConcurrentSessions`, `SessionCleanupIntervalMinutes`, `EnableErrorTracking`, `MaxErrorHistorySize`, `ErrorCleanupIntervalMinutes`
+    -   Privacy: `ComponentWhitelist`, `IncludeUserInfo`, `IncludeClientInfo`, `EnableSecurityMode`
+    -   Hosting: `TrackDuringPrerendering`, `TrackDuringHydration`, `AutoDetectEnvironment`, `ForceHostingModel`
+-   **Attribute properties that do nothing now**: `UseCustomComparer` on `[TrackState]`, `LogExclusion` and `ApplyToInheritedClasses` on `[IgnoreState]` and `[IgnoreStateTracking]`, and `LogStateChanges` and `MaxComparisonDepth` on `[StateTrackingOptions]`.
+-   **`Validate`, `ValidateAndThrow`, `AdaptForEnvironment` and `GetConfigurationSummary`** on `WhyDidYouRenderConfig`. Settings are checked for you now.
 
 ### Removed
 
--   `RenderTrackerService` is gone, along with the rest of the 3.x tracking pipeline. That's nearly 100 public types, and [the full list](docs/migrating-to-v4.md#removed-types) is in the migration guide.
--   The library used to register `IHttpContextAccessor` for you and it doesn't anymore. If your app was relying on that, add `builder.Services.AddHttpContextAccessor()` yourself.
+-   **`RenderTrackerService`**: using it is a compile error that links to the migration guide. A component that can't inherit `TrackedComponentBase` uses a `ComponentRenderTracker` instead.
+-   **The rest of the 3.x tracking pipeline**, nearly 100 public types: the change detectors, snapshot and state comparison types, loggers, session and error trackers, and statistics and stress test types. [The migration guide](docs/migrating-to-v4.md#removed-types) lists every one, and what to inject instead of the ones 3.x registered as services.
+-   **`IHttpContextAccessor` registration**: if your app relied on the library registering it, call `builder.Services.AddHttpContextAccessor()` yourself.
+-   **The 3.x sample apps**, replaced by the ones under Repository below.
 
 ### Fixed
 
--   No more session errors in Interactive Server. The library doesn't touch `HttpContext` at all now ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)).
--   Some renders got called "unnecessary" when they weren't, like one that showed a change inside a mutable object.
--   If you override `OnAfterRender` and forget to call `base`, your component still gets tracked.
--   The error tracker would freeze a circuit once it had seen 1,000 errors.
--   Calling `InitializeServerAsync` started a background loop that never ended... and every call started another one.
--   A Server app could start up thinking it was WebAssembly.
+-   **Session errors in Interactive Server** ([#10](https://github.com/mistahoward/blazor-why-did-you-render/issues/10)): sessions no longer use `HttpContext`, so nothing breaks once the circuit outlives its request.
+    -   The library also no longer has a call that clears your app's whole session
+-   **Frozen circuits**: the server error tracker looped forever on the render thread once it had seen 1,000 errors.
+-   **Background loops piling up**: every `InitializeServerAsync` call started another cleanup loop that never ended.
+-   **Server apps detected as WebAssembly** at startup. The library no longer has to guess the hosting model.
+-   **Renders wrongly called unnecessary**: one that showed a change inside a mutable object, for example. Those say "can't tell" now.
+-   **Components that went untracked** when they overrode `OnInitialized`, `OnParametersSet` or `OnAfterRender` without calling `base`.
+-   **Changes to private fields in a base class** weren't seen.
+-   **Frequent renders flagged too early**: 3.x counted log entries, up to three per render, instead of renders.
+-   **Render times included more than the render**: the time is now the component's own `BuildRenderTree`, without its child components or the tracker's work.
 
 ### Security
 
--   If you had browser console output on in 3.x, everyone's renders (values included) went to whichever browser connected last. Now each browser only gets its own.
--   Outside Development, a server won't send component values to the browser console unless you set `AllowBrowserConsoleOutsideDevelopment`. Please read [Privacy](docs/configuration.md#privacy) before you turn that on.
--   A visitor can't fake a log line by typing one into your app anymore, because line breaks and control characters in values get escaped.
--   On .NET 10, you need ASP.NET Core 10.0.16 or later, which fixes [CVE-2026-136568](https://github.com/advisories/GHSA-rqwp-67g9-2w53). The package can't update your server's runtime for you, so make sure you do that too.
+-   **Renders no longer reach other users' browsers**: with browser console output on, 3.x on Interactive Server sent everyone's renders, values included, to whichever browser had connected last. Each browser now only gets its own.
+-   **No component values in the browser console on servers outside Development**, unless you set `AllowBrowserConsoleOutsideDevelopment`. `ILogger` and OpenTelemetry still get every render. [Privacy](docs/configuration.md#privacy) says how to keep out values users mustn't see.
+-   **Text in a value can't forge a log line**: line breaks, terminal escape codes and other control characters print as escapes like `\n` and `\u001b`.
+-   **ASP.NET Core 10.0.16 or later on .NET 10**, for the fix to [CVE-2026-136568](https://github.com/advisories/GHSA-rqwp-67g9-2w53), a denial of service. The package can't patch the runtime on your server, so update that too. .NET 8 and 9 apps aren't affected.
 
 ### Repository
 
--   I rebuilt the samples. It's one set of pages now, and it runs in a Blazor Web App, standalone WebAssembly and MAUI Hybrid.
--   Every pull request gets tested on .NET 8, 9 and 10, and in a real browser.
+-   **New samples**: one set of pages in `samples/Shared` that runs in a Blazor Web App, standalone WebAssembly and MAUI Hybrid. [samples/README.md](samples/README.md) says how to run each.
+-   **CI on every pull request**: unit tests on .NET 8, 9 and 10, Playwright tests in Chromium for every render mode, and published apps (trimmed, Native AOT and WebAssembly AOT). The MAUI apps run on Windows, Mac Catalyst and an Android emulator when a change affects them, and on the iOS simulator weekly.
+-   **The docs are tested**: their setup code is compiled in new apps, and unit tests check that every setting and deprecated member is documented.
+-   **Safer releases**: only packages that CI built and tested are published, after the maintainer approves, and the workflow has a dry run.
+-   The public API of both packages is tracked in `PublicAPI.*.txt`, so a change to it shows up in review.
+-   The browser console script is written in TypeScript and compiled by `dotnet build`.
+-   The solution is now `Blazor.WhyDidYouRender.sln` (it was `BlazorRenderTracker.sln`), and building it needs a 10.0.1xx SDK.
 
 ## [3.3.1] - 2026-11-29
 

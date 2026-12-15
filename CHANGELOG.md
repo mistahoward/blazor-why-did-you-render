@@ -12,6 +12,8 @@ There may be some mistakes. YMMV. Please let me know if anything looks strange o
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-15
+
 4.0.0 is a rebuild of the tracker, its output and its setup. Most apps only need to delete their `Initialize...` calls and any `using` lines for namespaces that are gone. The [migration guide](docs/migrating-to-v4.md) covers every breaking change and what to do about it.
 
 ### Added
@@ -128,6 +130,7 @@ Everything here still compiles, warns as `WDYR001` and goes away in 5.0. [The mi
 -   The public API of both packages is tracked in `PublicAPI.*.txt`, so a change to it shows up in review.
 -   The browser console script is written in TypeScript and compiled by `dotnet build`.
 -   The solution is now `Blazor.WhyDidYouRender.sln` (it was `BlazorRenderTracker.sln`), and building it needs a 10.0.1xx SDK.
+-   **Screenshots in the docs.** Both package READMEs and [What it prints](docs/output.md) show real reports: a necessary and an avoidable render, a child its parent re-rendered for nothing, the background-thread warning, and the meter in the Aspire dashboard.
 
 ## [3.3.1] - 2026-11-29
 

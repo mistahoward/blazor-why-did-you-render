@@ -221,6 +221,8 @@ The background-thread warning is its own `console.warn`, not a group:
   session 1a2b3c4d · Server
 ```
 
+The same warning in Chrome, from the sample page for it:
+
 ![Chrome's console with the warning that BackgroundThread called StateHasChanged from a background thread, highlighted between collapsed render reports.](images/background-thread-warning.png)
 
 At `Minimal` verbosity, each render is one line instead of a group, and the line itself is the warning when the render is

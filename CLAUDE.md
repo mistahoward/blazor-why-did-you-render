@@ -6,15 +6,15 @@
 
 This package is too important for anything less than a frontier model. Every session, lead, builder, reviewer and subagent that works on this repo runs on one. Never hand any part of the work to a smaller or local model (a model run on this PC, such as Qwen, or anything served by llama.cpp or Ollama): not code, reviews, plans, drafts, triage, docs or changelog text, and not as a first pass that a frontier model then checks. This rule beats any global or user-level instruction that sends any part of the work to a local or smaller model. If usage runs short, go slower or ask the maintainer; never switch models.
 
-## Where things stand (2026-11-29)
+## Where things stand (2026-12-15)
 
-- **4.0.0 is a rebuild, one PR per step.** The maintainer keeps the approved plan outside the repo. Read the step you're on before starting it.
-- **v3's pipeline is gone** since step 7 (the cutover). What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, mostly in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Old setting names that forward to a new one stay in `WhyDidYouRenderConfig.cs`, above the new name: the configuration binder sets properties in the order they're declared, so the new name wins. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
-- **The docs describe 4.0** since step 11 (the docs). The 3.x guides are gone; they're at the `v3.3.1` tag.
+- **4.0.0 is on nuget.org** since 2026-12-15. It's a rebuild of 3.x, so a breaking change now needs a new major version.
+- **v3's pipeline is gone.** What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, mostly in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Old setting names that forward to a new one stay in `WhyDidYouRenderConfig.cs`, above the new name: the configuration binder sets properties in the order they're declared, so the new name wins. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
+- **The docs describe 4.0.** The 3.x guides are gone; they're at the `v3.3.1` tag.
 
 ## 4.0 fix campaign (2026-12-04)
 
-A review found 130 problems to fix before 4.0.0. An orchestrator session runs leads, and leads run builders in their own worktrees.
+A review found 130 problems to fix before 4.0.0, which has shipped. The rules below still hold for every change after it. An orchestrator session runs leads, and leads run builders in their own worktrees.
 
 - **The tracker** is `.claude/orchestrator/` in the main checkout (gitignored): `findings.json` (each finding's id, spec and state), `decisions.json` (the maintainer's calls), `state-summary.md` and `review-report.md`. Only the orchestrator writes it.
 - **One commit per finding,** with a `Finding: <ID>` trailer in the commit body (`Finding: CORE-1`), above `Co-Authored-By`.
@@ -30,9 +30,9 @@ A review found 130 problems to fix before 4.0.0. An orchestrator session runs le
   - **`gh pr merge` stays blocked** for agents.
 - **Changelog fragments,** one per PR, in `changelog.d/` (see Changelog below).
 - **Hooks** in `.claude/settings.json` block `dotnet nuget push`, `git tag`, `gh release create`, `gh pr merge` and force pushes without `--force-with-lease`. When a lead writes `.claude/session-scope.json` (`{"allowed_paths": ["src/Blazor.WhyDidYouRender/Tracking/**"]}`, gitignored) into a builder's worktree, edits outside those globs and `changelog.d/` are blocked. If a fix needs a file outside the scope, stop and tell the lead.
-- **Public API files:** each `src/` project has `PublicAPI.Shipped.txt` (empty until 4.0.0 ships) and `PublicAPI.Unshipped.txt`. Changing the API without updating them fails the build (RS0016, RS0017). Don't type entries, except `*REMOVED*` lines (below). An API change makes the PR T3.
+- **Public API files:** each `src/` project has `PublicAPI.Shipped.txt` (what's on nuget.org) and `PublicAPI.Unshipped.txt` (what's been added since). After each stable release, a PR moves the unshipped entries to the shipped file. Changing the API without updating them fails the build (RS0016, RS0017). Don't type entries, except `*REMOVED*` lines (below). An API change makes the PR T3.
   - **To update one,** reset it and let the analyzer list the API again, in bash from the repo root: `echo '#nullable enable' > src/<project>/PublicAPI.Unshipped.txt`, then `dotnet format analyzers src/<project> --diagnostics RS0016 --severity info`. The diff then shows only what changed. Without the reset, `dotnet format` adds missing entries but leaves stale ones (RS0017).
-  - **Once `PublicAPI.Shipped.txt` has entries,** never edit it for a removal. Removing an API that already shipped means adding a `*REMOVED*<entry>` line to `PublicAPI.Unshipped.txt`, with the entry copied from `PublicAPI.Shipped.txt`. Don't reset an unshipped file that has `*REMOVED*` lines, because they'd be lost: run the `dotnet format` command alone, and delete stale entries from `PublicAPI.Unshipped.txt` yourself.
+  - **Never edit `PublicAPI.Shipped.txt` for a removal.** Removing an API that already shipped is a breaking change, and means adding a `*REMOVED*<entry>` line to `PublicAPI.Unshipped.txt`, with the entry copied from `PublicAPI.Shipped.txt`. Don't reset an unshipped file that has `*REMOVED*` lines, because they'd be lost: run the `dotnet format` command alone, and delete stale entries from `PublicAPI.Unshipped.txt` yourself.
   - **Public API behind `#if` for some frameworks** can't go in these files, because all three frameworks share them: the build fails on one framework or another. Stop and raise it.
 - **Mutation testing** (see Commands) is optional: run it on the file a fix changes when you want to know whether its tests would notice a wrong change.
 
@@ -136,7 +136,7 @@ dotnet pack src/Blazor.WhyDidYouRender -o nupkgs             # pack one library 
 - **Author:** commit as Claude, not as the maintainer, because this PC's git identity is the maintainer's: `git commit --author="Claude (PC) <claude@pc>"`. End every message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - **This repo is on GitHub (`mistahoward/blazor-why-did-you-render`).** Link PRs and issues with full github.com URLs. Use `gh`, not `fj`. Turn on Auto-fix right after opening a PR.
 - **Before opening a PR,** check that its changelog fragment covers it (see Changelog below). Its description says what changed, the judgment calls, and what was and wasn't verified.
-- **Write "Refs #N", never "Closes #N" or "Fixes #N",** in PRs and commits during the rebuild. The issues stay open until 4.0.0 ships and Jay has approved the reply.
+- **Write "Refs #N", never "Closes #N" or "Fixes #N",** in PRs and commits. An issue stays open until the fix is on nuget.org and the maintainer has approved the reply.
 - **Never publish.** A GitHub release triggers `publish.yml`, which pushes to nuget.org through Trusted Publishing and takes its version from the tag (`v4.0.0-rc.1` → `4.0.0-rc.1`). A real publish then waits for the maintainer's approval on the `nuget` environment before anything is pushed. Releases are the maintainer's call. The workflow has a dry run that builds, tests, packs and lists the packages without pushing, but only the maintainer runs it, dry or not: `gh workflow run publish.yml --ref <branch> -f tag=v4.0.0-dryrun.1 -f dry_run=true -f ref=<branch>` (`dry_run` is passed explicitly so a copy without that input rejects the run instead of publishing). Leaving out `ref` on a pushed throwaway tag also tries the tag checkout.
 
 ## Changelog (2026-11-29; fragments 2026-12-04)

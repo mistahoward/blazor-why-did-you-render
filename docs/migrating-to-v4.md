@@ -36,6 +36,18 @@ In 3.x these warnings were the general `CS0618`. An existing `#pragma warning di
 Using `RenderTrackerService` stays a compile error either way, because there's nothing left to call. Settings and
 calls that do nothing in 4.0 are also hidden from IntelliSense, so new code doesn't pick them up.
 
+## Package versions 4.0 needs
+
+Most apps get these on their own when they restore. You only have to do something if your app references an older
+version itself:
+
+- **.NET 8:** `System.Diagnostics.DiagnosticSource` 9.0.23 or later. If your app references an older one directly, restore
+  fails with NU1605 until you raise or remove that reference.
+- **.NET 10:** ASP.NET Core 10.0.16 or later, which fixes
+  [CVE-2026-136568](https://github.com/advisories/GHSA-rqwp-67g9-2w53). The package can't update the runtime on your
+  server, so update that too.
+- **Blazor.WhyDidYouRender.Aspire:** `OpenTelemetry.Api.ProviderBuilderExtensions` 1.15.3 or later.
+
 ## Remove the Initialize calls
 
 `AddWhyDidYouRender` does all of the setup now, on every hosting model. These calls still compile, but they don't

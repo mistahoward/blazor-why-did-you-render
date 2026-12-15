@@ -30,8 +30,8 @@ I rebuilt this one from the ground up, but upgrading should be pretty quick for 
 -   `AddWhyDidYouRender` is all the setup you need, whatever your hosting model. The `Initialize...` calls don't do anything anymore.
 -   Renders go to the browser console and `ILogger` by default. If you only want `ILogger`, set `Output = TrackingOutput.Console` (yes, `Console` means `ILogger` here).
 -   Your render counts will probably drop. 3.x could log the same render up to three times and 4.0 logs it once.
--   When a parent re-renders a child with the same values, that can be avoidable now. 3.x always said it was necessary.
--   Check any dashboards or alerts you built on 3.x, because the log categories, metric names and telemetry tags all changed. The old and new names are [in this table](docs/migrating-to-v4.md#output-names-and-formats-changed).
+-   When a parent re-renders a child with the same values, that can be avoidable now. 3.x almost always said it was necessary.
+-   Check any dashboards or alerts you built on 3.x, because the log categories, metric names and telemetry tags all changed. The old and new names are [in this table](docs/migrating-to-v4.md#output-names-and-formats-changed). Avoidable and frequent renders log as warnings now, and you don't get spans until you set `OpenTelemetrySpans`.
 -   You can't inject `WhyDidYouRenderConfig` anymore. Inject `IOptionsMonitor<WhyDidYouRenderConfig>` instead.
 -   Three settings got new names, and the old ones work until 5.0:
     -   `AutoTrackSimpleTypes` is now `AutoTrackFields`
@@ -50,7 +50,7 @@ I rebuilt this one from the ground up, but upgrading should be pretty quick for 
 
 ### Removed
 
--   `RenderTrackerService` is gone, along with the rest of the 3.x tracking pipeline. That's about 70 public types, and [the full list](docs/migrating-to-v4.md#removed-types) is in the migration guide.
+-   `RenderTrackerService` is gone, along with the rest of the 3.x tracking pipeline. That's nearly 100 public types, and [the full list](docs/migrating-to-v4.md#removed-types) is in the migration guide.
 -   The library used to register `IHttpContextAccessor` for you and it doesn't anymore. If your app was relying on that, add `builder.Services.AddHttpContextAccessor()` yourself.
 
 ### Fixed

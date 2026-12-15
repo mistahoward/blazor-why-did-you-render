@@ -8,7 +8,7 @@ This package is too important for anything less than a frontier model. Every ses
 
 ## Where things stand (2026-12-15)
 
-- **4.0.0 is on nuget.org** since 2026-12-15. It's a rebuild of 3.x, so a breaking change now needs a new major version.
+- **4.0.0 is on nuget.org** since 2026-12-15, so a breaking change now needs a new major version.
 - **v3's pipeline is gone.** What's left of v3 is shims: `[Obsolete]` members that do nothing or forward to their v4 setting, mostly in `*.Obsolete.cs` files, and a `RenderTrackerService` that's a compile error. They're removed in 5.0. Old setting names that forward to a new one stay in `WhyDidYouRenderConfig.cs`, above the new name: the configuration binder sets properties in the order they're declared, so the new name wins. Every `[Obsolete]` message links to a section of `docs/migrating-to-v4.md` through `ObsoleteMessages`, and `MigrationGuideTests` fails if the section is missing.
 - **The docs describe 4.0.** The 3.x guides are gone; they're at the `v3.3.1` tag.
 
@@ -30,9 +30,9 @@ A review found 130 problems to fix before 4.0.0, which has shipped. The rules be
   - **`gh pr merge` stays blocked** for agents.
 - **Changelog fragments,** one per PR, in `changelog.d/` (see Changelog below).
 - **Hooks** in `.claude/settings.json` block `dotnet nuget push`, `git tag`, `gh release create`, `gh pr merge` and force pushes without `--force-with-lease`. When a lead writes `.claude/session-scope.json` (`{"allowed_paths": ["src/Blazor.WhyDidYouRender/Tracking/**"]}`, gitignored) into a builder's worktree, edits outside those globs and `changelog.d/` are blocked. If a fix needs a file outside the scope, stop and tell the lead.
-- **Public API files:** each `src/` project has `PublicAPI.Shipped.txt` (what's on nuget.org) and `PublicAPI.Unshipped.txt` (what's been added since). After each stable release, a PR moves the unshipped entries to the shipped file. Changing the API without updating them fails the build (RS0016, RS0017). Don't type entries, except `*REMOVED*` lines (below). An API change makes the PR T3.
+- **Public API files:** each `src/` project has `PublicAPI.Shipped.txt` (what's on nuget.org) and `PublicAPI.Unshipped.txt` (what's been added since). After each stable release, a PR moves the unshipped entries to the shipped file. For each `*REMOVED*` line, it deletes the matching shipped entry and the line itself instead. Changing the API without updating them fails the build (RS0016, RS0017). Don't type entries, except `*REMOVED*` lines (below). An API change makes the PR T3.
   - **To update one,** reset it and let the analyzer list the API again, in bash from the repo root: `echo '#nullable enable' > src/<project>/PublicAPI.Unshipped.txt`, then `dotnet format analyzers src/<project> --diagnostics RS0016 --severity info`. The diff then shows only what changed. Without the reset, `dotnet format` adds missing entries but leaves stale ones (RS0017).
-  - **Never edit `PublicAPI.Shipped.txt` for a removal.** Removing an API that already shipped is a breaking change, and means adding a `*REMOVED*<entry>` line to `PublicAPI.Unshipped.txt`, with the entry copied from `PublicAPI.Shipped.txt`. Don't reset an unshipped file that has `*REMOVED*` lines, because they'd be lost: run the `dotnet format` command alone, and delete stale entries from `PublicAPI.Unshipped.txt` yourself.
+  - **Never edit `PublicAPI.Shipped.txt` for a removal,** except in that PR after a release. Removing an API that already shipped is a breaking change, and means adding a `*REMOVED*<entry>` line to `PublicAPI.Unshipped.txt`, with the entry copied from `PublicAPI.Shipped.txt`. Don't reset an unshipped file that has `*REMOVED*` lines, because they'd be lost: run the `dotnet format` command alone, and delete stale entries from `PublicAPI.Unshipped.txt` yourself.
   - **Public API behind `#if` for some frameworks** can't go in these files, because all three frameworks share them: the build fails on one framework or another. Stop and raise it.
 - **Mutation testing** (see Commands) is optional: run it on the file a fix changes when you want to know whether its tests would notice a wrong change.
 

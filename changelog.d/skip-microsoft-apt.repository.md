@@ -1,0 +1,1 @@
+-   CI no longer fails when Microsoft's Ubuntu package server is down. The browser jobs don't use it.

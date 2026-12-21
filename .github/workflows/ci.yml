@@ -135,6 +135,10 @@ jobs:
       - name: Build
         run: dotnet build tests/Blazor.WhyDidYouRender.E2E -c Release
 
+      # Microsoft's package server sometimes answers 403, which fails apt-get update. Nothing here installs from it.
+      - name: Skip Microsoft's apt packages
+        run: grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0r sudo rm -f
+
       # The test fixture installs Chromium too, but only CI needs --with-deps for the Linux libraries.
       - name: Install Chromium
         run: pwsh tests/Blazor.WhyDidYouRender.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
@@ -175,6 +179,10 @@ jobs:
 
       - name: Build the tests
         run: dotnet build tests/Blazor.WhyDidYouRender.E2E -c Release
+
+      # Microsoft's package server sometimes answers 403, which fails apt-get update. Nothing here installs from it.
+      - name: Skip Microsoft's apt packages
+        run: grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0r sudo rm -f
 
       - name: Install Chromium
         run: pwsh tests/Blazor.WhyDidYouRender.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
@@ -272,6 +280,10 @@ jobs:
             9.0.x
           global-json-file: global.json
 
+      # Microsoft's package server sometimes answers 403, which fails apt-get update. Nothing here installs from it.
+      - name: Skip Microsoft's apt packages
+        run: grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0r sudo rm -f
+
       # Native AOT needs clang, which the runner has. On .NET 8 it also needs this, which the runner may not have.
       - name: Install zlib for .NET 8
         if: contains(env.PUBLISH_TEST_FRAMEWORKS, 'net8.0')
@@ -332,6 +344,10 @@ jobs:
 
       - name: Build
         run: dotnet build tests/Blazor.WhyDidYouRender.PublishTests -c Release
+
+      # Microsoft's package server sometimes answers 403, which fails apt-get update. Nothing here installs from it.
+      - name: Skip Microsoft's apt packages
+        run: grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0r sudo rm -f
 
       - name: Install Chromium
         run: pwsh tests/Blazor.WhyDidYouRender.PublishTests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
